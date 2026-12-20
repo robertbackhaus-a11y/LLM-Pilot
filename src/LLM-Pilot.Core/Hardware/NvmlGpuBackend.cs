@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using LLM_Pilot.Core.Hardware.Native;
+
+namespace LLM_Pilot.Core.Hardware;
+
+/// <summary>
+/// GPU telemetry through NVML (nvml.dll). Supports any number of NVIDIA devices
+/// (nvmlDeviceGetCount_v2 + per-index handles). If the library, the driver or a single
+/// metric is missing, the affected values stay null and <see cref="IHardwareBackend.IsAvailable"/>
+/// / <see cref="GpuSnapshot.UnavailableReason"/> explain why - no value is ever invented.
+/// </summary>
+public sealed class NvmlGpuBackend : IHardwareBackend
+{
+    private readonly object _gate = new();
+    private readonly List<IntPtr> _handles = new();
+    private List<GpuSnapshot> _snapshot = new();
+
+    private bool _open;
+    private bool _initialized;
+    private string? _reason;
+    private int _deviceCount;
+
+    /// <summary>Test/override hook: name of the native library to load. Defaults to nvml.dll;
+    /// setting it to a non-existent name simulates a machine without NVML telemetry.</summary>
+    public string LibraryName { get; set; } = NvmlNative.LibraryName;
+
+    public string SourceName => "NVIDIA NVML";
+    public bool IsAvailable { get; private set; }
+    public string? UnavailableReason => _reason;
+    public int DeviceCount => _deviceCount;
+    public HardwareSnapshot Snapshot { get; private set; } = new();
+
+    /// <summary>Initialise NVML. Never throws; failure is reported via IsAvailable.</summary>
+    public void Open()
+    {
+        lock (_gate)
+        {
+            if (_open) return;
+            _reason = null;
+            IsAvailable = false;
+            _deviceCount = 0;
+
+            if (!NativeLibrary.TryLoad(LibraryName, out var handle))
+            {
+                _reason = $"{LibraryName} could not be loaded (no NVIDIA driver?)";
+                Snapshot = new HardwareSnapshot { CpuRam = new CpuRamSnapshot { Availability = MetricAvailability.Unavailable, UnavailableReason = _reason } };
+                return;
+            }
+
+            int rc;
+            try { rc = NvmlNative.nvmlInit_v2(); }
+            catch (Exception ex) { _reason = "nvmlInit_v2 threw: " + ex.Message; return; }
+
+            if (rc != NvmlNative.Success)
+            {
+                _reason = "nvmlInit_v2 returned " + NvmlNative.DescribeError(rc);
+                return;
+            }
+
+            _initialized = true;
+            _open = true;
+            IsAvailable = true;
+            RefreshDeviceList();
+            Update();
+        }
+    }
+
+    private void RefreshDeviceList()
+    {
+        _handles.Clear();
+        _deviceCount = 0;
+        if (!_initialized) return;
+
+        if (NvmlNative.nvmlDeviceGetCount_v2(out var count) != NvmlNative.Success || count == 0)
+        {
+            _reason = "no NVIDIA device reported by NVML";
+            IsAvailable = false;
+            return;
+        }
+
+        _deviceCount = (int)count;
+        var snapshots = new List<GpuSnapshot>();
+        for (uint i = 0; i < count; i++)
+        {
+            if (NvmlNative.nvmlDeviceGetHandleByIndex_v2(i, out var dev) != NvmlNative.Success) continue;
+            _handles.Add(dev);
+            snapshots.Add(new GpuSnapshot { Index = (int)i, Name = ReadName(dev), Uuid = ReadUuid(dev) });
+        }
+
+        if (snapshots.Count == 0)
+        {
+            _reason = "no NVIDIA device handle could be opened";
+            IsAvailable = false;
+            return;
+        }
+
+        _snapshot = snapshots;
+        _reason = null;
+        Publish();
+    }
+
+    private static string ReadName(IntPtr dev)
+    {
+        var sb = new StringBuilder(80);
+        return NvmlNative.nvmlDeviceGetName(dev, sb, (uint)sb.Capacity) == NvmlNative.Success && sb.Length > 0
+            ? sb.ToString()
+            : "unknown NVIDIA device";
+    }
+
+    private static string ReadUuid(IntPtr dev)
+    {
+        var sb = new StringBuilder(96);
+        return NvmlNative.nvmlDeviceGetUUID(dev, sb, (uint)sb.Capacity) == NvmlNative.Success ? sb.ToString() : string.Empty;
+    }
+
+    /// <summary>Re-read all metrics for all devices. Never throws.</summary>
+    public void Update()
+    {
+        List<GpuSnapshot> current;
+        lock (_gate)
+        {
+            if (!_open) return;
+            current = _snapshot;
+        }
+
+        var updated = new List<GpuSnapshot>(current.Count);
+        for (int i = 0; i < current.Count; i++)
+            updated.Add(ReadDevice(_handles[i], current[i]));
+
+        lock (_gate)
+        {
+            _snapshot = updated;
+            Publish();
+        }
+    }
+
+    private GpuSnapshot ReadDevice(IntPtr dev, GpuSnapshot gpu)
+    {
+        int? util = Try(out NvmlNative.Utilization u, () => NvmlNative.nvmlDeviceGetUtilizationRates(dev, out u)) ? (int?)u.Gpu : null;
+        int? memUtil = Try(out NvmlNative.Utilization u2, () => NvmlNative.nvmlDeviceGetUtilizationRates(dev, out u2)) ? (int?)u2.Memory : null;
+
+        ulong? total = null, used = null, free = null;
+        if (Try(out NvmlNative.Memory m, () => NvmlNative.nvmlDeviceGetMemoryInfo(dev, out m)))
+        {
+            total = m.Total; used = m.Used; free = m.Free;
+        }
+
+        int? temp = Try(out uint t, () => NvmlNative.nvmlDeviceGetTemperature(dev, NvmlNative.TemperatureGpu, out t)) ? (int?)t : null;
+        double? power = Try(out uint mw, () => NvmlNative.nvmlDeviceGetPowerUsage(dev, out mw)) ? mw / 1000.0 : null;
+        double? limit = Try(out uint lim, () => NvmlNative.nvmlDeviceGetEnforcedPowerLimit(dev, out lim)) ? lim / 1000.0 : null;
+
+        int? gfx = Try(out uint g, () => NvmlNative.nvmlDeviceGetClockInfo(dev, NvmlNative.ClockGraphics, out g)) ? (int?)g : null;
+        int? sm = Try(out uint s, () => NvmlNative.nvmlDeviceGetClockInfo(dev, NvmlNative.ClockSm, out s)) ? (int?)s : null;
+        int? mem = Try(out uint mm, () => NvmlNative.nvmlDeviceGetClockInfo(dev, NvmlNative.ClockMem, out mm)) ? (int?)mm : null;
+
+        bool any = util is not null || total is not null || temp is not null || power is not null;
+
+        return gpu with
+        {
+            UtilizationPercent = util,
+            MemoryControllerUtilizationPercent = memUtil,
+            VramTotalBytes = total,
+            VramUsedBytes = used,
+            VramFreeBytes = free,
+            TemperatureCelsius = temp,
+            PowerDrawWatts = power,
+            PowerLimitWatts = limit,
+            GraphicsClockMhz = gfx,
+            SmClockMhz = sm,
+            MemoryClockMhz = mem,
+            Availability = any ? MetricAvailability.Available : MetricAvailability.Unavailable,
+            UnavailableReason = any ? null : (IsAvailable ? "no metric could be read" : _reason),
+        };
+    }
+
+    private static bool Try<T>(out T value, Func<int> call) where T : struct
+    {
+        value = default;
+        try { return call() == NvmlNative.Success; }
+        catch (Exception) { return false; }
+    }
+
+    private void Publish() => Snapshot = new HardwareSnapshot { Gpus = _snapshot.ToList() };
+
+    /// <summary>Compute processes per device index (empty when unavailable).</summary>
+    public IReadOnlyList<GpuProcessInfo> GetComputeProcesses(int deviceIndex)
+    {
+        lock (_gate)
+        {
+            if (!_open || deviceIndex < 0 || deviceIndex >= _handles.Count) return Array.Empty<GpuProcessInfo>();
+            var dev = _handles[deviceIndex];
+            uint count = 64;
+            var buffer = Marshal.AllocHGlobal(Marshal.SizeOf<NvmlNative.ProcessInfo>() * (int)count);
+            try
+            {
+                int rc = NvmlNative.nvmlDeviceGetComputeRunningProcesses_v3(dev, ref count, buffer);
+                if (rc != NvmlNative.Success && rc == NvmlNative.NotSupported)
+                    rc = NvmlNative.nvmlDeviceGetComputeRunningProcesses_v2(dev, ref count, buffer);
+                if (rc != NvmlNative.Success) return Array.Empty<GpuProcessInfo>();
+
+                var list = new List<GpuProcessInfo>((int)count);
+                for (uint i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<NvmlNative.ProcessInfo>(IntPtr.Add(buffer, (int)i * Marshal.SizeOf<NvmlNative.ProcessInfo>()));
+                    list.Add(new GpuProcessInfo((int)info.Pid, info.UsedGpuMemory, TryProcessName((int)info.Pid)));
+                }
+                return list;
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+    }
+
+    private static string? TryProcessName(int pid)
+    {
+        try { return Process.GetProcessById(pid).ProcessName; } catch { return null; }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (!_open) return;
+            _open = false;
+            IsAvailable = false;
+            _handles.Clear();
+            if (_initialized)
+            {
+                try { NvmlNative.nvmlShutdown(); } catch { /* ignore */ }
+                _initialized = false;
+            }
+        }
+    }
+}

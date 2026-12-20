@@ -1,0 +1,32 @@
+LLM-PILOT
+Copyright 2026 Robert Backhaus
+
+This product includes components adapted from LuefterPilot (Apache-2.0,
+Copyright Robert Backhaus, https://github.com/robertbackhaus-a11y/LuefterPilot):
+  - TrayIcon.cs   (system tray icon: dynamic icon, left/double/right click)
+  - AutoStart.cs   (Windows autostart; the Run-registry variant replaced the
+                     Task Scheduler variant of the original)
+  - ConfigStore.cs (JSON configuration with sanitize and atomic write)
+  - OverviewSlots.cs (fixed status tiles for the compact view)
+
+Functional reference for metric derivation: ollama-top (MIT, Copyright Frank
+Glueck / Glueck IT, https://github.com/glueck-it/ollama-top). No code was
+taken from it; it was consulted only for which Ollama metrics are derivable.
+
+Third-party runtime components: NVIDIA Management Library (nvml.dll) and the
+.NET runtime are used through their public interfaces and are not redistributed
+with this source tree.
+
+Charting: no third-party charting library is linked. The live history charts are
+drawn by the in-house control `src/LLM-Pilot/Controls/LineChart.cs` (WPF
+Polyline/Canvas), which keeps the dependency footprint and the memory use small
+and avoids any additional licence obligation. ScottPlot (MIT) was evaluated and
+intentionally not adopted; if it is ever linked, its MIT text and copyright line
+must be added to this file.
+
+## Installer
+
+The Windows installer is produced with Inno Setup 6 (Inno Setup License, proprietary but
+freely distributable installer scripts) from installer/LLM-Pilot.iss. No third-party
+library is bundled by the installer beyond the application's own output and the
+.NET Desktop runtime, which is a prerequisite rather than a redistribution.

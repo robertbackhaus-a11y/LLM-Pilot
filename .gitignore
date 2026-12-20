@@ -1,0 +1,64 @@
+# Build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+[Bb]uild[Oo]ut/
+[Ll]og[s]/
+TestResults/
+*.cache
+*.dll
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+*.bin
+
+# Published / release artifacts (published separately, not in source)
+publish/
+artifacts/
+release/
+dist/
+out/
+*.zip
+*.msi
+
+# Installer output
+installer/Output/
+installer/*.exe
+
+# Local configuration, secrets, credentials
+*.user
+*.suo
+*.userprefs
+*.config.local
+appsettings.*.local.json
+*.secrets.json
+*.pfx
+*.key
+*.pem
+*.env
+secrets*
+credentials*
+
+# IDE / editor
+.vs/
+.vscode/
+.idea/
+*.DotSettings.user
+*.csproj.user
+project.lock.json
+
+# Temp / generated
+*.tmp
+*.defekt
+*.bak
+*.orig
+*.log
+*.etl
+*.dmp
+~$*
+Thumbs.db
+desktop.ini

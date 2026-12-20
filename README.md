@@ -1,0 +1,220 @@
+# LLM-PILOT
+
+**Native Windows monitoring and model management for local AI infrastructure.**
+
+LLM-PILOT brings Ollama monitoring, NVIDIA GPU telemetry, model management and energy analytics into a lightweight Windows desktop application that runs in the system tray.
+
+Designed for local AI workstations, it provides visibility into resource usage and gives users direct control over loaded models without requiring a browser dashboard or changes to their existing AI stack.
+
+![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4)
+
+![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
+
+**Version:** v0.3.0 — monitoring, model management, connection detection and analytics implemented; Windows installer built.
+
+## Why LLM-PILOT?
+
+Local AI workloads compete for GPU memory. Switching between inference, image generation and other GPU-intensive applications often requires manually checking resource usage and unloading models.
+
+LLM-PILOT brings these operations together in one native Windows interface:
+
+- See what is running and how much GPU memory is available.
+- Load and unload Ollama models directly.
+- Identify client connections to the Ollama endpoint.
+- Monitor hardware utilization and GPU energy consumption over time.
+- Keep essential information accessible from the Windows system tray.
+
+## Features
+
+| Area | Capabilities |
+| --- | --- |
+| Windows integration | System tray, native desktop dashboard, optional autostart, German and English |
+| Hardware telemetry | GPU utilization, VRAM, temperature, power, CPU and RAM |
+| Ollama monitoring | Backend status, installed and loaded models, model metadata |
+| Model management | Load, unload, unload all, observed VRAM recovery |
+| Client connections | TCP connections, process names, PIDs and network classification |
+| History | Live charts with bounded history of up to one hour |
+| Inference analytics | Metrics from inference requests issued by LLM-PILOT itself |
+| Energy monitoring | GPU board power, session and daily energy consumption, estimated electricity costs |
+
+## Lightweight by design
+
+LLM-PILOT is designed to monitor local AI workloads without competing for GPU resources.
+
+| Metric | Measured result |
+| --- | ---: |
+| Working set (minimum / average / peak) | 94.05 / 95.85 / 96.39 MB |
+| Average private bytes | 40.99 MB |
+| Average CPU utilization (one logical core) | ~0.13% |
+| Dedicated VRAM consumption | None observed |
+| Application responsiveness | True throughout sampling |
+| Installer size | 2.34 MB |
+
+Release-build measurements on Windows 11 with an Intel Core i9-13900K, 64 GB RAM and NVIDIA GeForce RTX 5090 (32 GB): 120 samples at five-second intervals over approximately ten minutes. CPU time increased by 0.8 seconds over approximately 600 seconds. These results describe the measured instance, not guaranteed limits on every system.
+
+The native WPF application requires no Electron, embedded browser or additional background service. GPU telemetry uses NVML directly. Model operations and VRAM recovery sampling run asynchronously to avoid blocking the UI thread.
+
+Further measurement details are documented in `docs/PERFORMANCE.md` in the source tree.
+
+## Dashboard
+
+The dashboard combines hardware telemetry, model information, client connections and analytics in a single interface. The tray integration keeps monitoring accessible while other applications are in use.
+
+<!-- Add current application screenshots here.
+Suggested paths: docs/images/dashboard.png and docs/images/tray.png -->
+
+### Windows integration
+
+| Interaction | Behaviour |
+| --- | --- |
+| Left-click tray icon | Compact status window |
+| Double-click | Full dashboard |
+| Right-click | Context menu |
+| Close dashboard | Hide to tray when enabled |
+| Exit | Terminate the application |
+
+Optional Windows autostart, configurable tray display, theme and update intervals are supported. A single-instance guard prevents duplicate application instances. German and English are supported, with runtime language switching and persistent language selection (English fallback).
+
+## Model management
+
+LLM-PILOT uses the Ollama API to manage loaded models. Individual models can be loaded or unloaded, and all loaded models can be unloaded when GPU memory is needed for another workload.
+
+The observed change in GPU memory usage is displayed after unloading. This is a device-wide measurement, not an exact attribution of memory to an individual model. Other GPU processes can affect the result.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI[Native Windows UI and system tray] --> Core[LLM-PILOT Core]
+    Core --> Ollama[Ollama REST API]
+    Core --> NVML[NVIDIA NVML]
+    Core --> Windows[Windows system and TCP APIs]
+    Core --> Analytics[History, inference and energy analytics]
+```
+
+The application uses C# and WPF for its native Windows interface, NVIDIA NVML for GPU telemetry, the Ollama REST API for model operations and Windows networking APIs for connection monitoring.
+
+TCP connection discovery uses `GetExtendedTcpTable` with owner-PID lookup rather than repeatedly launching `netstat`. Process information is shown when available.
+
+LLM-PILOT is designed as a standalone utility, not as an inference server, agent framework or replacement for Ollama.
+
+## Analytics and energy monitoring
+
+The native WPF charts use an internal `Polyline` control rather than an external charting library. History buffers retain at most 3,600 samples per series and a maximum age of one hour.
+
+Inference analytics are based on non-streaming `POST /api/generate` requests initiated by LLM-PILOT. External client requests are not intercepted.
+
+Energy is calculated by integrating NVML board-power samples over time:
+
+```text
+Energy (Wh) = sum(power in W × elapsed seconds) / 3600
+Cost = energy (kWh) × configured price per kWh
+```
+
+Missing telemetry intervals are excluded. Session and daily energy, tokens per kWh and average Wh per completed request are available subject to the required samples and request data. The latter two are aggregate indicators, not isolated measurements of individual inference energy. Unavailable measurements are shown as `n/a`.
+
+## Compatibility
+
+| Component | Target |
+| --- | --- |
+| Operating system | Windows 11 x64 |
+| LLM backend | Ollama |
+| GPU telemetry | NVIDIA GPUs with NVML support |
+| Runtime | .NET 10 Windows Desktop Runtime (framework-dependent builds) |
+| Default Ollama endpoint | `http://localhost:11434` |
+
+LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-AI, VIPER-AI and ComfyUI. Dedicated integrations with these applications are not required for basic hardware monitoring.
+
+## Installation
+
+Check the [GitHub Releases](https://github.com/robertbackhaus-a11y/LLM-Pilot/releases) page for published Windows installation packages and version-specific instructions.
+
+The v0.3.0 installer has been built using Inno Setup 6.7.3:
+
+`LLM-PILOT-0.3.0-setup.exe` (2,339,869 bytes)
+
+The installer supports German and English, per-user installation without administrator privileges, and optional Windows autostart. The framework-dependent application requires the .NET 10 Windows Desktop Runtime; install it if missing.
+
+Once the installation package is published:
+
+1. Install LLM-PILOT using the instructions accompanying the release.
+2. Ensure Ollama is installed and running, and the NVIDIA driver is available.
+3. Launch LLM-PILOT and open the dashboard from the Windows system tray.
+4. Configure the Ollama endpoint if it differs from the default.
+
+## Configuration
+
+Settings are stored in `%APPDATA%\LLM-Pilot\config.json` and written on exit. Invalid configuration files are preserved as `config.json.defekt` and defaults are used.
+
+Configurable options include the Ollama endpoint, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, chart window and window placement.
+
+## Building from source
+
+These instructions apply to the development source tree, if available. The public repository may distribute binaries separately.
+
+The reported development environment uses .NET SDK 11.0.101 and targets `net10.0-windows`. GPU telemetry requires an NVIDIA driver providing `nvml.dll`.
+
+```bat
+build.cmd
+```
+
+Alternatively:
+
+```bat
+dotnet build LLM-Pilot.sln -c Release
+dotnet publish src\LLM-Pilot\LLM-Pilot.csproj -c Release -r win-x64 --self-contained false -o publish
+```
+
+The published executable is `publish\LLM-Pilot.exe`. A self-contained publish is also possible using `-p:PublishSelfContained=true`.
+
+### Diagnostics and tests
+
+```bat
+LLM-Pilot.exe --selftest
+dotnet test tests\LLM-Pilot.Tests
+```
+
+The self-test prints dashboard telemetry. The v0.3.0 development report records 19 passing tests, covering telemetry backends, missing NVML handling, bounded history, energy integration, session reset and chart windows.
+
+### Source layout
+
+```text
+LLM-Pilot.sln
+src/LLM-Pilot.Core/    Configuration, telemetry, Ollama and analytics
+src/LLM-Pilot/         Native WPF application and tray integration
+tests/LLM-Pilot.Tests/ xUnit tests
+docs/                  Technical analysis and telemetry documentation
+```
+
+Technical documentation in the source tree includes `docs/DATA-SOURCES.md`, `docs/HARDWARE-TELEMETRY.md` and `docs/PERFORMANCE.md`. Tests also cover an unreachable Ollama endpoint and missing NVML library; unavailable telemetry is handled without crashing.
+
+## Monitoring limitations
+
+LLM-PILOT distinguishes directly available telemetry from information that cannot be reliably obtained through its current interfaces.
+
+- **Inference metrics:** Only requests issued by LLM-PILOT itself are covered. Inference throughput and timing from unrelated Ollama clients are not automatically available.
+- **Energy consumption:** Energy figures represent GPU consumption, not the total power consumption of the workstation.
+- **Client connections:** A TCP connection does not necessarily indicate an active inference. Process attribution may be unavailable, particularly for remote clients.
+- **VRAM recovery:** Observed changes in device-wide VRAM usage can be influenced by other applications.
+
+## Roadmap
+
+Future development candidates include LM Studio support, multiple backend endpoints, extended inference visibility, model efficiency comparisons and telemetry export. These are prospective capabilities, not claims about the current release.
+
+## Related projects
+
+- [REAPER-AI](https://github.com/robertbackhaus-a11y/REAPER-AI) — local agentic AI platform.
+- [VIPER-AI](https://github.com/robertbackhaus-a11y/VIPER-AI) — investment decision support platform.
+- [ollama-top](https://dozent.net/produkte/ollama-top) — functional inspiration for local Ollama monitoring.
+
+## Feedback and support
+
+Use [GitHub Issues](https://github.com/robertbackhaus-a11y/LLM-Pilot/issues) to report bugs or suggest improvements. Include the application version, Windows version, Ollama version and relevant hardware information when reporting a problem.
+
+## License
+
+LLM-PILOT is licensed under the Apache License, Version 2.0. See `LICENSE`. Components reused from LuefterPilot are documented in `NOTICE`. Third-party components remain subject to their respective licenses.
+
+---
+
+**LLM-PILOT — Visibility and control for your local AI workstation.**
