@@ -22,6 +22,9 @@ public static class Strings
         ["Loaded models"] = new() { [UiLanguage.German] = new("Geladene Modelle"), [UiLanguage.English] = "Loaded models" },
         ["Installed models (/api/tags)"] = new() { [UiLanguage.German] = new("Installierte Modelle (/api/tags)"), [UiLanguage.English] = "Installed models (/api/tags)" },
         ["Model actions"] = new() { [UiLanguage.German] = new("Modellaktionen"), [UiLanguage.English] = "Model actions" },
+        ["Models"] = new() { [UiLanguage.German] = new("Modelle"), [UiLanguage.English] = "Models" },
+        ["loaded"] = new() { [UiLanguage.German] = new("geladen"), [UiLanguage.English] = "loaded" },
+        ["not loaded"] = new() { [UiLanguage.German] = new("nicht geladen"), [UiLanguage.English] = "not loaded" },
         ["Client connections (Windows TCP table)"] = new() { [UiLanguage.German] = new("Client-Verbindungen (Windows-TCP-Tabelle)"), [UiLanguage.English] = "Client connections (Windows TCP table)" },
         ["Live history"] = new() { [UiLanguage.German] = new("Live-Verlauf"), [UiLanguage.English] = "Live history" },
         ["Inference (requests triggered by LLM-PILOT only)"] = new() { [UiLanguage.German] = new("Inferenz (nur Anfragen von LLM-PILOT)"), [UiLanguage.English] = "Inference (requests triggered by LLM-PILOT only)" },
@@ -50,6 +53,26 @@ public static class Strings
         ["State"] = new() { [UiLanguage.German] = new("Zustand"), [UiLanguage.English] = "State" },
         ["Scope"] = new() { [UiLanguage.German] = new("Bereich"), [UiLanguage.English] = "Scope" },
         ["Process"] = new() { [UiLanguage.German] = new("Prozess"), [UiLanguage.English] = "Process" },
+        ["Note"] = new() { [UiLanguage.German] = new("Hinweis"), [UiLanguage.English] = "Note" },
+        ["Local address"] = new() { [UiLanguage.German] = new("Lokale Adresse"), [UiLanguage.English] = "Local address" },
+        ["Remote address"] = new() { [UiLanguage.German] = new("Remote-Adresse"), [UiLanguage.English] = "Remote address" },
+        ["local"] = new() { [UiLanguage.German] = new("lokal"), [UiLanguage.English] = "local" },
+        ["private network"] = new() { [UiLanguage.German] = new("privates Netz"), [UiLanguage.English] = "private network" },
+        ["remote"] = new() { [UiLanguage.German] = new("entfernt"), [UiLanguage.English] = "remote" },
+        ["Established"] = new() { [UiLanguage.German] = new("verbunden"), [UiLanguage.English] = "Established" },
+        ["Inactive TCP state"] = new() { [UiLanguage.German] = new("inaktiv (TCP)"), [UiLanguage.English] = "inactive TCP state" },
+        ["own LLM-PILOT connection - not an inference"] = new() { [UiLanguage.German] = new("eigene LLM-PILOT-Verbindung - keine Inferenz"), [UiLanguage.English] = "own LLM-PILOT connection - not an inference" },
+        ["TCP connection only - not a running inference"] = new() { [UiLanguage.German] = new("nur TCP-Verbindung - keine laufende Inferenz"), [UiLanguage.English] = "TCP connection only - not a running inference" },
+        ["Connection table unavailable: "] = new() { [UiLanguage.German] = new("Verbindungstabelle nicht verfügbar: "), [UiLanguage.English] = "Connection table unavailable: " },
+        ["No client connections."] = new() { [UiLanguage.German] = new("Keine Client-Verbindungen."), [UiLanguage.English] = "No client connections." },
+        ["{0} connection(s) to port {1} · {2} shown · {3} hidden ({4} own, {5} not established) · {6} established · {7} with process name"] =
+            new() { [UiLanguage.German] = new("{0} Verbindung(en) zu Port {1} · {2} angezeigt · {3} ausgeblendet ({4} eigene, {5} nicht verbunden) · {6} verbunden · {7} mit Prozessname"), [UiLanguage.English] = "{0} connection(s) to port {1} · {2} shown · {3} hidden ({4} own, {5} not established) · {6} established · {7} with process name" },
+        ["A TCP connection is not a running inference - it only shows an open socket to the Ollama port."] =
+            new() { [UiLanguage.German] = new("Eine TCP-Verbindung ist keine laufende Inferenz - sie zeigt nur einen offenen Socket zum Ollama-Port."), [UiLanguage.English] = "A TCP connection is not a running inference - it only shows an open socket to the Ollama port." },
+        ["Shown are TCP connections to the Ollama port, not running inferences. Inferences are counted separately below."] =
+            new() { [UiLanguage.German] = new("Angezeigt werden TCP-Verbindungen zum Ollama-Port, keine laufenden Inferenzen. Inferenzen werden separat gezählt."), [UiLanguage.English] = "Shown are TCP connections to the Ollama port, not running inferences. Inferences are counted separately below." },
+        ["Connection filter"] = new() { [UiLanguage.German] = new("Verbindungsfilter"), [UiLanguage.English] = "Connection filter" },
+        ["Back"] = new() { [UiLanguage.German] = new("Zurück"), [UiLanguage.English] = "Back" },
     };
 
     public static UiLanguage Current { get; private set; } = UiLanguage.English;
@@ -81,6 +104,10 @@ public static class Strings
                 case Button button when button.Content is string buttonText:
                     if (Table.ContainsKey(buttonText)) button.Content = Get(buttonText);
                     break;
+                // UX01: section titles are plain TextBlocks now (GroupBox frames were removed).
+                case System.Windows.Controls.TextBlock text when text.Text is string caption && Table.ContainsKey(caption):
+                    text.Text = Get(caption);
+                    break;
             }
         }
     }
@@ -89,8 +116,9 @@ public static class Strings
     {
         var stack = new Stack<DependencyObject>();
         stack.Push(root);
-        while (stack.Pop() is { } node)
+        while (stack.Count > 0)
         {
+            var node = stack.Pop();
             yield return node;
             int count = VisualTreeHelper.GetChildrenCount(node);
             for (int i = 0; i < count; i++) stack.Push(VisualTreeHelper.GetChild(node, i));

@@ -17,6 +17,17 @@ public enum TrayDisplayMode
 
 public enum ThemeMode { Dark, Light, System }
 
+/// <summary>Filter preset for the client connection table (UX03).</summary>
+public enum ConnectionFilterPreset
+{
+    /// <summary>Show everything the Windows TCP table reports.</summary>
+    All,
+    /// <summary>Hide LLM-PILOT's own connections and non-established TCP states.</summary>
+    Recommended,
+    /// <summary>Only remote clients that are established.</summary>
+    ExternalEstablishedOnly,
+}
+
 /// <summary>The complete persisted configuration, stored as JSON under %APPDATA%\LLM-Pilot.</summary>
 public sealed class AppConfig
 {
@@ -38,6 +49,18 @@ public sealed class AppConfig
 
     public bool MinimizeToTray { get; set; } = true;
     public bool StartMinimized { get; set; }
+
+    /// <summary>Default keep-alive used when a model is loaded from the dashboard, in seconds.</summary>
+    public int DefaultKeepAliveSeconds { get; set; } = 300;
+
+    /// <summary>Hide connections that belong to this application's own processes (UX03).</summary>
+    public bool ShowOwnConnections { get; set; }
+
+    /// <summary>Hide TCP connections that are no longer established (TimeWait/CloseWait, UX03).</summary>
+    public bool ShowNonEstablishedConnections { get; set; }
+
+    /// <summary>Connection filter preset offered in the settings window.</summary>
+    public ConnectionFilterPreset ConnectionFilter { get; set; } = ConnectionFilterPreset.Recommended;
 
     /// <summary>Electricity price per kWh in the configured currency.</summary>
     public double PowerPricePerKwh { get; set; } = 0.35;

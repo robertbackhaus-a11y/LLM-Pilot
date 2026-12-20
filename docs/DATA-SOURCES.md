@@ -127,6 +127,14 @@ Reason: Windows does not guarantee TCP-table ownership information for loopback 
 other sessions or already closed; fabricating an attribution would violate the “no invented
 measurements” requirement.
 
+### 4.1 Connection filters (v0.4.0)
+
+The filter is a presentation rule over S3, not a new data source. By default connections owned by the
+LLM-PILOT process itself and connections not in an established/listening state are hidden; both
+rules can be switched in the settings window (UX03) and are persisted with `AppConfig` under
+`%APPDATA%\LLM-Pilot\config.json`. Filtering never changes the counted total, and a hidden TCP
+connection is not evidence of an active inference.
+
 ---
 
 ## 5. CPU / RAM (S4, S5)

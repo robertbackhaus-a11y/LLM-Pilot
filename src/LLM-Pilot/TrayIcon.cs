@@ -13,11 +13,12 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(Action open, Action showCompact, Action exit, string title = "LLM-PILOT")
+    public TrayIcon(Action open, Action showCompact, Action exit, string title = "LLM-PILOT", Action? settings = null)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open dashboard", null, (_, _) => open());
         menu.Items.Add("Show status", null, (_, _) => showCompact());
+        if (settings is not null) menu.Items.Add("Settings…", null, (_, _) => settings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
 

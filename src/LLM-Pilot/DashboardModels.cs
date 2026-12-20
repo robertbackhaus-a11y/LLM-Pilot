@@ -1,4 +1,5 @@
 using System;
+using System.Windows;
 using LLM_Pilot.Core.Hardware;
 using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Ollama;
@@ -33,22 +34,71 @@ public sealed class LoadedModelRow
     public string ExpiresText => _m.SecondsUntilExpiry is double s ? Fmt.Duration(s) : "-";
 }
 
+/// <summary>
+/// UX01: one row per model name in the shared model overview. A model that is currently loaded
+/// (/api/ps) is merged into its installed entry (/api/tags) so the dashboard shows a single list
+/// with the load state, VRAM usage, quantisation/context information and the row actions.
+/// </summary>
+public sealed class ModelRow
+{
+    private readonly OllamaInstalledModel? _installed;
+    private readonly OllamaLoadedModel? _loaded;
+
+    public ModelRow(string name, OllamaInstalledModel? installed, OllamaLoadedModel? loaded)
+    {
+        Name = name;
+        _installed = installed;
+        _loaded = loaded;
+    }
+
+    /// <summary>Model identifier used for the load/unload actions.</summary>
+    public string Name { get; }
+
+    public bool IsLoaded => _loaded is not null;
+    public bool IsInstalled => _installed is not null;
+
+    public string DisplayName => _loaded?.DisplayName ?? _installed?.DisplayName ?? Name;
+    public string StateText => IsLoaded ? Strings.Get("loaded") : Strings.Get("not loaded");
+    public string SizeText => _loaded is not null ? Fmt.Bytes(_loaded.Size) : Fmt.Bytes(_installed?.Size);
+
+    /// <summary>VRAM occupied by this model; "-" while the model is not resident.</summary>
+    public string VramText => _loaded is not null ? Fmt.Bytes(_loaded.SizeVram) : "-";
+
+    public string QuantText => (_loaded?.Details ?? _installed?.Details)?.QuantizationLevel ?? "-";
+    public string ParamText => (_loaded?.Details ?? _installed?.Details)?.ParameterSize ?? "-";
+    public string ContextText => Fmt.Count(_loaded?.ContextLength ?? _installed?.Details?.ContextLength);
+    public string ModifiedText => _installed?.ModifiedAt is DateTimeOffset d ? d.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "-";
+    public string ExpiresText => _loaded?.SecondsUntilExpiry is double s ? Fmt.Duration(s) : "-";
+
+    /// <summary>Row actions are only meaningful for the current state.</summary>
+    public Visibility LoadVisibility => IsLoaded ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility UnloadVisibility => IsLoaded ? Visibility.Visible : Visibility.Collapsed;
+}
+
 /// <summary>Display wrapper for one TCP connection to the Ollama port (F06).</summary>
 public sealed class ConnectionRow
 {
     private readonly LLM_Pilot.Core.Network.OllamaConnectionInfo _c;
     public ConnectionRow(LLM_Pilot.Core.Network.OllamaConnectionInfo c) => _c = c;
 
-    public string State => _c.State;
+    public string State => Strings.Get(_c.IsEstablished ? "Established" : "Inactive TCP state");
     public string ScopeText => _c.Scope switch
     {
-        LLM_Pilot.Core.Network.ConnectionScope.Local => "local",
-        LLM_Pilot.Core.Network.ConnectionScope.PrivateNetwork => "private network",
-        _ => "remote",
+        LLM_Pilot.Core.Network.ConnectionScope.Local => Strings.Get("local"),
+        LLM_Pilot.Core.Network.ConnectionScope.PrivateNetwork => Strings.Get("private network"),
+        _ => Strings.Get("remote"),
     };
     public string LocalText => $"{_c.LocalAddress}:{_c.LocalPort}";
     public string RemoteText => $"{_c.RemoteAddress}:{_c.RemotePort}";
     public string ProcessText => _c.ProcessText;
+
+    /// <summary>True when the owning process is LLM-PILOT itself (hidden by the default filter).</summary>
+    public bool IsOwnProcess => _c.IsOwnProcess;
+
+    /// <summary>UX03: a TCP connection is not a running inference; it only proves an open socket.</summary>
+    public string NoteText => _c.IsOwnProcess
+        ? Strings.Get("own LLM-PILOT connection - not an inference")
+        : Strings.Get("TCP connection only - not a running inference");
 }
 
 /// <summary>Display wrapper for one completed request LLM-PILOT issued itself (F05).</summary>

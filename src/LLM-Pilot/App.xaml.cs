@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.Pipes;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
@@ -23,19 +25,28 @@ public partial class App : Application
     private DispatcherTimer? _saveTimer;
     private DispatcherTimer? _trayTimer;
     private volatile bool _exiting;
+    // Cross-instance activation channel: a second start connects to this pipe and asks the
+    // running instance to show its dashboard instead of being refused silently.
+    private const string ActivatePipeName = "LLM-Pilot-Activate";
+    private CancellationTokenSource? _ipcCts;
+    private System.Windows.Threading.Dispatcher? _mainDispatcher;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
+        _mainDispatcher = Dispatcher;
+
         if (!TryAcquireSingleInstance(out var createdNew, out var existing))
         {
-            // Refuse the second start without blocking on a modal dialog: notify via the tray
-            // and leave as soon as the notification has been handed over.
-            NotifyAlreadyRunning();
+            // A second start is not an error: ask the running instance to bring its dashboard
+            // to the front. Only if that fails fall back to the tray notification.
+            if (!RequestActivateExistingInstance()) NotifyAlreadyRunning();
             Shutdown();
             return;
         }
+
+        StartActivationListener();
 
         _config = ConfigStore.Load(ConfigStore.DefaultPath) ?? new AppConfig();
         ConfigStore.Sanitize(_config);
@@ -64,7 +75,7 @@ public partial class App : Application
             else ExitApp();
         };
 
-        _tray = new TrayIcon(ShowWindow, ShowCompact, ExitApp);
+        _tray = new TrayIcon(ShowWindow, ShowCompact, ExitApp, "LLM-PILOT", OpenSettings);
         _tray.SetText(StatusText());
 
         // Tray tooltip carries the configured live metric (GPU / VRAM / temperature / power / Ollama).
@@ -85,6 +96,74 @@ public partial class App : Application
 
         if (!(_config.StartMinimized || e.Args.Contains("--minimized")))
             _window.Show();
+    }
+
+    /// <summary>
+    /// Client side of the activation channel: tells an already running instance to show its window.
+    /// </summary>
+    private static bool RequestActivateExistingInstance()
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                using var client = new NamedPipeClientStream(".", ActivatePipeName, PipeDirection.Out);
+                client.Connect(1200);
+                using var writer = new StreamWriter(client) { AutoFlush = true };
+                writer.WriteLine("activate");
+                writer.Flush();
+                return true;
+            }
+            catch
+            {
+                // Pipe not reachable yet (instance still starting) or already gone.
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Server side of the activation channel: one background thread serves activation requests
+    /// from later starts and forwards them to the UI thread. No extra process is created.
+    /// </summary>
+    private void StartActivationListener()
+    {
+        _ipcCts = new CancellationTokenSource();
+        var token = _ipcCts.Token;
+        var thread = new Thread(() => ActivationLoop(token))
+        {
+            IsBackground = true,
+            Name = "LLM-Pilot-Activation",
+        };
+        thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start();
+    }
+
+    private void ActivationLoop(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                using var server = new NamedPipeServerStream(ActivatePipeName, PipeDirection.In, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                server.WaitForConnection();
+                using var reader = new StreamReader(server);
+                reader.ReadLine();
+                var dispatcher = _mainDispatcher;
+                if (dispatcher is null) continue;
+                dispatcher.BeginInvoke(new Action(ShowWindow));
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                if (token.IsCancellationRequested) break;
+                try { Thread.Sleep(200); } catch { break; }
+            }
+        }
     }
 
     private bool TryAcquireSingleInstance(out bool createdNew, out bool existing)
@@ -158,6 +237,9 @@ public partial class App : Application
         foreach (var g in snap.Gpus)
             outp.AppendLine($"  gpu: {g.Name} avail={g.Availability} util={g.UtilizationPercent} vramUsed={g.VramUsedBytes}B vramTotal={g.VramTotalBytes}B temp={g.TemperatureCelsius}C power={g.PowerDrawWatts}W limit={g.PowerLimitWatts}W");
         outp.AppendLine($"  cpu={snap.CpuRam.CpuUtilizationPercent}% ram={snap.CpuRam.RamUsedBytes}/{snap.CpuRam.RamTotalBytes}B");
+        outp.AppendLine($"config: language={_config.Language} theme={_config.Theme} trayDisplay={_config.TrayDisplay} autostart={_config.AutoStartEnabled} minimizeToTray={_config.MinimizeToTray} startMinimized={_config.StartMinimized}");
+        outp.AppendLine($"config: updateMs={_config.UpdateIntervalMs} backgroundMs={_config.BackgroundUpdateIntervalMs} chartWindowMinutes={_config.ChartWindowMinutes} keepAliveSeconds={_config.DefaultKeepAliveSeconds}");
+        outp.AppendLine($"config: price={_config.PowerPricePerKwh} {_config.Currency} connectionsFilter={_config.ConnectionFilter} showOwn={_config.ShowOwnConnections} showNonEstablished={_config.ShowNonEstablishedConnections}");
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "llm-pilot-selftest.txt");
         try { System.IO.File.WriteAllText(path, outp.ToString()); } catch { }
         Console.WriteLine(outp.ToString());
@@ -179,6 +261,13 @@ public partial class App : Application
         _window.ShowCompact();
     }
 
+    /// <summary>Opens the settings window on top of the (possibly hidden) dashboard.</summary>
+    private void OpenSettings()
+    {
+        if (_window is null) return;
+        _window.ShowSettings();
+    }
+
     private void SaveNow()
     {
         try { ConfigStore.Save(_config, ConfigStore.DefaultPath); }
@@ -189,6 +278,7 @@ public partial class App : Application
     {
         _exiting = true;
         SaveNow();
+        try { _ipcCts?.Cancel(); } catch { }
         _saveTimer?.Stop();
         _trayTimer?.Stop();
         _tray?.Dispose();
@@ -200,6 +290,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SaveNow();
+        try { _ipcCts?.Cancel(); } catch { }
         _tray?.Dispose();
         if (_mutexOwned) try { _mutex?.ReleaseMutex(); } catch { }
         _mutex?.Dispose();

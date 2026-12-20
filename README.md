@@ -10,7 +10,7 @@ Designed for local AI workstations, it provides visibility into resource usage a
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
-**Version:** v0.3.0 — monitoring, model management, connection detection and analytics implemented; Windows installer built.
+**Version:** v0.4.0 — monitoring, model management, connection detection and analytics implemented; portable ZIP and Windows installer built.
 
 ## Why LLM-PILOT?
 
@@ -29,13 +29,16 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Area | Capabilities |
 | --- | --- |
 | Windows integration | System tray, native desktop dashboard, optional autostart, German and English |
+| Dashboard (new in v0.4.0) | Redesigned compact layout, prominent KPI tiles, no redundant group boxes, consistent spacing and typography, dark and light theme |
+| Settings window (new in v0.4.0) | Separate native window for endpoint, connection test, keep-alive, update intervals, language, theme, tray, autostart, start minimized, minimize-to-tray, price/currency, chart window and connection filters |
 | Hardware telemetry | GPU utilization, VRAM, temperature, power, CPU and RAM |
 | Ollama monitoring | Backend status, installed and loaded models, model metadata |
 | Model management | Load, unload, unload all, observed VRAM recovery |
-| Client connections | TCP connections, process names, PIDs and network classification |
+| Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
 | History | Live charts with bounded history of up to one hour |
 | Inference analytics | Metrics from inference requests issued by LLM-PILOT itself |
 | Energy monitoring | GPU board power, session and daily energy consumption, estimated electricity costs |
+| Release artifacts (new in v0.4.0) | Windows installer, portable ZIP, `LLM-Pilot.exe` that starts by double-click without a console window |
 
 ## Lightweight by design
 
@@ -60,6 +63,8 @@ Further measurement details are documented in `docs/PERFORMANCE.md` in the sourc
 
 The dashboard combines hardware telemetry, model information, client connections and analytics in a single interface. The tray integration keeps monitoring accessible while other applications are in use.
 
+Since v0.4.0 the dashboard is a compact KPI view: GPU utilization, VRAM, GPU temperature, GPU power, CPU utilization and RAM are shown as prominent tiles, the surrounding group boxes are removed and spacing, font sizes and the visual hierarchy are kept consistent. Percentage charts use a fixed 0–100 % range; temperature and power scale dynamically. The dark theme covers tables, buttons, drop-downs, input fields and scrollbars; the light theme remains available.
+
 <!-- Add current application screenshots here.
 Suggested paths: docs/images/dashboard.png and docs/images/tray.png -->
 
@@ -74,6 +79,12 @@ Suggested paths: docs/images/dashboard.png and docs/images/tray.png -->
 | Exit | Terminate the application |
 
 Optional Windows autostart, configurable tray display, theme and update intervals are supported. A single-instance guard prevents duplicate application instances. German and English are supported, with runtime language switching and persistent language selection (English fallback).
+
+`LLM-Pilot.exe` is a normal Windows GUI program (WinExe, no console window, no PowerShell or CMD wrapper): double-clicking it starts the dashboard directly. A second start does not open a duplicate application; the window of the already running instance is activated instead.
+
+## Settings window
+
+All configuration lives in a separate native settings window, opened by the gear button in the dashboard or from the tray context menu. It contains the Ollama endpoint and connection test, default keep-alive, foreground and background update intervals, language, colour scheme, tray display, Windows autostart, start minimized, minimize-to-tray behaviour, electricity price and currency, the default chart time window and the client-connection filters. Settings are saved to the existing JSON configuration and are applied without restart wherever that is possible.
 
 ## Model management
 
@@ -123,17 +134,23 @@ Missing telemetry intervals are excluded. Session and daily energy, tokens per k
 | Runtime | .NET 10 Windows Desktop Runtime (framework-dependent builds) |
 | Default Ollama endpoint | `http://localhost:11434` |
 
-LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-AI, VIPER-AI and ComfyUI. Dedicated integrations with these applications are not required for basic hardware monitoring.
+LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-AI and ComfyUI. Dedicated integrations with these applications are not required for basic hardware monitoring.
 
 ## Installation
 
 Check the [GitHub Releases](https://github.com/robertbackhaus-a11y/LLM-Pilot/releases) page for published Windows installation packages and version-specific instructions.
 
-The v0.3.0 installer has been built using Inno Setup 6.7.3:
+The v0.4.0 installer has been built using Inno Setup 6:
 
-`LLM-PILOT-0.3.0-setup.exe` (2,339,869 bytes)
+`LLM-PILOT-0.4.0-setup.exe` (2,331,012 bytes)
 
 The installer supports German and English, per-user installation without administrator privileges, and optional Windows autostart. The framework-dependent application requires the .NET 10 Windows Desktop Runtime; install it if missing.
+
+`build.cmd` additionally produces a portable package `LLM-PILOT-0.4.0-portable-win-x64.zip` (308,990 bytes) containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
+
+### Portable package
+
+Unzip the portable package anywhere writeable and start `LLM-Pilot.exe` by double-click. No installation, no console window and no additional runtime dependency beyond the .NET 10 Desktop Runtime (win-x64). Configuration is written to `%APPDATA%\LLM-Pilot\config.json` as usual, so the portable package and an installed copy can coexist.
 
 Once the installation package is published:
 
@@ -146,7 +163,7 @@ Once the installation package is published:
 
 Settings are stored in `%APPDATA%\LLM-Pilot\config.json` and written on exit. Invalid configuration files are preserved as `config.json.defekt` and defaults are used.
 
-Configurable options include the Ollama endpoint, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, chart window and window placement.
+Configurable options include the Ollama endpoint, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, chart window, client-connection filters and window placement.
 
 ## Building from source
 
@@ -174,7 +191,7 @@ LLM-Pilot.exe --selftest
 dotnet test tests\LLM-Pilot.Tests
 ```
 
-The self-test prints dashboard telemetry. The v0.3.0 development report records 19 passing tests, covering telemetry backends, missing NVML handling, bounded history, energy integration, session reset and chart windows.
+The self-test prints dashboard telemetry. The v0.4.0 development report records 33 passing tests, covering telemetry backends, missing NVML handling, bounded history, energy integration, session reset and chart windows.
 
 ### Source layout
 
@@ -206,13 +223,17 @@ Future development candidates include LM Studio support, multiple backend endpoi
 - [REAPER-AI](https://github.com/robertbackhaus-a11y/REAPER-AI) — Autonomous AI agent platform for local LLM-powered task execution and project automation.
 - [Fan-Pilot](https://github.com/robertbackhaus-a11y/Fan-Pilot) — Native Windows utility for hardware monitoring and fan control, providing the foundation for LLM-PILOT's desktop and system-tray integration.
 
+## Acknowledgements
+
+- [ollama-top](https://dozent.net/produkte/ollama-top) — functional inspiration for local Ollama monitoring.
+
 ## Feedback and support
 
 Use [GitHub Issues](https://github.com/robertbackhaus-a11y/LLM-Pilot/issues) to report bugs or suggest improvements. Include the application version, Windows version, Ollama version and relevant hardware information when reporting a problem.
 
 ## License
 
-LLM-PILOT is licensed under the Apache License, Version 2.0. See `LICENSE`. Components reused from LuefterPilot are documented in `NOTICE`. Third-party components remain subject to their respective licenses.
+LLM-PILOT is licensed under the Apache License, Version 2.0. See `LICENSE`. Components reused from Fan-Pilot are documented in `NOTICE`. Third-party components remain subject to their respective licenses.
 
 ---
 

@@ -53,6 +53,79 @@ public class ConnectionMonitorTests
         Assert.Equal(ConnectionScope.Remote, ConnectionMonitor.ClassifyAddress(System.Net.IPAddress.Parse("8.8.8.8")));
     }
 
+    /// <summary>
+    /// UX03: the filter rule hides LLM-PILOT's own connections and TCP states that are no longer
+    /// established, checked against a purely synthetic connection table (no network needed).
+    /// </summary>
+    [Fact]
+    public void Filter_hides_own_and_non_established_connections()
+    {
+        var ownName = "LLM-Pilot";
+        var rows = new[]
+        {
+            Row("Established", ownName, 4242),        // our own process -> hidden by default
+            Row("Established", "python.exe", 51000),  // external client -> shown
+            Row("TimeWait", "python.exe", 51001),     // not established -> hidden by default
+            Row("CloseWait", ownName, 51002),         // own AND not established -> hidden once (own wins)
+            Row("Established", "ollama.exe", 51003),  // local client -> shown
+        };
+
+        var recommended = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.Recommended);
+        Assert.Equal(5, recommended.Total);
+        Assert.Equal(2, recommended.Visible.Count);
+        Assert.Equal(2, recommended.HiddenOwn);          // own rows (established + close-wait)
+        Assert.Equal(1, recommended.HiddenNonEstablished); // python TimeWait row
+        Assert.All(recommended.Visible, c => Assert.True(c.IsEstablished));
+        Assert.DoesNotContain(recommended.Visible, c => c.IsOwnProcess);
+        Assert.Equal(2, recommended.EstablishedVisible);
+
+        // Explicit switches: show own connections only.
+        var ownOnly = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.From(showOwn: true, showNonEstablished: false));
+        Assert.Equal(3, ownOnly.Visible.Count); // own established, own CloseWait, python established
+        Assert.All(ownOnly.Visible, c => Assert.True(c.IsEstablished));
+        Assert.Equal(0, ownOnly.HiddenOwn);
+        Assert.Equal(2, ownOnly.HiddenNonEstablished); // python TimeWait + own CloseWait
+
+        // Show non-established states only.
+        var inactive = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.From(showOwn: false, showNonEstablished: true));
+        Assert.Equal(3, inactive.Visible.Count); // python established, python TimeWait, own CloseWait
+        Assert.All(inactive.Visible, c => Assert.False(c.IsOwnProcess));
+        Assert.Equal(2, inactive.HiddenOwn); // own established + own CloseWait (own check wins)
+        Assert.Equal(0, inactive.HiddenNonEstablished);
+
+        // Preset "All" ignores both switches.
+        var all = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.FromPreset(LLM_Pilot.Core.Models.ConnectionFilterPreset.All, showOwn: false, showNonEstablished: false));
+        Assert.Equal(5, all.Visible.Count);
+        Assert.Equal(0, all.HiddenTotal);
+
+        // Preset ExternalEstablishedOnly behaves like the recommended default.
+        var external = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.FromPreset(LLM_Pilot.Core.Models.ConnectionFilterPreset.ExternalEstablishedOnly, showOwn: true, showNonEstablished: true));
+        Assert.Equal(2, external.Visible.Count);
+        Assert.Equal(3, external.HiddenTotal);
+    }
+
+    /// <summary>Config defaults must match the UX03 requirement: own connections off, non-established off.</summary>
+    [Fact]
+    public void Config_defaults_hide_own_and_inactive_connections()
+    {
+        var config = new LLM_Pilot.Core.Models.AppConfig();
+        Assert.False(config.ShowOwnConnections);
+        Assert.False(config.ShowNonEstablishedConnections);
+        Assert.Equal(LLM_Pilot.Core.Models.ConnectionFilterPreset.Recommended, config.ConnectionFilter);
+    }
+
+    private static OllamaConnectionInfo Row(string state, string? processName, int remotePort) => new()
+    {
+        State = state,
+        Scope = ConnectionScope.Local,
+        LocalAddress = "127.0.0.1",
+        LocalPort = 51500,
+        RemoteAddress = "127.0.0.1",
+        RemotePort = remotePort,
+        OwningProcessId = processName == "LLM-Pilot" ? Environment.ProcessId : 4000 + remotePort,
+        ProcessName = processName,
+    };
+
     private static bool TryConnect(TcpClient client, string endpoint, int port)
     {
         try

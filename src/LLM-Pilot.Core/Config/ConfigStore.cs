@@ -42,7 +42,9 @@ public static class ConfigStore
         c.UpdateIntervalMs = Math.Clamp(c.UpdateIntervalMs, 250, 60000);
         c.BackgroundUpdateIntervalMs = Math.Clamp(c.BackgroundUpdateIntervalMs, 500, 120000);
         c.ChartWindowMinutes = Math.Clamp(c.ChartWindowMinutes, 1, 1440);
+        c.DefaultKeepAliveSeconds = Math.Clamp(c.DefaultKeepAliveSeconds, 0, 7 * 24 * 3600);
         c.PowerPricePerKwh = Limit(c.PowerPricePerKwh, 0, 1000, 0.35);
+        c.Language = (c.Language ?? "").Trim().ToLowerInvariant().StartsWith("de") ? "de" : "en";
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";
         if (string.IsNullOrWhiteSpace(c.Currency)) c.Currency = "EUR";
         c.OverviewSlots_ ??= new();

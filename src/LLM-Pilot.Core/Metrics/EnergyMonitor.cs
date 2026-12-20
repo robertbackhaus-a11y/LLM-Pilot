@@ -28,7 +28,14 @@ public sealed class EnergyMonitor
         set => _pricePerKwh = Math.Max(0, value);
     }
 
-    public string Currency { get; }
+    private string _currency;
+
+    /// <summary>Currency label used by <see cref="FormatCost"/>; updated live from settings.</summary>
+    public string Currency
+    {
+        get => _currency;
+        set => _currency = string.IsNullOrWhiteSpace(value) ? _currency : value;
+    }
 
     /// <summary>Instantaneous GPU power in watts, null while NVML reports nothing.</summary>
     public double? CurrentWatts

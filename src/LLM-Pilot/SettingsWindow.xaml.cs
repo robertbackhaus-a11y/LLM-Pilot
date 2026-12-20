@@ -1,0 +1,205 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using LLM_Pilot.Core.Config;
+using LLM_Pilot.Core.Models;
+using LLM_Pilot.Core.Ollama;
+using AppTheme = LLM_Pilot.Core.Models.ThemeMode;
+
+namespace LLM_Pilot;
+
+/// <summary>
+/// Native settings dialog (UX02). It edits a clone of the running <see cref="AppConfig"/> and only
+/// writes the file when the user presses Save. Changes that can be applied live are handed back
+/// through <see cref="Applied"/> so the dashboard does not need a restart; start-up behaviour
+/// (start minimized, minimize to tray, autostart) is documented as requiring a restart.
+/// </summary>
+public partial class SettingsWindow : Window
+{
+    private readonly AppConfig _working;
+    private readonly AppConfig _source;
+    private readonly bool _autostartAvailable;
+
+    /// <summary>Raised after a successful save with the saved configuration (already persisted).</summary>
+    public event Action<AppConfig>? Applied;
+
+    public SettingsWindow(AppConfig source)
+    {
+        InitializeComponent();
+        _source = source;
+        _working = ConfigStore.Clone(source);
+        try { _autostartAvailable = AutoStart.IsEnabled(); } catch { _autostartAvailable = false; }
+        LoadValues();
+        Strings.Apply(this);
+        SourceInitialized += (_, _) => ApplyTheme(_working.Theme);
+    }
+
+    private void LoadValues()
+    {
+        EndpointBox.Text = _working.OllamaEndpoint;
+        KeepAliveBox.Text = FormatKeepAlive(_working.DefaultKeepAliveSeconds);
+        UpdateIntervalBox.Text = _working.UpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
+        BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
+        PriceBox.Text = _working.PowerPricePerKwh.ToString("0.####", CultureInfo.InvariantCulture);
+        ShowOwnConnectionsCheck.IsChecked = _working.ShowOwnConnections;
+        ShowNonEstablishedCheck.IsChecked = _working.ShowNonEstablishedConnections;
+        StartMinimizedCheck.IsChecked = _working.StartMinimized;
+        MinimizeToTrayCheck.IsChecked = _working.MinimizeToTray;
+        AutoStartCheck.IsChecked = _autostartAvailable && _working.AutoStartEnabled;
+        AutoStartCheck.IsEnabled = _autostartAvailable;
+
+        ChartWindowBox.ItemsSource = LLM_Pilot.Core.Metrics.ChartWindows.Minutes;
+        ChartWindowBox.SelectedItem = _working.ChartWindowMinutes;
+        if (ChartWindowBox.SelectedItem is null) ChartWindowBox.SelectedIndex = 0;
+
+        LanguageBox.ItemsSource = new[] { "en", "de" };
+        LanguageBox.SelectedItem = string.Equals(_working.Language, "de", StringComparison.OrdinalIgnoreCase) ? "de" : "en";
+
+        ThemeBox.ItemsSource = Enum.GetValues<AppTheme>().Cast<object>().ToList();
+        ThemeBox.SelectedItem = _working.Theme;
+
+        TrayDisplayBox.ItemsSource = Enum.GetValues<TrayDisplayMode>().Cast<object>().ToList();
+        TrayDisplayBox.SelectedItem = _working.TrayDisplay;
+
+        CurrencyBox.ItemsSource = new[] { "EUR", "USD", "CHF", "GBP", "SEK" };
+        CurrencyBox.Text = _working.Currency;
+
+        FilterPresetBox.ItemsSource = Enum.GetValues<ConnectionFilterPreset>().Cast<object>().ToList();
+        FilterPresetBox.SelectedItem = _working.ConnectionFilter;
+        if (FilterPresetBox.SelectedItem is null) FilterPresetBox.SelectedIndex = 0;
+    }
+
+    private void ApplyTheme(AppTheme mode)
+    {
+        var effective = mode == AppTheme.System ? SystemTheme() : mode;
+        var source = effective == AppTheme.Light ? "/Themes/Light.xaml" : "/Themes/Dark.xaml";
+        try
+        {
+            var dicts = Resources.MergedDictionaries;
+            while (dicts.Count > 0) dicts.RemoveAt(dicts.Count - 1);
+            dicts.Add(new ResourceDictionary { Source = new Uri(source, UriKind.Relative) });
+        }
+        catch { /* keep the default theme */ }
+    }
+
+    private static AppTheme SystemTheme()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var v = key?.GetValue("AppsUseLightTheme");
+            return v is int i && i == 1 ? AppTheme.Light : AppTheme.Dark;
+        }
+        catch { return AppTheme.Dark; }
+    }
+
+    private async void TestConnection_Click(object sender, RoutedEventArgs e)
+    {
+        var endpoint = EndpointBox.Text.Trim();
+        if (endpoint.Length == 0) { ConnectionTestText.Text = Strings.Get("Endpoint required"); return; }
+        TestButton.IsEnabled = false;
+        ConnectionTestText.Text = Strings.Get("Testing connection...");
+        string message;
+        try
+        {
+            message = await System.Threading.Tasks.Task.Run(() =>
+            {
+                using var client = new OllamaClient(endpoint, TimeSpan.FromSeconds(5));
+                return client.GetVersionAsync().GetAwaiter().GetResult();
+            });
+        }
+        catch (Exception ex)
+        {
+            message = null;
+            ConnectionTestText.Text = Strings.Get("Connection failed") + ": " + ex.Message;
+            TestButton.IsEnabled = true;
+            return;
+        }
+        TestButton.IsEnabled = true;
+        ConnectionTestText.Text = message is null
+            ? Strings.Get("Connection failed")
+            : Strings.Get("Connection ok") + ": " + message;
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        var errors = Validate();
+        if (errors.Count > 0)
+        {
+            StatusText.Text = string.Join(" · ", errors);
+            return;
+        }
+
+        _working.OllamaEndpoint = EndpointBox.Text.Trim();
+        _working.DefaultKeepAliveSeconds = ParseKeepAliveSeconds(KeepAliveBox.Text);
+        _working.UpdateIntervalMs = int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) ? ui : _working.UpdateIntervalMs;
+        _working.BackgroundUpdateIntervalMs = int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) ? bg : _working.BackgroundUpdateIntervalMs;
+        _working.ChartWindowMinutes = ChartWindowBox.SelectedItem is int minutes ? minutes : _working.ChartWindowMinutes;
+        _working.ShowOwnConnections = ShowOwnConnectionsCheck.IsChecked == true;
+        _working.ShowNonEstablishedConnections = ShowNonEstablishedCheck.IsChecked == true;
+        _working.ConnectionFilter = FilterPresetBox.SelectedItem is ConnectionFilterPreset preset ? preset : _working.ConnectionFilter;
+        _working.Language = LanguageBox.SelectedItem as string ?? _working.Language;
+        _working.Theme = ThemeBox.SelectedItem is AppTheme theme ? theme : _working.Theme;
+        _working.TrayDisplay = TrayDisplayBox.SelectedItem is TrayDisplayMode tray ? tray : _working.TrayDisplay;
+        _working.Currency = (CurrencyBox.Text ?? "").Trim();
+        _working.StartMinimized = StartMinimizedCheck.IsChecked == true;
+        _working.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
+        if (_autostartAvailable) _working.AutoStartEnabled = AutoStartCheck.IsChecked == true;
+
+        ConfigStore.Sanitize(_working);
+        // Copy the validated values back into the configuration the application is running with.
+        foreach (var property in typeof(AppConfig).GetProperties())
+            property.SetValue(_source, property.GetValue(_working));
+
+        var autostartChanged = false;
+        if (_autostartAvailable)
+        {
+            try { AutoStart.Set(_working.AutoStartEnabled); autostartChanged = _working.AutoStartEnabled != false; } catch { }
+        }
+        ConfigStore.Save(_source, ConfigStore.DefaultPath);
+        StatusText.Text = Strings.Get("Settings saved") + (autostartChanged ? "" : "");
+        Applied?.Invoke(_source);
+        DialogResult = true;
+    }
+
+    private System.Collections.Generic.List<string> Validate()
+    {
+        var errors = new System.Collections.Generic.List<string>();
+        if (EndpointBox.Text.Trim().Length == 0) errors.Add(Strings.Get("Endpoint required"));
+        if (!int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) || ui < 250 || ui > 60000)
+            errors.Add(Strings.Get("Update interval must be 250-60000 ms"));
+        if (!int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) || bg < 500 || bg > 120000)
+            errors.Add(Strings.Get("Background interval must be 500-120000 ms"));
+        if (!double.TryParse(PriceBox.Text.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var price) || price < 0)
+            errors.Add(Strings.Get("Price must be a non-negative number"));
+        if ((CurrencyBox.Text ?? "").Trim().Length == 0) errors.Add(Strings.Get("Currency required"));
+        return errors;
+    }
+
+    private static string FormatKeepAlive(int seconds)
+    {
+        if (seconds <= 0) return "0";
+        if (seconds % 3600 == 0) return (seconds / 3600) + "h";
+        if (seconds % 60 == 0) return (seconds / 60) + "m";
+        return seconds + "s";
+    }
+
+    private static int ParseKeepAliveSeconds(string text)
+    {
+        var value = (text ?? "").Trim().ToLowerInvariant();
+        if (value.Length == 0) return 300;
+        try
+        {
+            if (value.EndsWith("h")) return (int)Math.Clamp(double.Parse(value.TrimEnd('h')) * 3600, 0, 7 * 24 * 3600);
+            if (value.EndsWith("m")) return (int)Math.Clamp(double.Parse(value.TrimEnd('m')) * 60, 0, 7 * 24 * 3600);
+            if (value.EndsWith("s")) return (int)Math.Clamp(double.Parse(value.TrimEnd('s')), 0, 7 * 24 * 3600);
+            return (int)Math.Clamp(double.Parse(value), 0, 7 * 24 * 3600);
+        }
+        catch { return 300; }
+    }
+}

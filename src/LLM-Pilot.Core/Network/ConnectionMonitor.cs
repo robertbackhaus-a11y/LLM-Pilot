@@ -33,6 +33,79 @@ public sealed record OllamaConnectionInfo
     public string? ProcessName { get; init; }
     public bool ProcessResolved => OwningProcessId > 0 && ProcessName is not null;
     public string ProcessText => ProcessName is string n ? $"{n} (PID {OwningProcessId})" : OwningProcessId > 0 ? $"PID {OwningProcessId}" : "unknown";
+
+    /// <summary>TCP state that means a peer is actually connected right now (UX03).</summary>
+    public bool IsEstablished => State.Equals("Established", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when the owning process belongs to LLM-PILOT itself (this process, or a sibling process
+    /// with the same executable name). Used to hide our own traffic by default (UX03).
+    /// </summary>
+    public bool IsOwnProcess => OwningProcessId > 0 &&
+        (OwningProcessId == Environment.ProcessId ||
+         string.Equals(ProcessName, OwnProcess.ProcessName, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>Name of this executable's process, used to recognise our own connections. Empty when unknown.</summary>
+public static class OwnProcess
+{
+    private static readonly Lazy<string> Name = new(() =>
+    {
+        try { return Process.GetCurrentProcess().ProcessName; }
+        catch { return ""; }
+    });
+
+    public static string ProcessName => Name.Value;
+    public static int ProcessId => Environment.ProcessId;
+}
+
+/// <summary>
+/// UX03 filter rule for the client connection table. Pure and testable: it only looks at the
+/// per-connection markers <see cref="OllamaConnectionInfo.IsOwnProcess"/> and
+/// <see cref="OllamaConnectionInfo.IsEstablished"/>.
+/// </summary>
+public sealed record ConnectionFilterOptions
+{
+    /// <summary>Keep connections owned by LLM-PILOT itself (default: hide them).</summary>
+    public bool ShowOwnConnections { get; init; }
+
+    /// <summary>Keep connections whose TCP state is no longer Established, e.g. TimeWait/CloseWait (default: hide them).</summary>
+    public bool ShowNonEstablishedConnections { get; init; }
+
+    /// <summary>Default: only externally relevant, currently established connections.</summary>
+    public static ConnectionFilterOptions Recommended { get; } = new()
+    {
+        ShowOwnConnections = false,
+        ShowNonEstablishedConnections = false,
+    };
+
+    public static ConnectionFilterOptions From(bool showOwn, bool showNonEstablished) => new()
+    {
+        ShowOwnConnections = showOwn,
+        ShowNonEstablishedConnections = showNonEstablished,
+    };
+
+    /// <summary>Preset plus the two explicit switches; "All" ignores both switches.</summary>
+    public static ConnectionFilterOptions FromPreset(LLM_Pilot.Core.Models.ConnectionFilterPreset preset, bool showOwn, bool showNonEstablished) =>
+        preset switch
+        {
+            LLM_Pilot.Core.Models.ConnectionFilterPreset.All => new() { ShowOwnConnections = true, ShowNonEstablishedConnections = true },
+            LLM_Pilot.Core.Models.ConnectionFilterPreset.ExternalEstablishedOnly => new() { ShowOwnConnections = false, ShowNonEstablishedConnections = false },
+            _ => From(showOwn, showNonEstablished),
+        };
+}
+
+/// <summary>Outcome of applying <see cref="ConnectionFilterOptions"/> to a connection table.</summary>
+public sealed record ConnectionFilterResult
+{
+    public required IReadOnlyList<OllamaConnectionInfo> Visible { get; init; }
+    public int Total { get; init; }
+    /// <summary>Rows dropped because they belong to LLM-PILOT itself.</summary>
+    public int HiddenOwn { get; init; }
+    /// <summary>Rows dropped because their TCP state is no longer Established.</summary>
+    public int HiddenNonEstablished { get; init; }
+    public int HiddenTotal => HiddenOwn + HiddenNonEstablished;
+    public int EstablishedVisible => Visible.Count(c => c.IsEstablished);
 }
 
 /// <summary>Immutable snapshot of the connection table for one Ollama endpoint.</summary>
@@ -45,7 +118,9 @@ public sealed record OllamaConnectionSnapshot
     public string? Error { get; init; }
 
     public int Total => Connections.Count;
-    public int Established => Connections.Count(c => c.State == "Established");
+    public int Established => Connections.Count(c => c.IsEstablished);
+    public int OwnCount => Connections.Count(c => c.IsOwnProcess);
+    public int NonEstablishedCount => Connections.Count(c => !c.IsEstablished);
     public int LocalCount => Connections.Count(c => c.Scope == ConnectionScope.Local);
     public int RemoteCount => Connections.Count(c => c.Scope != ConnectionScope.Local);
     public int WithProcess => Connections.Count(c => c.ProcessResolved);
@@ -159,6 +234,36 @@ public sealed class ConnectionMonitor : IDisposable
             Connections = managed,
             Available = true,
             Error = error is null ? "native TCP table unavailable; managed fallback (no owning PID)" : error,
+        };
+    }
+
+    /// <summary>
+    /// Applies the UX03 filter rule to an already collected connection table. A row is hidden when it
+    /// belongs to LLM-PILOT itself and own connections are switched off, or when its TCP state is not
+    /// Established and non-established connections are switched off. Order is preserved.
+    /// </summary>
+    public static ConnectionFilterResult ApplyFilter(IEnumerable<OllamaConnectionInfo> connections, ConnectionFilterOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var visible = new List<OllamaConnectionInfo>();
+        int total = 0, hiddenOwn = 0, hiddenNonEstablished = 0;
+        foreach (var c in connections)
+        {
+            total++;
+            bool ownHidden = !options.ShowOwnConnections && c.IsOwnProcess;
+            bool inactiveHidden = !options.ShowNonEstablishedConnections && !c.IsEstablished;
+            if (ownHidden) hiddenOwn++;
+            else if (inactiveHidden) hiddenNonEstablished++;
+            else visible.Add(c);
+        }
+        return new ConnectionFilterResult
+        {
+            Visible = visible,
+            Total = total,
+            HiddenOwn = hiddenOwn,
+            HiddenNonEstablished = hiddenNonEstablished,
         };
     }
 

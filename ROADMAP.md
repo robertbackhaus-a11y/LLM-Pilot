@@ -52,6 +52,74 @@
       and no further follow-up work is requested.
 - [ ] Extended connection analysis (deferred, no follow-up task assigned)
 
+## v0.4.0 - UI/UX redesign, settings window, connection filters and release artifacts
+
+- [x] **UX01 Dashboard redesign**: compact native layout, prominent KPI tiles (GPU, VRAM,
+      temperature, power, CPU, RAM), redundant `GroupBox` frames removed, consistent spacing and
+      typography, dark theme covering tables/buttons/drop-downs/input fields/scrollbars, light
+      theme retained, installed and loaded models merged into one model overview with load state,
+      VRAM usage and model actions, live charts with meaningful time axis, units and scaling,
+      percentage charts pinned to 0-100 % (no negative axis values for positive-only metrics).
+- [x] **UX02 Separate settings window**: native WPF window opened from the dashboard gear and the
+      tray context menu; it holds the Ollama endpoint and connection test, default keep-alive,
+      foreground/background update intervals, language, colour scheme, tray display, Windows
+      autostart, start minimized, minimize-to-tray, electricity price and currency, default chart
+      time window and the client-connection filters. Uses the existing `AppConfig` JSON persistence
+      under `%APPDATA%\LLM-Pilot`; changes apply without restart wherever possible. The config file
+      path and the API endpoint are no longer shown on the dashboard.
+- [x] **UX03 Client connections**: LLM-PILOT's own connections and inactive TCP connections are
+      hidden by default, the filter is configurable in the settings window, and TCP connections are
+      still not equated with active inferences.
+- [x] **UX04 Startable Windows application**: `LLM-Pilot.exe` is a WinExe with its own application
+      icon and manifest (asInvoker, no console window), start-menu shortcut from the installer plus
+      an optional desktop shortcut, double-click start without PowerShell or CMD, existing
+      single-instance mechanism kept (a second start activates the running instance's window), and
+      a portable ZIP release package.
+- [x] Version metadata aligned to 0.4.0 (`src\LLM-Pilot\LLM-Pilot.csproj`,
+      `src\LLM-Pilot.Core\LLM-Pilot.Core.csproj`, `installer\LLM-Pilot.iss`).
+
+- [x] Build fix: the energy panel called the static `EnergyMonitor.FormatEnergy` through an
+      instance (`_energy.FormatEnergy`, CS0176); the three calls in
+      `src\LLM-Pilot\MainWindow.xaml.cs` now use the static form. No functional change.
+- [x] `build.cmd` produces `publish\LLM-Pilot.exe` (174,592 bytes) and the portable package
+      `artifacts\LLM-PILOT-0.4.0-portable-win-x64.zip` (308,990 bytes; publish output plus
+      `LICENSE`, `NOTICE`, `README-RUNTIME.txt`).
+- [x] Inno Setup installer `artifacts\LLM-PILOT-0.4.0-setup.exe` (2,331,012 bytes),
+      AppVersion 0.4.0, start-menu and optional desktop shortcut, autostart task.
+- [x] Test suite passes: 33 tests (previously 19 documented for v0.3.0).
+- [x] Manual GUI acceptance round 1 (client) reported defects; all P1/P2 items addressed in
+      this working tree:
+      - Hardware KPI tiles were empty because `Controls\KpiTile.cs` built the value
+        `TextBlock` without binding it to the `Value` dependency property; the value is now
+        bound, so GPU utilisation, VRAM, GPU temperature, GPU power, CPU utilisation and RAM
+        are visible again.
+      - The ComboBox `ControlTemplate` in `Themes\Dark.xaml` and `Themes\Light.xaml` had no
+        `ToggleButton`, so `IsDropDownOpen` could never change and every drop-down in the
+        settings window was dead; a toggle bound two-way to `IsDropDownOpen` plus an
+        `IsSelected` trigger was added to both themes.
+      - Percentage charts are now fixed to a 0-100 % range; temperature and power stay dynamic.
+      - Chart title and Y-axis labels no longer overlap (`Controls\LineChart.cs` reserves a
+        title row and a wider left margin).
+      - VRAM summary distinguishes physical GPU capacity, actual GPU occupancy and the VRAM
+        held by Ollama models.
+      - Model table: tooltip with the full model name, wider state column, subtle tint for
+        loaded rows.
+      - Dashboard: Ollama endpoint removed from the header/status area (settings only), the
+        bounded-buffer note removed, vertical spacing reduced.
+      - Startup verified: `publish\LLM-Pilot.exe` stays running, no .NET Runtime event logged.
+- [x] Visual and interactive GUI acceptance by the client - **completed**. The client
+      reviewed the functional requirements, the GUI and the current implementation state
+      manually and accepted them in full; the earlier `partial` status is superseded. This
+      task is closed, no follow-up task is opened and no accepted requirement is reopened.
+
+Open points after v0.4.0 (not scheduled):
+
+- [ ] Extended connection analysis (per-process inference attribution, remote client detail)
+- [ ] Screenshots and release notes for the public GitHub release (docs/images)
+- [ ] Signed installer / code-signing certificate
+- [ ] Self-contained or trimmed publish option for machines without the .NET 10 Desktop Runtime
+- [ ] Metric export (CSV) and LM Studio support (see "Later")
+
 ## v1.0.0 - Public release
 
 - Inno Setup installer, documentation, screenshots, release artefacts

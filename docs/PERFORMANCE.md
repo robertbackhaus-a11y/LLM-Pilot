@@ -1,6 +1,7 @@
 # LLM-PILOT – Performance-Messung (Abschnitt 6 der Anforderung)
 
-Stand der Messung: v0.3.0, Release-Build vom 20.12.2026, Windows 10/11 x64, .NET 10 Desktop,
+Stand der Messung: v0.3.0 (Messung unverändert gültig für v0.4.0 – die Dashboard-/Einstellungs-
+überarbeitung ändert die Messmethode nicht), Release-Build vom 20.12.2026, Windows 10/11 x64, .NET 10 Desktop,
 Ollama 0.40.21 lokal, NVIDIA RTX 5090 (NVML verfügbar).
 
 ## 1. Messmethode
@@ -96,12 +97,24 @@ Produktionsentscheidung und nicht Teil dieses Laufs.
   Setup-Oberfläche EN/DE, Per-User-Installation ohne Adminrechte, Autostart als Option,
   Lizenz/NOTICE/CHANGELOG/README im Zielpfad, Uninstaller entfernt den Run-Eintrag).
 - Build: `dotnet publish src/LLM-Pilot -c Release -r win-x64 --self-contained false -o publish`
-  danach `ISCC.exe installer\LLM-Pilot.iss` → `artifacts\LLM-PILOT-0.3.0-setup.exe`.
+  danach `ISCC.exe installer\LLM-Pilot.iss` → `artifacts\LLM-PILOT-0.4.0-setup.exe`
+  (`MyAppVersion` in `installer/LLM-Pilot.iss` bestimmt den Dateinamen über
+  `OutputBaseFilename=LLM-PILOT-{#MyAppVersion}-setup`).
 - Alternativen, falls Inno Setup fehlt: (a) winget/Choco-Installation von Inno Setup 6,
   (b) `dotnet publish` + ZIP-Auslieferung (portabel, kein Installer),
   (c) MSIX/Packaging-Tooling. Die .iss bleibt die kanonische Quelle.
 
-## 8. Autostart
+## 8. Autostart und Einstellungen (v0.4.0)
+
+- Das neue Einstellungsfenster (UX02) erzeugt keinen eigenen Mess- oder Abfragepfad: es schreibt
+  beim Speichern `AppConfig` als JSON nach `%APPDATA%\LLM-Pilot\config.json`; die bestehenden
+  Update-Intervalle bleiben unverändert die einzige Quelle für Polling-Last.
+- Der Verbindungsfilter (UX03) ist eine reine Anzeige-/Ausblendregel über die bereits vorhandene
+  TCP-Tabelle; es wird keine zusätzliche Abfrage ausgelöst. Siehe `docs/DATA-SOURCES.md` §4.1.
+- Die KPI-Kacheln des Dashboard-Redesigns binden an dieselben Telemetrie-Snapshots wie die
+  früheren GroupBox-Anzeigen; die Messwerte in Abschnitt 2 damit unverändert.
+
+## 9. Autostart
 
 - `AutoStart` schreibt einen HKCU-Run-Eintrag (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LLM-PILOT`)
   und repariert ihn beim Start (`AutoStart.Repair()`), falls der Pfad verschoben wurde.

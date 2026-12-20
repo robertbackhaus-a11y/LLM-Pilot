@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Threading;
 using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Hardware;
+using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Models;
 using LLM_Pilot.Core.Ollama;
 using LLM_Pilot.Core.Network;
@@ -25,8 +26,8 @@ public partial class MainWindow : Window
     private readonly HardwareMonitor _hardware;
     private readonly OllamaMonitor _ollama;
     private readonly DispatcherTimer _uiTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly ObservableCollection<LoadedModelRow> _loaded = new();
-    private readonly ObservableCollection<InstalledModelRow> _installed = new();
+    /// <summary>UX01: one row per model name, covering installed and loaded state.</summary>
+    private readonly ObservableCollection<ModelRow> _models = new();
     private readonly ObservableCollection<ConnectionRow> _connections = new();
     private ConnectionMonitor? _net;
     private OllamaStatus _lastStatus = new();
@@ -75,12 +76,8 @@ public partial class MainWindow : Window
         _config = config;
         InitializeComponent();
 
-        LoadedGrid.ItemsSource = _loaded;
-        InstalledGrid.ItemsSource = _installed;
+        ModelGrid.ItemsSource = _models;
         ConnectionGrid.ItemsSource = _connections;
-        KeepAliveBox.Text = "5m";
-        ConfigPathText.Text = "Configuration: " + ConfigStore.DefaultPath;
-        EndpointBox.Text = config.OllamaEndpoint;
         Strings.Parse(config.Language);
         Title = "LLM-PILOT";
         ApplyTheme(config.Theme);
@@ -102,9 +99,9 @@ public partial class MainWindow : Window
             config.PowerPricePerKwh,
             config.Currency);
         _chartWindowMinutes = Math.Clamp(config.ChartWindowMinutes, 1, 60);
+        SetView(showOllama: false); // default view: hardware and KPIs
         SetupCharts();
         InferenceGrid.ItemsSource = _inferenceRows;
-        PriceBox.Text = config.PowerPricePerKwh.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
 
         _uiTimer.Tick += (_, _) => Render();
         Loaded += (_, _) =>
@@ -142,11 +139,19 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Opens the settings window from the tray context menu (UX02).</summary>
+    public void ShowSettings()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Settings_Click(this, new RoutedEventArgs());
+    }
+
     private void ApplyTheme(AppTheme mode)
     {
         var effective = mode == AppTheme.System ? SystemTheme() : mode;
         var source = effective == AppTheme.Light ? "/Themes/Light.xaml" : "/Themes/Dark.xaml";
-        ThemeButton.Content = effective == AppTheme.Light ? "Dark mode" : "Light mode";
         try
         {
             var dicts = Resources.MergedDictionaries;
@@ -182,20 +187,22 @@ public partial class MainWindow : Window
 
     private void SetupCharts()
     {
-        WindowBox.ItemsSource = LLM_Pilot.Core.Metrics.ChartWindows.Minutes;
-        WindowBox.SelectedItem = _chartWindowMinutes;
-        ConfigureChart(ChartGpu, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuUtilization, 0, 100);
-        ConfigureChart(ChartVram, LLM_Pilot.Core.Metrics.MetricSeriesId.VramUsed, 0, 100);
-        ConfigureChart(ChartTemp, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuTemperature, 0, 100);
-        ConfigureChart(ChartPower, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower, 0, double.NaN);
-        ConfigureChart(ChartCpu, LLM_Pilot.Core.Metrics.MetricSeriesId.CpuUtilization, 0, 100);
-        ConfigureChart(ChartRam, LLM_Pilot.Core.Metrics.MetricSeriesId.RamUsed, 0, 100);
+        // Percentage charts are pinned to 0..100 %; temperature and power stay dynamic.
+        ConfigureChart(ChartGpu, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuUtilization, 0, 100, fixedRange: true);
+        ConfigureChart(ChartVram, LLM_Pilot.Core.Metrics.MetricSeriesId.VramUsed, 0, 100, fixedRange: true);
+        ConfigureChart(ChartTemp, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuTemperature, 0, double.NaN, fixedRange: false);
+        ConfigureChart(ChartPower, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower, 0, double.NaN, fixedRange: false);
+        ConfigureChart(ChartCpu, LLM_Pilot.Core.Metrics.MetricSeriesId.CpuUtilization, 0, 100, fixedRange: true);
+        ConfigureChart(ChartRam, LLM_Pilot.Core.Metrics.MetricSeriesId.RamUsed, 0, 100, fixedRange: true);
     }
 
-    private static void ConfigureChart(Controls.LineChart chart, LLM_Pilot.Core.Metrics.MetricSeriesId id, double min, double max)
+    private static void ConfigureChart(Controls.LineChart chart, LLM_Pilot.Core.Metrics.MetricSeriesId id,
+        double min, double max, bool fixedRange)
     {
         chart.Title = LLM_Pilot.Core.Metrics.MetricsHistory.Describe(id);
-        chart.SetRange(min, max);
+        chart.Unit = LLM_Pilot.Core.Metrics.MetricsHistory.UnitOf(id);
+        chart.SetRange(min, double.IsNaN(max) ? min + 1 : max);
+        chart.AutoScaleY = !fixedRange;
         chart.InvalidateVisual();
     }
 
@@ -246,23 +253,13 @@ public partial class MainWindow : Window
         var avg = _energy.AverageWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
         var max = _energy.MaxWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
         EnergyText.Text = $"GPU power now {(cur is double w ? w.ToString("0.0") : "n/a")} W · avg {(avg is double a ? a.ToString("0.0") : "n/a")} W · " +
-                          $"max {(max is double m ? m.ToString("0.0") : "n/a")} W · session {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(session)} " +
-                          $"({_energy.FormatCost(session)})";
+                          $"max {(max is double m ? m.ToString("0.0") : "n/a")} W · session {EnergyMonitor.FormatEnergy(session)} = {_energy.FormatCost(session)}";
         var today = _energy.TodayWh;
-        EnergyDetailText.Text = $"today {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(today)} ({_energy.FormatCost(today)}) · " +
-                          $"since start {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(_energy.SinceStartWh)} · " +
+        EnergyDetailText.Text = $"today {EnergyMonitor.FormatEnergy(today)} = {_energy.FormatCost(today)} · " +
+                          $"since start {EnergyMonitor.FormatEnergy(_energy.SinceStartWh)} · " +
+                          $"price {_config.PowerPricePerKwh.ToString("0.0000")} {_config.Currency}/kWh · " +
                           $"{_energy.FormatTokensPerKwh(_inference.TotalEvalCount)} · " +
                           $"{_energy.FormatWhPerInference(_inference.CompletedCount, session)}";
-    }
-
-    private void WindowBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-    {
-        if (WindowBox.SelectedItem is int minutes)
-        {
-            _chartWindowMinutes = Math.Clamp(minutes, 1, 60);
-            _config.ChartWindowMinutes = _chartWindowMinutes;
-            FooterText.Text = $"Chart window: {LLM_Pilot.Core.Metrics.ChartWindows.Label(_chartWindowMinutes)}";
-        }
     }
 
     private async void Probe_Click(object sender, RoutedEventArgs e)
@@ -292,17 +289,12 @@ public partial class MainWindow : Window
         FooterText.Text = "Session statistics reset (energy integration and inference list).";
     }
 
-    private void PriceBox_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (double.TryParse(PriceBox.Text, System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture, out var price) && price >= 0)
-        {
-            _config.PowerPricePerKwh = price;
-            if (_energy is not null) _energy.PricePerKwh = price;
-            FooterText.Text = $"Price per kWh set to {price.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} {_config.Currency}";
-        }
-    }
-
+    /// <summary>
+    /// UX03: applies the configured connection filter (hide LLM-PILOT's own connections, hide TCP
+    /// states that are no longer established) before binding, and reports how many rows are shown and
+    /// hidden. A TCP connection is never presented as a running inference; that stays in the
+    /// inference list, which only counts requests LLM-PILOT issued itself.
+    /// </summary>
     private void RenderConnections()
     {
         if (_net is null) return;
@@ -310,39 +302,62 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(snap, _lastConnectionSnapshot))
         {
             _lastConnectionSnapshot = snap;
-            ReplaceRows(_connections, snap.Connections.Select(c => new ConnectionRow(c)));
+            var options = ConnectionFilterOptions.FromPreset(_config.ConnectionFilter, _config.ShowOwnConnections, _config.ShowNonEstablishedConnections);
+            var filtered = ConnectionMonitor.ApplyFilter(snap.Connections, options);
+            _lastConnectionFilter = filtered;
+            ReplaceRows(_connections, filtered.Visible.Select(c => new ConnectionRow(c)));
         }
+        var f = _lastConnectionFilter;
         ConnectionSummaryText.Text = !snap.Available
-            ? "Connection table unavailable: " + (snap.Error ?? "unknown error")
-            : $"{snap.Total} connection(s) to port {snap.Port} · {snap.Established} established · " +
-              $"{snap.LocalCount} local · {snap.RemoteCount} remote · {snap.WithProcess} with process name";
+            ? Strings.Get("Connection table unavailable: ") + (snap.Error ?? "unknown error")
+            : f is null
+                ? Strings.Get("No client connections.")
+                : string.Format(
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    Strings.Get("{0} connection(s) to port {1} · {2} shown · {3} hidden ({4} own, {5} not established) · {6} established · {7} with process name"),
+                    f.Total, snap.Port, f.Visible.Count, f.HiddenTotal, f.HiddenOwn, f.HiddenNonEstablished, f.EstablishedVisible,
+                    f.Visible.Count(c => c.ProcessResolved));
+        ConnectionFilterNoteText.Text = f is null || f.Total == 0
+            ? Strings.Get("A TCP connection is not a running inference - it only shows an open socket to the Ollama port.")
+            : Strings.Get("Shown are TCP connections to the Ollama port, not running inferences. Inferences are counted separately below.");
     }
+
+    private ConnectionFilterResult? _lastConnectionFilter;
 
     private OllamaConnectionSnapshot? _lastConnectionSnapshot;
 
     private void RenderHardware(HardwareSnapshot snap)
     {
+        // UX01: the six key figures are rendered as KPI tiles instead of plain text lines.
         if (snap.Gpus.Count == 0)
         {
-            GpuText.Text = _hardware.GpuAvailable ? Strings.Get("GPU: none detected") : Strings.Get("GPU telemetry unavailable");
-            GpuMemoryText.Text = _hardware.GpuUnavailableReason ?? "";
-            GpuExtraText.Text = "";
-            GpuProcessText.Text = "";
+            KpiGpu.Value = _hardware.GpuAvailable ? Strings.Get("GPU: none detected") : Strings.Get("GPU telemetry unavailable");
+            KpiGpu.Detail = _hardware.GpuUnavailableReason ?? "";
+            KpiVram.Value = "-";
+            KpiVram.Detail = "";
+            KpiTemp.Value = "-";
+            KpiTemp.Detail = "";
+            KpiPower.Value = "-";
+            KpiPower.Detail = "";
         }
         else
         {
             var g = snap.Gpus[0];
-            GpuText.Text = $"GPU {g.Index}: {g.Name} – {Fmt.Pct(g.UtilizationPercent)} utilisation";
-            GpuMemoryText.Text = $"VRAM {g.DescribeVram()} ({Fmt.Pct(g.VramUsedPercent)})";
-            GpuExtraText.Text = $"temp {Fmt.Temp(g.TemperatureCelsius)} · power {Fmt.Watts(g.PowerDrawWatts)} / limit {Fmt.Watts(g.PowerLimitWatts)} · " +
-                                $"clocks {Fmt.Mhz(g.GraphicsClockMhz)} / mem {Fmt.Mhz(g.MemoryClockMhz)}";
-            var procs = snap.Gpus.SelectMany(x => x.GetType() == null ? Array.Empty<GpuProcessInfo>() : Array.Empty<GpuProcessInfo>());
-            GpuProcessText.Text = "";
+            KpiGpu.Value = Fmt.Pct(g.UtilizationPercent);
+            KpiGpu.Detail = $"GPU {g.Index} · {g.Name} · clocks {Fmt.Mhz(g.GraphicsClockMhz)} / mem {Fmt.Mhz(g.MemoryClockMhz)}";
+            KpiVram.Value = Fmt.Pct(g.VramUsedPercent);
+            KpiVram.Detail = g.DescribeVram();
+            KpiTemp.Value = Fmt.Temp(g.TemperatureCelsius);
+            KpiTemp.Detail = Strings.Get("Temperature");
+            KpiPower.Value = Fmt.Watts(g.PowerDrawWatts);
+            KpiPower.Detail = Strings.Get("Power limit") + " " + Fmt.Watts(g.PowerLimitWatts);
         }
 
         var cpu = snap.CpuRam;
-        CpuText.Text = $"CPU {Fmt.Pct(cpu.CpuUtilizationPercent)} of {cpu.LogicalProcessorCount ?? 0} logical cores";
-        RamText.Text = $"RAM {cpu.DescribeRam()} ({Fmt.Pct(cpu.RamUsedPercent)})";
+        KpiCpu.Value = Fmt.Pct(cpu.CpuUtilizationPercent);
+        KpiCpu.Detail = $"{cpu.LogicalProcessorCount ?? 0} logical cores";
+        KpiRam.Value = Fmt.Pct(cpu.RamUsedPercent);
+        KpiRam.Detail = cpu.DescribeRam();
     }
 
     private void RenderOllama(OllamaStatus status)
@@ -351,8 +366,9 @@ public partial class MainWindow : Window
         {
             OllamaStateText.Text = $"Online – Ollama {status.Version ?? "?"}";
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("OkBrush");
+            // The endpoint itself is configured in Settings and is not repeated on the dashboard.
             OllamaDetailText.Text = $"{status.Loaded.Count} loaded · {status.Installed.Count} installed · " +
-                                     $"{(status.LatencyMs is double l ? l.ToString("0") + " ms" : "n/a")} · {_ollama.Endpoint}";
+                                     $"{(status.LatencyMs is double l ? l.ToString("0") + " ms" : "n/a")}";
             SubtitleText.Text = $"Ollama online – {status.Loaded.Count} loaded model(s)";
         }
         else
@@ -366,12 +382,36 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(status, _lastStatus))
         {
             _lastStatus = status;
-            ReplaceRows(_loaded, status.Loaded.Select(m => new LoadedModelRow(m)));
-            ReplaceRows(_installed, status.Installed.Select(m => new InstalledModelRow(m)));
+            ReplaceRows(_models, BuildModelRows(status));
             LoadedSummaryText.Text = status.Loaded.Count == 0
                 ? Strings.Get("No model is loaded.")
-                : $"{status.Loaded.Count} loaded · VRAM in use {Fmt.Bytes(status.TotalVramBytes)} of {Fmt.Bytes(status.TotalModelBytes)} total";
+                : $"{status.Loaded.Count} loaded · held by Ollama models: {Fmt.Bytes(status.TotalVramBytes)} VRAM / {Fmt.Bytes(status.TotalModelBytes)} model size · GPU capacity {Fmt.Bytes((long?)_hardware.Latest.Gpus.FirstOrDefault()?.VramTotalBytes)}";
         }
+    }
+
+    /// <summary>
+    /// UX01: merges the installed and the loaded model list into one row per model name,
+    /// so load state, VRAM occupancy and the row actions live in the same table.
+    /// </summary>
+    private static System.Collections.Generic.List<ModelRow> BuildModelRows(OllamaStatus status)
+    {
+        var rows = new System.Collections.Generic.List<ModelRow>();
+        var loaded = new System.Collections.Generic.Dictionary<string, OllamaLoadedModel>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var m in status.Loaded) loaded[m.Name] = m;
+        var installed = new System.Collections.Generic.Dictionary<string, OllamaInstalledModel>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var m in status.Installed) installed[m.Name] = m;
+
+        var names = new System.Collections.Generic.SortedSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var m in status.Loaded) names.Add(m.Name);
+        foreach (var m in status.Installed) names.Add(m.Name);
+
+        foreach (var name in names)
+        {
+            installed.TryGetValue(name, out var inst);
+            loaded.TryGetValue(name, out var load);
+            rows.Add(new ModelRow(name, inst, load));
+        }
+        return rows;
     }
 
     private static void ReplaceRows<T>(System.Collections.ObjectModel.ObservableCollection<T> target, System.Collections.Generic.IEnumerable<T> items)
@@ -380,30 +420,96 @@ public partial class MainWindow : Window
         foreach (var i in items) target.Add(i);
     }
 
-    private void Theme_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// UX04: the dashboard is split into two views. The hardware view shows the KPI tiles, the
+    /// live-history charts, the client connections and the energy card; the Ollama view shows only
+    /// the connection status, the model table and the inference list. Exactly one of the two is
+    /// visible at a time, switched by the single header button, which is labelled "Ollama" in the
+    /// hardware view and "Hardware" in the Ollama view and therefore always returns to the other one.
+    /// </summary>
+    private bool _ollamaView;
+
+    /// <summary>Toggles between the hardware view and the Ollama view.</summary>
+    private void OllamaView_Click(object sender, RoutedEventArgs e) => SetView(showOllama: !_ollamaView);
+
+    private void SetView(bool showOllama)
     {
-        _config.Theme = _config.Theme == AppTheme.Light ? AppTheme.Dark : AppTheme.Light;
+        _ollamaView = showOllama;
+        var hardware = !showOllama;
+        if (KpiCard is not null) KpiCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
+        if (HistoryCard is not null) HistoryCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
+        if (ConnectionsCard is not null) ConnectionsCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
+        if (EnergyCard is not null) EnergyCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
+        if (ModelsCard is not null) ModelsCard.Visibility = showOllama ? Visibility.Visible : Visibility.Collapsed;
+        if (InferenceCard is not null) InferenceCard.Visibility = showOllama ? Visibility.Visible : Visibility.Collapsed;
+        // "Ollama" is spelled identically in both languages; the return label is localized.
+        if (OllamaButton is not null)
+        {
+            OllamaButton.Content = showOllama ? Strings.Get("Hardware") : Strings.Get("Ollama");
+            OllamaButton.ToolTip = showOllama
+                ? Strings.Get("Back to the hardware and KPI view")
+                : Strings.Get("Show the Ollama models and inference view");
+        }
+        if (RootScroll is not null) RootScroll.ScrollToHome();
+    }
+
+    /// <summary>Opens the native settings window (endpoint, intervals, language, theme, tray, autostart, energy, filters).</summary>
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new SettingsWindow(ConfigStore.Clone(_config)) { Owner = this };
+        window.Applied += OnSettingsApplied;
+        window.ShowDialog();
+    }
+
+    /// <summary>
+    /// Adopts the configuration written by the settings window. Intervals, the chart window, the
+    /// endpoint and the filters are applied immediately; language, theme, tray display, autostart and
+    /// the start behaviour are persisted and documented as restart-required where the running process
+    /// cannot change them (autostart registry, minimized start).
+    /// </summary>
+    private void OnSettingsApplied(AppConfig updated)
+    {
+        var previousEndpoint = _config.OllamaEndpoint;
+        _config.OllamaEndpoint = updated.OllamaEndpoint;
+        _config.DefaultKeepAliveSeconds = updated.DefaultKeepAliveSeconds;
+        _config.UpdateIntervalMs = updated.UpdateIntervalMs;
+        _config.BackgroundUpdateIntervalMs = updated.BackgroundUpdateIntervalMs;
+        _config.ChartWindowMinutes = updated.ChartWindowMinutes;
+        _config.PowerPricePerKwh = updated.PowerPricePerKwh;
+        _config.Currency = updated.Currency;
+        _config.ShowOwnConnections = updated.ShowOwnConnections;
+        _config.ShowNonEstablishedConnections = updated.ShowNonEstablishedConnections;
+        _config.ConnectionFilter = updated.ConnectionFilter;
+        _config.Language = updated.Language;
+        _config.Theme = updated.Theme;
+        _config.TrayDisplay = updated.TrayDisplay;
+        _config.AutoStartEnabled = updated.AutoStartEnabled;
+        _config.StartMinimized = updated.StartMinimized;
+        _config.MinimizeToTray = updated.MinimizeToTray;
+        ConfigStore.Save(_config, ConfigStore.DefaultPath);
+
+        Strings.Parse(_config.Language);
         ApplyTheme(_config.Theme);
-    }
-
-    private void CycleTrayDisplay_Click(object sender, RoutedEventArgs e)
-    {
-        var modes = Enum.GetValues<TrayDisplayMode>();
-        var idx = Array.IndexOf(modes, _config.TrayDisplay);
-        _config.TrayDisplay = modes[(idx + 1) % modes.Length];
-        FooterText.Text = Strings.Get("Tray display") + ": " + _config.TrayDisplay;
-    }
-
-    private void ApplyEndpoint_Click(object sender, RoutedEventArgs e)
-    {
-        var value = EndpointBox.Text.Trim();
-        if (value.Length == 0) return;
-        _config.OllamaEndpoint = value;
-        _ollama.SetEndpoint(value);
-        _net?.SetEndpoint(value);
-        _net?.RefreshAsync();
-        _ollama.RefreshAsync();
-        FooterText.Text = "Endpoint set to " + value;
+        Strings.Apply(this);
+        SetView(_ollamaView); // keep the view consistent and re-localize the toggle button
+        _lastConnectionSnapshot = null; // UX03: re-apply the connection filter immediately
+        _chartWindowMinutes = Math.Clamp(_config.ChartWindowMinutes, 1, 60);
+        if (_energy is not null)
+        {
+            _energy.PricePerKwh = _config.PowerPricePerKwh;
+            _energy.Currency = _config.Currency; // cost labels follow the configured currency
+        }
+        _ollama.IntervalMs = _config.UpdateIntervalMs;
+        _ollama.BackgroundIntervalMs = _config.BackgroundUpdateIntervalMs;
+        if (_net is not null) _net.SetEndpoint(_config.OllamaEndpoint);
+        if (!string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal))
+        {
+            _ollama.SetEndpoint(_config.OllamaEndpoint);
+            _ollama.RefreshAsync();
+        }
+        if (_net is not null) _net.RefreshAsync();
+        FooterText.Text = Strings.Get("Settings saved");
+        Render();
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
@@ -430,7 +536,7 @@ public partial class MainWindow : Window
     private async void Load_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Button { Tag: string tag } button) return;
-        var keepAlive = ParseKeepAlive(KeepAliveBox.Text);
+        var keepAlive = TimeSpan.FromSeconds(Math.Max(0, _config.DefaultKeepAliveSeconds));
         var before = VramUsed();
         button.IsEnabled = false;
         var result = await Task.Run(() =>
@@ -491,51 +597,6 @@ public partial class MainWindow : Window
             await Task.Delay(250);
         }
         return " · VRAM change not observed (NVML telemetry unavailable or unchanged)";
-    }
-
-    /// <summary>Switches the UI language (Deutsch/Englisch) and persists it.</summary>
-    private void Language_Click(object sender, RoutedEventArgs e)
-    {
-        var next = Strings.Current == UiLanguage.German ? UiLanguage.English : UiLanguage.German;
-        Strings.Set(next);
-        _config.Language = Strings.Parse(next == UiLanguage.German ? "de" : "en");
-        ConfigStore.Save(_config, ConfigStore.DefaultPath);
-        Strings.Apply(this);
-        FooterText.Text = "Sprache / language: " + Strings.LangName();
-    }
-
-    /// <summary>Toggles the Windows autostart (HKCU Run entry) and persists the choice.</summary>
-    private void AutoStart_Click(object sender, RoutedEventArgs e)
-    {
-        var enabled = !AutoStart.IsEnabled();
-        try
-        {
-            AutoStart.Set(enabled);
-            _config.AutoStartEnabled = enabled;
-            ConfigStore.Save(_config, ConfigStore.DefaultPath);
-            FooterText.Text = enabled
-                ? Strings.Get("Autostart") + ": " + Strings.Get("on")
-                : Strings.Get("Autostart") + ": " + Strings.Get("off");
-        }
-        catch (Exception ex)
-        {
-            FooterText.Text = Strings.Get("Autostart") + ": " + ex.Message;
-        }
-    }
-
-    private static TimeSpan ParseKeepAlive(string text)
-    {
-        var value = (text ?? "").Trim().ToLowerInvariant();
-        if (value.Length == 0) return TimeSpan.FromMinutes(5);
-        try
-        {
-            if (value.EndsWith("h")) return TimeSpan.FromHours(double.Parse(value.TrimEnd('h')));
-            if (value.EndsWith("m")) return TimeSpan.FromMinutes(double.Parse(value.TrimEnd('m')));
-            if (value.EndsWith("s")) return TimeSpan.FromSeconds(double.Parse(value.TrimEnd('s')));
-            if (double.TryParse(value, out var n)) return n <= 0 ? TimeSpan.Zero : TimeSpan.FromMinutes(n);
-        }
-        catch { /* fall through to the default */ }
-        return TimeSpan.FromMinutes(5);
     }
 
     private void Exit_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
