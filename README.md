@@ -203,9 +203,8 @@ Future development candidates include LM Studio support, multiple backend endpoi
 
 ## Related projects
 
-- [REAPER-AI](https://github.com/robertbackhaus-a11y/REAPER-AI) — local agentic AI platform.
-- [VIPER-AI](https://github.com/robertbackhaus-a11y/VIPER-AI) — investment decision support platform.
-- [ollama-top](https://dozent.net/produkte/ollama-top) — functional inspiration for local Ollama monitoring.
+- [REAPER-AI](https://github.com/robertbackhaus-a11y/REAPER-AI) — Autonomous AI agent platform for local LLM-powered task execution and project automation.
+- [Fan-Pilot](https://github.com/robertbackhaus-a11y/Fan-Pilot) — Native Windows utility for hardware monitoring and fan control, providing the foundation for LLM-PILOT's desktop and system-tray integration.
 
 ## Feedback and support
 
