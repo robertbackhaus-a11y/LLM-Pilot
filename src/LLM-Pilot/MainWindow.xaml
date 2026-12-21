@@ -379,7 +379,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock x:Name="DiagnosticsCardHeader" Grid.Row="0" Text="Diagnostics" Style="{StaticResource CardHeaderStyle}"/>
+                    <TextBlock x:Name="DiagnosticsCardHeader" Grid.Row="0" Text="Diagnostics" Style="{StaticResource SectionTitleStyle}"/>
                     <TextBlock x:Name="DiagnosticsSummaryText" Grid.Row="1" Text="n/a" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap"/>
                     <DataGrid x:Name="DiagnosticsGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
