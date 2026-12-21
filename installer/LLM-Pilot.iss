@@ -3,7 +3,7 @@
 ;
 ; Build (from the repository root):
 ;   1. build.cmd  (Release build + .\publish + portable ZIP in .\artifacts)
-;   2. ISCC.exe installer\LLM-Pilot.iss  -> .\artifacts\LLM-PILOT-0.7.0-setup.exe
+;   2. ISCC.exe installer\LLM-Pilot.iss  -> .\artifacts\LLM-PILOT-<version>-setup.exe
 ; The installer and the portable ZIP share the same publish output and the same runtime
 ; requirement: Microsoft .NET 10 Desktop Runtime (win-x64).
 ;
@@ -13,7 +13,7 @@
 ; ---------------------------------------------------------------------------
 
 #define MyAppName "LLM-PILOT"
-#define MyAppVersion "0.9.1"
+#define MyAppVersion "0.9.2"
 #define MyAppPublisher "LLM-PILOT project"
 #define MyAppExeName "LLM-Pilot.exe"
 #define PublishDir "..\publish"
@@ -72,10 +72,12 @@ Name: "autostart"; Description: "Start LLM-PILOT at sign-in (autostart)"; Compon
 Name: "desktopicon"; Description: "Create a desktop icon"; Components: main; Flags: unchecked
 Name: "launch_now"; Description: "Start LLM-PILOT now"; Components: main
 
+; Exactly one launch entry, gated by the "launch_now" task. The two former entries without
+; Flags/Parameters started the application once per line in every installation, which is why
+; LLM-PILOT appeared several times in a row and had to be closed repeatedly before the
+; installer finished (fixed in 0.9.2).
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Start LLM-PILOT now"; Parameters: "--minimized"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Filename: "{app}\{#MyAppExeName}"; Description: "Start LLM-PILOT now"; Parameters: "--minimized"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Tasks: launch_now
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

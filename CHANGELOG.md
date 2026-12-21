@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [0.9.2] - 2026-12-22
+
+### Fixed
+- **Setup started LLM-PILOT several times in a row during installation**: the `[Run]` section of
+  `installer/LLM-Pilot.iss` contained two additional entries without `Flags`/`Tasks`, so Inno Setup
+  launched the application once per line in every installation and the user had to close it repeatedly
+  before the installer finished. There is now exactly one launch entry, gated by the "Start LLM-PILOT
+  now" (`launch_now`) task and `skipifsilent`.
+
+### Changed
+- Version set to 0.9.2 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj`,
+  `installer/LLM-Pilot.iss`, `build.cmd` and the README version line.
+
 ## [0.9.1] - 2026-12-22
 
 ### Fixed
