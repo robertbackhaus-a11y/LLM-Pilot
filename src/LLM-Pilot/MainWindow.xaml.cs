@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -35,8 +37,15 @@ public partial class MainWindow : Window
     private bool _closed;
     private readonly LLM_Pilot.Core.Metrics.MetricsHistory _history = new();
     private LLM_Pilot.Core.Metrics.EnergyMonitor? _energy;
+    /// <summary>EC03: persistent energy history that survives a restart (energy-history.json).</summary>
+    private LLM_Pilot.Core.Metrics.EnergyHistoryRecorder? _energyHistory;
+    private double _lastEnergyWh = double.NaN;
     private readonly LLM_Pilot.Core.Metrics.InferenceTracker _inference = new();
     private readonly ObservableCollection<InferenceRow> _inferenceRows = new();
+    // IA05: persisted own-request samples (JSON under %APPDATA%\LLM-Pilot). Loaded once at start-up so the
+    // sample size and the p50/p95 statistics survive an application restart; never written from a timer.
+    private LLM_Pilot.Core.Metrics.InferenceSampleDocument _samples = new();
+    private LLM_Pilot.Core.Metrics.BenchmarkDocument _benchmarks = new();
     private int _chartWindowMinutes = 5;
     private ulong? _lastVramFreed;
 
@@ -98,10 +107,24 @@ public partial class MainWindow : Window
             _history.Buffer(LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower),
             config.PowerPricePerKwh,
             config.Currency);
+        // EC03: load the persisted history once at start; it is fed from the live signal while running.
+        if (config.EnergyHistoryEnabled)
+        {
+            try
+            {
+                _energyHistory = new LLM_Pilot.Core.Metrics.EnergyHistoryRecorder(
+                    LLM_Pilot.Core.Metrics.EnergyHistoryStore.Load(), config.PowerPricePerKwh, config.Currency);
+            }
+            catch { _energyHistory = null; /* persistence must never break monitoring */ }
+        }
         _chartWindowMinutes = Math.Clamp(config.ChartWindowMinutes, 1, 60);
-        SetView(showOllama: false); // default view: hardware and KPIs
+        SetView(DashboardView.Overview); // default view: overview (KPIs, live history, connections)
         SetupCharts();
         InferenceGrid.ItemsSource = _inferenceRows;
+        // IA05: load the persisted sample file once; a missing or unreadable file simply starts with n=0.
+        try { _samples = LLM_Pilot.Core.Metrics.InferenceSampleStore.Load(); }
+        catch { _samples = new LLM_Pilot.Core.Metrics.InferenceSampleDocument(); }
+        RenderSampleStats();
 
         _uiTimer.Tick += (_, _) => Render();
         Loaded += (_, _) =>
@@ -120,6 +143,7 @@ public partial class MainWindow : Window
             _net?.Stop();
             // Reduced polling while the dashboard is closed (requirement F01 / section 6).
             _ollama.SetReducedPolling(true);
+            SaveEnergyHistory();
         };
     }
 
@@ -239,27 +263,304 @@ public partial class MainWindow : Window
         InferenceSummaryText.Text = count == 0
             ? "no self-triggered request yet"
             : $"{count} request(s) · gen {(gen is double g ? g.ToString("0.0") : "n/a")} t/s · prompt {(prompt is double p ? p.ToString("0.0") : "n/a")} t/s";
+        // IA06: TTFT has its own line, kept separate from load and total duration; non-streaming requests
+        // contribute no sample and are never counted as 0.
+        var (ttftMean, ttftMin, ttftMax, ttftN) = _inference.TtftSummary();
+        if (InferenceTtftText is not null)
+            InferenceTtftText.Text = ttftN == 0
+                ? Strings.Get("TTFT") + ": n/a (no streaming request yet - non-streaming calls never deliver a first chunk)"
+                : Strings.Get("TTFT") + $": n={ttftN} · avg {(ttftMean is double tm ? tm.ToString("0.#") : "n/a")} ms · min {(ttftMin is double mn ? mn.ToString("0.#") : "n/a")} ms · max {(ttftMax is double mx ? mx.ToString("0.#") : "n/a")} ms";
+        if (InferenceOutcomeText is not null)
+            InferenceOutcomeText.Text = RenderOutcomeRates(completed);
+        RenderSampleStats();
+        if (InferenceContextText is not null)
+            InferenceContextText.Text = RenderContextBasis(completed);
         if (completed.Count == _inferenceRows.Count) return;
         _inferenceRows.Clear();
         for (int i = completed.Count - 1; i >= 0 && _inferenceRows.Count < 50; i--)
-            _inferenceRows.Add(new InferenceRow(completed[i]));
+            _inferenceRows.Add(new InferenceRow(completed[i], ContextWindowFor(completed[i].Model)));
+    }
+
+    /// <summary>
+    /// IA03: configured context window of a model as Ollama reports it in <c>/api/ps</c> (a configuration value).
+    /// It is never used as the used-context figure; null keeps the column "n/a".
+    /// </summary>
+    private long? ContextWindowFor(string model)
+    {
+        foreach (var m in _lastStatus.Loaded)
+            if (string.Equals(m.Name, model, System.StringComparison.OrdinalIgnoreCase)) return m.ContextLength;
+        return null;
+    }
+
+    /// <summary>
+    /// IA03: states which figures are measured (length of the <c>context[]</c> array of the own request) and which
+    /// are configuration (the model's context window). Missing basis stays "n/a" with a hint, never 0.
+    /// </summary>
+    private string RenderContextBasis(System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Metrics.InferenceResult> completed)
+    {
+        int withBasis = 0, withWindow = 0;
+        foreach (var r in completed)
+        {
+            if (r.ContextTokenCount is long t && t > 0) withBasis++;
+            if (ContextWindowFor(r.Model) is long w && w > 0) withWindow++;
+        }
+        return $"Context utilisation: measured context[] tokens in {withBasis}/{completed.Count} request(s); a configured window is known for {withWindow}. " +
+               "Used context is only ever the token count of the request's own context[] array; the model's context window is a configuration value and is never shown as usage. Missing basis stays n/a.";
+    }
+
+    /// <summary>
+    /// IA05: records one completed request in the persisted sample file, applies the retention limit and
+    /// writes it atomically. Persistence failure never breaks the dashboard; the in-session list keeps working.
+    /// </summary>
+    private void RecordSample(LLM_Pilot.Core.Metrics.InferenceResult result)
+    {
+        if (result is null) return;
+        try
+        {
+            LLM_Pilot.Core.Metrics.InferenceSampleStore.Append(_samples, LLM_Pilot.Core.Metrics.InferenceSampleStore.ToSample(result));
+            LLM_Pilot.Core.Metrics.InferenceSampleStore.Prune(_samples, DateTimeOffset.Now,
+                LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxAgeDays, LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxSamples);
+            LLM_Pilot.Core.Metrics.InferenceSampleStore.Save(_samples);
+        }
+        catch { /* persistence must never break the dashboard */ }
+    }
+
+    /// <summary>
+    /// IA05: shows the persisted sample size, the retention limit and p50/p95 for request duration and
+    /// generation tokens/s - cold and warm as separate lines, each with its own n and spread. No mean is
+    /// shown without its spread, and a phase without samples reads "n/a" instead of 0.
+    /// </summary>
+    private void RenderSampleStats()
+    {
+        if (InferenceSampleStatsText is null) return;
+        var samples = _samples?.Samples ?? new System.Collections.Generic.List<LLM_Pilot.Core.Metrics.InferenceSample>();
+        var (cold, warm, unknown) = LLM_Pilot.Core.Metrics.PerformanceStats.SplitByPhase(samples);
+        var (coldTotal, coldTps) = LLM_Pilot.Core.Metrics.PerformanceStats.ForPhase(cold);
+        var (warmTotal, warmTps) = LLM_Pilot.Core.Metrics.PerformanceStats.ForPhase(warm);
+        string Phase(string name, LLM_Pilot.Core.Metrics.PerformanceSummary total, LLM_Pilot.Core.Metrics.PerformanceSummary tps)
+            => $"{name}: total {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(total, "s")} · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(tps, "t/s")}";
+        var retention = $"retention <= {LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxAgeDays} d and <= {LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxSamples} samples";
+        InferenceSampleStatsText.Text =
+            $"Samples (persisted, own requests): n={samples.Count} · {retention} · " +
+            Phase("cold", coldTotal, coldTps) + " · " + Phase("warm", warmTotal, warmTps) +
+            (unknown.Count == 0 ? "" : $" · phase unknown (load_duration missing): n={unknown.Count}, not counted as warm");
+    }
+
+    /// <summary>
+    /// IA04: truncation rate and error rate per model, each with its sample size (n) and the reference
+    /// period. Models without samples are not listed; a rate is never shown as 0 for "no data".
+    /// </summary>
+    private static string RenderOutcomeRates(System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Metrics.InferenceResult> completed)
+    {
+        var stats = LLM_Pilot.Core.Metrics.InferenceOutcomeAggregator.ByModel(completed);
+        if (stats.Count == 0) return "";
+        var parts = stats.Select(s =>
+            $"{s.Model}: {Strings.Get("Truncation rate")} {Fmt.Rate(s.TruncationRate)} · {Strings.Get("Error rate")} {Fmt.Rate(s.ErrorRate)} · {s.SampleText} · {s.PeriodText}");
+        return Strings.Get("Inference outcome per model") + ": " + string.Join(" | ", parts);
     }
 
     private void RenderEnergy()
     {
         if (_energy is null) return;
+        RecordEnergyHistory();
         var session = _energy.SessionWh;
         var cur = _energy.CurrentWatts;
         var avg = _energy.AverageWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
         var max = _energy.MaxWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
         EnergyText.Text = $"GPU power now {(cur is double w ? w.ToString("0.0") : "n/a")} W · avg {(avg is double a ? a.ToString("0.0") : "n/a")} W · " +
                           $"max {(max is double m ? m.ToString("0.0") : "n/a")} W · session {EnergyMonitor.FormatEnergy(session)} = {_energy.FormatCost(session)}";
-        var today = _energy.TodayWh;
-        EnergyDetailText.Text = $"today {EnergyMonitor.FormatEnergy(today)} = {_energy.FormatCost(today)} · " +
+        // EC01: the overview keeps exactly two compact energy KPIs (today Wh, today cost).
+        var todayWh = _energy.TodayWh;
+        if (KpiEnergyToday is not null)
+        {
+            KpiEnergyToday.Label = Strings.Get("Energy today");
+            KpiEnergyToday.Value = EnergyMonitor.FormatEnergy(todayWh);
+            KpiEnergyToday.Detail = Strings.Get("GPU telemetry only");
+        }
+        if (KpiCostToday is not null)
+        {
+            KpiCostToday.Label = Strings.Get("Cost today");
+            KpiCostToday.Value = _energy.FormatCost(todayWh);
+            KpiCostToday.Detail = $"current price {_config.PowerPricePerKwh.ToString("0.0000")} {_config.Currency}/kWh";
+        }
+        EnergyDetailText.Text = $"today {EnergyMonitor.FormatEnergy(todayWh)} = {_energy.FormatCost(todayWh)} · " +
                           $"since start {EnergyMonitor.FormatEnergy(_energy.SinceStartWh)} · " +
                           $"price {_config.PowerPricePerKwh.ToString("0.0000")} {_config.Currency}/kWh · " +
+                          $"persisted history {EnergyMonitor.FormatEnergy(EnergyCostAggregator.TotalWh(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day)))} = {EnergyCostAggregator.FormatCost(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day))} ({EnergyCostAggregator.DescribePrice(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day))}) · " +
                           $"{_energy.FormatTokensPerKwh(_inference.TotalEvalCount)} · " +
                           $"{_energy.FormatWhPerInference(_inference.CompletedCount, session)}";
+        RenderEfficiency();
+        RenderEnergyPeriodCharts();
+    }
+
+    /// <summary>
+    /// EC05: efficiency figures over the requests LLM-PILOT triggered itself and the energy the GPU
+    /// telemetry integrated. Everything GPU-derived is labelled "GPU only"; figures without basis stay
+    /// "n/a" (never 0). A foreign GPU load is reported as a caveat, never used to correct a figure.
+    /// </summary>
+    private void RenderEfficiency()
+    {
+        if (_energy is null) return;
+        var eff = LLM_Pilot.Core.Metrics.EnergyEfficiencyCalculator.Compute(new LLM_Pilot.Core.Metrics.EnergyEfficiencyBasis
+        {
+            RequestCount = _inference.CompletedCount,
+            GeneratedTokens = _inference.TotalEvalCount,
+            EnergyWh = _energy.SessionWh,
+            PricePerKwh = _config.PowerPricePerKwh,
+            Currency = _config.Currency,
+        });
+        if (EfficiencyText is not null)
+        {
+            EfficiencyText.Text = Strings.Get("efficiency (GPU only)") + ": " +
+                $"{eff.FormatWhPerRequest()} · {eff.FormatWhPer1kTokens()} · {eff.FormatTokensPerKwh()} · " +
+                $"{eff.FormatCostPer1kTokens()} · {eff.FormatCostPer1mTokens()}";
+        }
+        if (EfficiencyCaveatText is not null)
+        {
+            var caveat = LLM_Pilot.Core.Metrics.EnergyEfficiencyCalculator.ForeignLoadCaveat(
+                SafeComputeProcesses(), ownPid: Environment.ProcessId);
+            EfficiencyCaveatText.Text = caveat is null ? "" : Strings.Get("caveat: other processes hold GPU memory") + ": " + caveat;
+            EfficiencyCaveatText.Visibility = caveat is null
+                ? System.Windows.Visibility.Collapsed
+                : System.Windows.Visibility.Visible;
+        }
+    }
+
+    /// <summary>
+    /// EC06: day / week / month charts over the persisted history. Only periods that really exist are plotted;
+    /// unobserved periods are passed to the chart as gap markers (dashed vertical line) and are never
+    /// interpolated or shown as zero.
+    /// </summary>
+    private void RenderEnergyPeriodCharts()
+    {
+        RenderPeriodChart(ChartEnergyDay, ChartCostDay, LLM_Pilot.Core.Metrics.EnergyPeriod.Day, "day");
+        RenderPeriodChart(ChartEnergyWeek, ChartCostWeek, LLM_Pilot.Core.Metrics.EnergyPeriod.Week, "week");
+        RenderPeriodChart(ChartEnergyMonth, ChartCostMonth, LLM_Pilot.Core.Metrics.EnergyPeriod.Month, "month");
+        if (EnergyPeriodText is not null) EnergyPeriodText.Text = DescribePeriodHistory();
+    }
+
+    private void RenderPeriodChart(Controls.LineChart energyChart, Controls.LineChart costChart,
+        LLM_Pilot.Core.Metrics.EnergyPeriod period, string label)
+    {
+        if (energyChart is null || costChart is null) return;
+        var series = LLM_Pilot.Core.Metrics.EnergyAnalysis.Series(_energyHistory?.Document, period);
+        var observed = series.Where(p => !p.IsGap).ToList();
+        var points = new (DateTimeOffset Time, double Value)[observed.Count];
+        for (int i = 0; i < observed.Count; i++)
+            points[i] = (observed[i].Start, observed[i].EnergyWh);
+        energyChart.SetPoints(points);
+        energyChart.SetGaps(series.Where(p => p.IsGap).Select(p => p.Start).ToList());
+        energyChart.Title = $"energy per {label} (GPU only)";
+        energyChart.Unit = "Wh";
+        energyChart.ValueLabel = observed.Count == 0
+            ? "no persisted period yet"
+            : $"n={observed.Count} · {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(LLM_Pilot.Core.Metrics.EnergyAnalysis.TotalWh(series))} Wh";
+
+        var costPoints = new (DateTimeOffset Time, double Value)[observed.Count];
+        for (int i = 0; i < observed.Count; i++)
+            costPoints[i] = (observed[i].Start, double.IsNaN(observed[i].Cost) ? 0 : observed[i].Cost);
+        costChart.SetPoints(costPoints);
+        costChart.SetGaps(series.Where(p => p.IsGap).Select(p => p.Start).ToList());
+        costChart.Title = $"cost per {label}";
+        costChart.Unit = "";
+        costChart.ValueLabel = observed.Count == 0
+            ? "no persisted period yet"
+            : DescribeCosts(LLM_Pilot.Core.Metrics.EnergyAnalysis.CostByCurrency(series));
+        energyChart.InvalidateVisual();
+        costChart.InvalidateVisual();
+    }
+
+    private static string DescribeCosts(System.Collections.Generic.Dictionary<string, double> costs)
+        => costs.Count == 0
+            ? "n/a"
+            : string.Join(" · ", costs.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => $"{kv.Value.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture)} {kv.Key}"));
+
+    /// <summary>EC06: one-line summary of the persisted history, including how many periods are missing.</summary>
+    private string DescribePeriodHistory()
+    {
+        var doc = _energyHistory?.Document;
+        if (doc is null) return "persisted history: disabled";
+        string Part(LLM_Pilot.Core.Metrics.EnergyPeriod period, string label)
+        {
+            var series = LLM_Pilot.Core.Metrics.EnergyAnalysis.Series(doc, period);
+            var observed = series.Count(p => !p.IsGap);
+            var gaps = LLM_Pilot.Core.Metrics.EnergyAnalysis.GapCount(series);
+            return $"{label}: {observed} period(s), {gaps} missing (not interpolated)";
+        }
+        return Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Day, "day") + " · " +
+               Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Week, "week") + " · " +
+               Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Month, "month");
+    }
+
+    /// <summary>EC06: exports the persisted history as UTF-8 CSV; the separator is the only difference.</summary>
+    private void ExportCsv_Click(object sender, RoutedEventArgs e)
+        => ExportCsv(LLM_Pilot.Core.Metrics.CsvSeparator.Semicolon);
+
+    private void ExportCsvComma_Click(object sender, RoutedEventArgs e)
+        => ExportCsv(LLM_Pilot.Core.Metrics.CsvSeparator.Comma);
+
+    private void ExportCsv(LLM_Pilot.Core.Metrics.CsvSeparator separator)
+    {
+        var period = LLM_Pilot.Core.Metrics.EnergyPeriod.Day;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*",
+            FileName = $"llm-pilot-energy-history-{DateTime.Now:yyyy-MM-dd}.csv",
+            DefaultExt = ".csv",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            LLM_Pilot.Core.Metrics.EnergyCsvExporter.Write(dialog.FileName, _energyHistory?.Document, period, separator);
+            if (CsvStatusText is not null)
+                CsvStatusText.Text = $"exported {LLM_Pilot.Core.Metrics.EnergyHistoryStore.Select(_energyHistory?.Document, period).Count} day row(s) to {System.IO.Path.GetFileName(dialog.FileName)} ({(separator == LLM_Pilot.Core.Metrics.CsvSeparator.Comma ? "comma" : "semicolon")} separated, UTF-8)";
+        }
+        catch (Exception ex)
+        {
+            if (CsvStatusText is not null) CsvStatusText.Text = "CSV export failed: " + ex.Message;
+        }
+    }
+
+    /// <summary>Compute processes of the first GPU, empty when NVML is unavailable or fails.</summary>
+    private System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Hardware.GpuProcessInfo> SafeComputeProcesses()
+    {
+        try { return _hardware.ComputeProcesses(0); }
+        catch { return System.Array.Empty<LLM_Pilot.Core.Hardware.GpuProcessInfo>(); }
+    }
+
+    /// <summary>
+    /// EC03: feeds the persisted history from the live energy signal. Only the energy observed since the
+    /// previous call is recorded, so unobserved periods stay absent instead of becoming zero.
+    /// </summary>
+    private void RecordEnergyHistory()
+    {
+        if (_energyHistory is null || _energy is null) return;
+        try
+        {
+            var now = DateTimeOffset.Now;
+            var sessionWh = _energy.SessionWh;
+            if (sessionWh is double v)
+            {
+                var delta = double.IsNaN(_lastEnergyWh) ? v : Math.Max(0, v - _lastEnergyWh);
+                _lastEnergyWh = v;
+                _energyHistory.Record(now, delta);
+            }
+        }
+        catch { /* persistence must never break the dashboard */ }
+    }
+
+    /// <summary>EC03: applies the configured retention and writes energy-history.json.</summary>
+    public void SaveEnergyHistory()
+    {
+        if (_energyHistory is null) return;
+        try
+        {
+            var days = _config.EnergyHistoryRetentionDays;
+            if (days > 0) EnergyHistoryStore.Prune(_energyHistory.Document, DateTimeOffset.Now.AddDays(-days));
+            EnergyHistoryStore.Save(_energyHistory.Document);
+        }
+        catch { /* never break shutdown over persistence */ }
     }
 
     private async void Probe_Click(object sender, RoutedEventArgs e)
@@ -274,6 +575,7 @@ public partial class MainWindow : Window
         if (model.Length == 0) { ProbeButton.IsEnabled = true; FooterText.Text = "No model available for a probe request."; return; }
         var prompt = ProbePromptBox.Text;
         var result = await _inference.RunAsync(_config.OllamaEndpoint, model, prompt, 64, TimeSpan.FromMinutes(5));
+        RecordSample(result);
         ProbeButton.IsEnabled = true;
         FooterText.Text = result.Success
             ? $"Probe on {model}: {result.EvalCount} tokens in {(result.TotalSeconds ?? 0).ToString("0.00")} s"
@@ -281,12 +583,190 @@ public partial class MainWindow : Window
         _ollama.RefreshAsync();
     }
 
+    /// <summary>
+    /// IA06: runs one *streaming* probe request. Only reachable by an explicit click on this button -
+    /// nothing issues a request at start-up or in the background. The resulting TTFT is shown in its own
+    /// column, separate from the load and total durations.
+    /// </summary>
+    private async void ProbeStream_Click(object sender, RoutedEventArgs e)
+    {
+        ProbeStreamButton.IsEnabled = false;
+        var model = ProbeModelBox.Text.Trim();
+        if (model.Length == 0)
+        {
+            var loaded = _ollama.Latest.Loaded.FirstOrDefault();
+            model = loaded?.Name ?? "";
+        }
+        if (model.Length == 0) { ProbeStreamButton.IsEnabled = true; FooterText.Text = "No model available for a streaming probe request."; return; }
+        var result = await _inference.RunStreamingAsync(_config.OllamaEndpoint, model, ProbePromptBox.Text, 64, TimeSpan.FromMinutes(5));
+        RecordSample(result);
+        ProbeStreamButton.IsEnabled = true;
+        FooterText.Text = result.Success
+            ? $"Streaming probe on {model}: TTFT {(result.FirstTokenMs is double ms ? ms.ToString("0.#") + " ms" : "n/a")} · total {(result.TotalSeconds is double t ? t.ToString("0.00") + " s" : "n/a")}"
+            : $"Streaming probe on {model} failed: {result.Error}";
+        _ollama.RefreshAsync();
+    }
+
+    // ---- IA07: model benchmarking -------------------------------------------------
+    // A benchmark only ever starts from the explicit "Run model benchmark" click. Nothing issues
+    // benchmark requests at start-up, on a timer or in the background.
+    private System.Threading.CancellationTokenSource? _benchmarkCts;
+
+    private async void Benchmark_Click(object sender, RoutedEventArgs e)
+    {
+        if (_benchmarkCts is not null) { FooterText.Text = "A benchmark is already running."; return; }
+
+        var models = BenchmarkModelsBox.Text
+            .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(m => m.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (models.Count == 0)
+        {
+            var loaded = _ollama.Latest.Loaded.Select(m => m.Name).ToList();
+            models = loaded.Count > 0 ? new List<string> { loaded[0] } : new List<string>();
+        }
+        if (models.Count == 0) { FooterText.Text = "No model named for a benchmark run."; return; }
+
+        var runner = new LLM_Pilot.Core.Metrics.BenchmarkRunner
+        {
+            Endpoint = _config.OllamaEndpoint,
+            Timeout = TimeSpan.FromMinutes(5),
+            FreeVram = FreeVramGiB,
+            EnergyWindow = EnergyWindowEntries,
+            Progress = new Progress<string>(s => BenchmarkStatusText.Text = s),
+        };
+        runner.ForeignGpuLoadObserved = ForeignGpuLoadObserved();
+
+        _benchmarkCts = new System.Threading.CancellationTokenSource();
+        var ct = _benchmarkCts.Token;
+        BenchmarkButton.IsEnabled = false;
+        BenchmarkAbortButton.IsEnabled = true;
+        BenchmarkStatusText.Text = "Benchmark running...";
+        try
+        {
+            var run = await runner.RunAsync(models, ct).ConfigureAwait(true);
+            LLM_Pilot.Core.Metrics.BenchmarkStore.Append(_benchmarks, run);
+            LLM_Pilot.Core.Metrics.BenchmarkStore.Save(_benchmarks);
+            RenderBenchmark(run);
+            FooterText.Text = ct.IsCancellationRequested
+                ? $"Benchmark aborted after {run.Models.Sum(m => m.MeasuredCount)} measured samples."
+                : $"Benchmark finished: {run.Models.Count} model(s), {run.Models.Sum(m => m.MeasuredCount)} measured samples.";
+        }
+        catch (Exception ex)
+        {
+            FooterText.Text = $"Benchmark failed: {ex.Message}";
+        }
+        finally
+        {
+            _benchmarkCts?.Dispose();
+            _benchmarkCts = null;
+            BenchmarkButton.IsEnabled = true;
+            BenchmarkAbortButton.IsEnabled = false;
+            BenchmarkStatusText.Text = "";
+            _ollama.RefreshAsync();
+        }
+    }
+
+    private void BenchmarkAbort_Click(object sender, RoutedEventArgs e)
+    {
+        _benchmarkCts?.Cancel();
+        BenchmarkAbortButton.IsEnabled = false;
+        BenchmarkStatusText.Text = "Aborting benchmark...";
+    }
+
+    private void BenchmarkExport_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*",
+                FileName = $"llm-pilot-benchmark-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            LLM_Pilot.Core.Metrics.BenchmarkCsvExporter.Write(dlg.FileName, _benchmarks);
+            FooterText.Text = $"Benchmark CSV written: {dlg.FileName}";
+        }
+        catch (Exception ex)
+        {
+            FooterText.Text = $"Benchmark CSV export failed: {ex.Message}";
+        }
+    }
+
+    /// <summary>Free GPU memory in GiB, or null when it cannot be measured (shown as "n/a", never 0).</summary>
+    private double? FreeVramGiB()
+    {
+        var gpu = _hardware.Latest.Gpus.FirstOrDefault();
+        return gpu?.VramFreeBytes is ulong free ? free / 1024.0 / 1024.0 / 1024.0 : null;
+    }
+
+    /// <summary>
+    /// Foreign GPU load caveat: memory occupied on the GPU while this application issues no request of its own.
+    /// The application cannot attribute a process to a model, so any occupied VRAM outside its own run is a
+    /// documented caveat rather than a guess.
+    /// </summary>
+    private bool ForeignGpuLoadObserved()
+    {
+        var gpu = _hardware.Latest.Gpus.FirstOrDefault();
+        return gpu?.VramUsedBytes is ulong used && used > 0;
+    }
+
+    private System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Metrics.EnergyHistoryEntry> EnergyWindowEntries(DateTimeOffset start, DateTimeOffset end)
+    {
+        try
+        {
+            var document = LLM_Pilot.Core.Metrics.EnergyHistoryStore.Load();
+            if (document?.Entries is null) return Array.Empty<LLM_Pilot.Core.Metrics.EnergyHistoryEntry>();
+            var from = start.ToLocalTime();
+            var to = end.ToLocalTime();
+            return document.Entries.Where(en => en.End >= from.AddSeconds(-1) && en.Start <= to.AddSeconds(1)).ToList();
+        }
+        catch { return Array.Empty<LLM_Pilot.Core.Metrics.EnergyHistoryEntry>(); }
+    }
+
+    /// <summary>
+    /// Shows the benchmark result: comparable models side by side, models that did not run under the same
+    /// conditions listed separately and marked "not comparable" - never merged into one number.
+    /// </summary>
+    private void RenderBenchmark(LLM_Pilot.Core.Metrics.BenchmarkRun run)
+    {
+        var lines = new List<string>();
+        lines.Add($"Benchmark {run.Id} · parameters {run.ParameterFingerprint} · endpoint {run.Endpoint}");
+        foreach (var model in run.Models)
+        {
+            var comparable = model.Comparable ? "comparable" : "NOT COMPARABLE";
+            var stats = $"{model.Model}: n={model.MeasuredCount} (+{model.WarmupCount} warmup discarded, {model.FailedCount} failed)" +
+                $" · total {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TotalSeconds, "s")}" +
+                $" · TTFT {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.Ttft, "s")}" +
+                $" · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TokensPerSecond, "t/s")}" +
+                $" · free VRAM {(model.MedianFreeVramGiB() is double v ? v.ToString("0.0", CultureInfo.InvariantCulture) : "n/a")} GiB" +
+                $" · t/s per GiB {(model.TokensPerGiBFreeVram is double per ? per.ToString("0.00", CultureInfo.InvariantCulture) : "n/a")}" +
+                $" · energy {(model.EnergyWh is double wh ? wh.ToString("0.000", CultureInfo.InvariantCulture) : "n/a")} Wh" +
+                $" · cost {(model.Cost is double c ? c.ToString("0.0000", CultureInfo.InvariantCulture) + " " + model.Currency : "n/a")}";
+            lines.Add($"[{comparable}] {stats}");
+            foreach (var caveat in model.Caveats) lines.Add($"    caveat: {caveat}");
+        }
+        if (run.Models.Count > 1)
+        {
+            var comparableCount = run.ComparableModels.Count;
+            lines.Add(comparableCount > 1
+                ? $"{comparableCount} models ran under the same conditions and can be compared; {run.NotComparableModels.Count} marked not comparable are excluded from a direct comparison."
+                : "Fewer than two comparable models - no direct model comparison is made.");
+        }
+        BenchmarkSummaryText.Text = string.Join(Environment.NewLine, lines);
+    }
+
     private void ResetEnergy_Click(object sender, RoutedEventArgs e)
     {
         _energy?.ResetSession();
         _inference.Reset();
         _inferenceRows.Clear();
-        FooterText.Text = "Session statistics reset (energy integration and inference list).";
+        // IA05: a session reset only clears the in-session list; the persisted sample file keeps its own
+        // retention (age/count limit) and is not emptied here.
+        RenderSampleStats();
+        FooterText.Text = "Session statistics reset (energy integration and inference list; persisted samples keep their retention).";
     }
 
     /// <summary>
@@ -421,36 +901,66 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// UX04: the dashboard is split into two views. The hardware view shows the KPI tiles, the
-    /// live-history charts, the client connections and the energy card; the Ollama view shows only
-    /// the connection status, the model table and the inference list. Exactly one of the two is
-    /// visible at a time, switched by the single header button, which is labelled "Ollama" in the
-    /// hardware view and "Hardware" in the Ollama view and therefore always returns to the other one.
+    /// UX04/EC01/UX05/IA01: the dashboard is split into four navigation views. The overview view shows
+    /// the KPI tiles (including the two compact energy KPIs), the live-history charts and the client
+    /// connections - and nothing else, so no value is shown twice; the energy view (EC01) shows the energy
+    /// and cost card; the analytics view (IA01) shows the self-triggered inference list and the probe
+    /// controls; the Ollama view shows the model table. Exactly one view is visible at a time, but all
+    /// navigation buttons stay on screen: the header always shows the tabs in the fixed order
+    /// "Übersicht -&gt; Energie &amp; Kosten -&gt; Analytics -&gt; Ollama" and marks the active one.
     /// </summary>
-    private bool _ollamaView;
+    private enum DashboardView { Overview, Energy, Analytics, Ollama }
 
-    /// <summary>Toggles between the hardware view and the Ollama view.</summary>
-    private void OllamaView_Click(object sender, RoutedEventArgs e) => SetView(showOllama: !_ollamaView);
+    private DashboardView _view = DashboardView.Overview;
 
-    private void SetView(bool showOllama)
+    /// <summary>UX05: selects the overview view (hardware KPIs, live history, client connections).</summary>
+    private void OverviewView_Click(object sender, RoutedEventArgs e)
+        => SetView(DashboardView.Overview);
+
+    /// <summary>Selects the Ollama view (connection status, models, inference).</summary>
+    private void OllamaView_Click(object sender, RoutedEventArgs e)
+        => SetView(DashboardView.Ollama);
+
+    /// <summary>EC01: selects the "Energy &amp; Costs" view.</summary>
+    private void EnergyView_Click(object sender, RoutedEventArgs e)
+        => SetView(DashboardView.Energy);
+
+    /// <summary>IA01: selects the "Analytics" view (own inference requests, sample size, n/a rules).</summary>
+    private void AnalyticsView_Click(object sender, RoutedEventArgs e)
+        => SetView(DashboardView.Analytics);
+
+    private void SetView(DashboardView view)
     {
-        _ollamaView = showOllama;
-        var hardware = !showOllama;
-        if (KpiCard is not null) KpiCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
-        if (HistoryCard is not null) HistoryCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
-        if (ConnectionsCard is not null) ConnectionsCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
-        if (EnergyCard is not null) EnergyCard.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
-        if (ModelsCard is not null) ModelsCard.Visibility = showOllama ? Visibility.Visible : Visibility.Collapsed;
-        if (InferenceCard is not null) InferenceCard.Visibility = showOllama ? Visibility.Visible : Visibility.Collapsed;
-        // "Ollama" is spelled identically in both languages; the return label is localized.
-        if (OllamaButton is not null)
-        {
-            OllamaButton.Content = showOllama ? Strings.Get("Hardware") : Strings.Get("Ollama");
-            OllamaButton.ToolTip = showOllama
-                ? Strings.Get("Back to the hardware and KPI view")
-                : Strings.Get("Show the Ollama models and inference view");
-        }
+        _view = view;
+        var overview = view == DashboardView.Overview;
+        if (KpiCard is not null) KpiCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
+        if (HistoryCard is not null) HistoryCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
+        if (ConnectionsCard is not null) ConnectionsCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
+        // EC01: the energy card is no longer part of the overview - it is the energy view's content.
+        if (EnergyCard is not null) EnergyCard.Visibility = view == DashboardView.Energy ? Visibility.Visible : Visibility.Collapsed;
+        if (ModelsCard is not null) ModelsCard.Visibility = view == DashboardView.Ollama ? Visibility.Visible : Visibility.Collapsed;
+        // IA01: the inference/self-test card is the content of the "Analytics" view, not of the Ollama view.
+        if (InferenceCard is not null) InferenceCard.Visibility = view == DashboardView.Analytics ? Visibility.Visible : Visibility.Collapsed;
+        // UX05: the labels never change any more; only the active tab is emphasised.
+        MarkActiveTab(OverviewButton, overview);
+        MarkActiveTab(EnergyButton, view == DashboardView.Energy);
+        MarkActiveTab(AnalyticsButton, view == DashboardView.Analytics);
+        MarkActiveTab(OllamaButton, view == DashboardView.Ollama);
         if (RootScroll is not null) RootScroll.ScrollToHome();
+    }
+
+    /// <summary>
+    /// UX05: marks the navigation button of the current view (accent border, semibold text) and resets
+    /// the others, so the active area is recognisable without hiding the other buttons.
+    /// </summary>
+    private static void MarkActiveTab(System.Windows.Controls.Button? button, bool active)
+    {
+        if (button is null) return;
+        button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        button.BorderBrush = active
+            ? (System.Windows.Media.Brush)Application.Current.Resources["AccentBrush"]
+            : (System.Windows.Media.Brush)Application.Current.Resources["BorderBrush"];
+        button.BorderThickness = new Thickness(active ? 2 : 1);
     }
 
     /// <summary>Opens the native settings window (endpoint, intervals, language, theme, tray, autostart, energy, filters).</summary>
@@ -491,13 +1001,20 @@ public partial class MainWindow : Window
         Strings.Parse(_config.Language);
         ApplyTheme(_config.Theme);
         Strings.Apply(this);
-        SetView(_ollamaView); // keep the view consistent and re-localize the toggle button
+        SetView(_view); // keep the view consistent and re-apply the active-tab emphasis
         _lastConnectionSnapshot = null; // UX03: re-apply the connection filter immediately
         _chartWindowMinutes = Math.Clamp(_config.ChartWindowMinutes, 1, 60);
         if (_energy is not null)
         {
             _energy.PricePerKwh = _config.PowerPricePerKwh;
             _energy.Currency = _config.Currency; // cost labels follow the configured currency
+        }
+        // EC04: the price change applies to energy recorded from now on only. Persisted entries keep the
+        // price that was in force when their energy was observed, so historical cost is never rewritten.
+        if (_energyHistory is not null)
+        {
+            _energyHistory.UpdatePrice(_config.PowerPricePerKwh, _config.Currency);
+            _lastEnergyWh = _energy?.SessionWh is double v ? v : _lastEnergyWh;
         }
         _ollama.IntervalMs = _config.UpdateIntervalMs;
         _ollama.BackgroundIntervalMs = _config.BackgroundUpdateIntervalMs;

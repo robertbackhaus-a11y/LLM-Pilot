@@ -56,9 +56,23 @@ public sealed class EnergyMonitor
     }
 
     /// <summary>
+    /// Nominal maximum sample gap (seconds) that is still integrated. The configured sampling
+    /// interval is clamped to 60 s (<c>ConfigStore.Sanitize</c>), so this is the boundary value.
+    /// </summary>
+    public const double MaxGapSeconds = 60;
+
+    /// <summary>
+    /// Tolerance for the gap rule: the Windows timer overshoots its interval, so a nominal 60 s
+    /// poll arrives as 60.0x s and would otherwise be rejected on every sample, leaving the
+    /// integrated energy permanently at 0. Gaps up to 1.5 x <see cref="MaxGapSeconds"/> (90 s)
+    /// are still integrated; anything longer is a real monitoring gap and is skipped.
+    /// </summary>
+    public const double MaxGapToleranceSeconds = MaxGapSeconds * 1.5;
+
+    /// <summary>
     /// Left-sum integration of a power series: Wh = sum(W * dt) / 3600. Samples whose gap to the
-    /// previous one is non-positive or longer than 60 s are skipped, so a monitoring gap never
-    /// invents energy. Pure function, used by the unit tests.
+    /// previous one is non-positive or longer than <see cref="MaxGapToleranceSeconds"/> are skipped,
+    /// so a monitoring gap never invents energy. Pure function, used by the unit tests.
     /// </summary>
     public static double IntegrateWh(System.Collections.Generic.IReadOnlyList<MetricSample> samples)
     {
@@ -67,7 +81,7 @@ public sealed class EnergyMonitor
         for (int i = 1; i < samples.Count; i++)
         {
             var dt = (samples[i].Timestamp - samples[i - 1].Timestamp).TotalSeconds;
-            if (dt <= 0 || dt > 60) continue;
+            if (dt <= 0 || dt > MaxGapToleranceSeconds) continue;
             wattSeconds += samples[i].Value * dt;
         }
         return wattSeconds / 3600.0;

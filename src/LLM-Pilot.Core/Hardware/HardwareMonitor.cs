@@ -72,6 +72,9 @@ public sealed class HardwareMonitor : IDisposable
     public bool GpuAvailable => _gpu.IsAvailable;
     public string? GpuUnavailableReason => _gpu.UnavailableReason;
 
+    /// <summary>EC05: processes holding GPU memory on a device (empty when unavailable), for the foreign-load caveat.</summary>
+    public System.Collections.Generic.IReadOnlyList<GpuProcessInfo> ComputeProcesses(int deviceIndex) => _gpu.GetComputeProcesses(deviceIndex);
+
     private void Tick()
     {
         if (Interlocked.Exchange(ref _polling, 1) == 1) return; // never overlap

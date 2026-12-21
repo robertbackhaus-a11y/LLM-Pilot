@@ -44,6 +44,8 @@ public partial class SettingsWindow : Window
         UpdateIntervalBox.Text = _working.UpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         PriceBox.Text = _working.PowerPricePerKwh.ToString("0.####", CultureInfo.InvariantCulture);
+        EnergyHistoryEnabledCheck.IsChecked = _working.EnergyHistoryEnabled;
+        EnergyHistoryRetentionBox.Text = _working.EnergyHistoryRetentionDays.ToString(CultureInfo.InvariantCulture);
         ShowOwnConnectionsCheck.IsChecked = _working.ShowOwnConnections;
         ShowNonEstablishedCheck.IsChecked = _working.ShowNonEstablishedConnections;
         StartMinimizedCheck.IsChecked = _working.StartMinimized;
@@ -147,6 +149,9 @@ public partial class SettingsWindow : Window
         _working.Theme = ThemeBox.SelectedItem is AppTheme theme ? theme : _working.Theme;
         _working.TrayDisplay = TrayDisplayBox.SelectedItem is TrayDisplayMode tray ? tray : _working.TrayDisplay;
         _working.Currency = (CurrencyBox.Text ?? "").Trim();
+        _working.EnergyHistoryEnabled = EnergyHistoryEnabledCheck.IsChecked == true;
+        if (int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention))
+            _working.EnergyHistoryRetentionDays = retention;
         _working.StartMinimized = StartMinimizedCheck.IsChecked == true;
         _working.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
         if (_autostartAvailable) _working.AutoStartEnabled = AutoStartCheck.IsChecked == true;
@@ -178,6 +183,8 @@ public partial class SettingsWindow : Window
         if (!double.TryParse(PriceBox.Text.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var price) || price < 0)
             errors.Add(Strings.Get("Price must be a non-negative number"));
         if ((CurrencyBox.Text ?? "").Trim().Length == 0) errors.Add(Strings.Get("Currency required"));
+        if (!int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention) || retention < 0 || retention > 36500)
+            errors.Add(Strings.Get("Energy history retention must be 0-36500 days"));
         return errors;
     }
 

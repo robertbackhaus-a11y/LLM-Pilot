@@ -3,7 +3,7 @@
 ;
 ; Build (from the repository root):
 ;   1. build.cmd  (Release build + .\publish + portable ZIP in .\artifacts)
-;   2. ISCC.exe installer\LLM-Pilot.iss  -> .\artifacts\LLM-PILOT-0.4.0-setup.exe
+;   2. ISCC.exe installer\LLM-Pilot.iss  -> .\artifacts\LLM-PILOT-0.7.0-setup.exe
 ; The installer and the portable ZIP share the same publish output and the same runtime
 ; requirement: Microsoft .NET 10 Desktop Runtime (win-x64).
 ;
@@ -13,14 +13,14 @@
 ; ---------------------------------------------------------------------------
 
 #define MyAppName "LLM-PILOT"
-#define MyAppVersion "0.4.0"
+#define MyAppVersion "0.7.0"
 #define MyAppPublisher "LLM-PILOT project"
 #define MyAppExeName "LLM-Pilot.exe"
 #define PublishDir "..\publish"
 
 [Setup]
 ; NOTE: Inno Setup has no "Version" or "SetupAppTitle" directive; the version is AppVersion.
-AppId=LLMPilotApp0.4.0
+AppId=LLMPilotApp0.6.0
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}

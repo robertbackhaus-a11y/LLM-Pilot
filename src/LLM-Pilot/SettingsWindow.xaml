@@ -118,11 +118,17 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Price per kWh" VerticalAlignment="Center"/>
                         <TextBox Grid.Row="0" Grid.Column="1" x:Name="PriceBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Currency" VerticalAlignment="Center"/>
                         <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CurrencyBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" IsEditable="True"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Keep energy history" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Row="2" Grid.Column="1" x:Name="EnergyHistoryEnabledCheck" Margin="8,4,0,4"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Energy history retention (days)" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="EnergyHistoryRetentionBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
                     </Grid>
                 </GroupBox>
             </StackPanel>

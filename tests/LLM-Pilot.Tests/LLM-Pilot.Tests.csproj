@@ -7,6 +7,8 @@
     <RootNamespace>LLM_Pilot.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- IA01: navigation labels/tooltips live in the WPF UI assembly, so it is referenced here. -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
@@ -15,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\LLM-Pilot.Core\LLM-Pilot.Core.csproj" />
+    <ProjectReference Include="..\..\src\LLM-Pilot\LLM-Pilot.csproj" />
   </ItemGroup>
 </Project>

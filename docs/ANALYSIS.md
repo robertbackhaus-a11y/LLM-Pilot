@@ -278,3 +278,243 @@ Verified: `dotnet --list-sdks` → **11.0.101**; installed WindowsDesktop runtim
 - NVML struct layouts must match the installed driver (621.47); verify against `nvidia-smi` output.
 - `/api/embed` returned 501 here – do not depend on it.
 - Loopback TCP ownership is often PID 0 – client attribution stays limited.
+
+---
+
+## 10. Energie- und Kostendaten v0.6.0 - Ausgangslage
+
+Stand vor Umsetzung von EC01-EC07 (v0.6.0). Diese Sektion dokumentiert, welche Energiefelder und
+Formatierungen heute existieren, wo sie in der Oberflaeche erscheinen und welche Grenzen gelten.
+Es ist eine Bestandsaufnahme, keine Funktionsaenderung am Produktivcode.
+
+### 10.1 Datenkette
+
+`NVML PowerDrawWatts` -> `HardwareSnapshot.Gpus[0].PowerDrawWatts` ->
+`MetricsHistory.Record()` -> `HistoryBuffer(MetricSeriesId.GpuPower, Unit "W", capacity 3600, maxAge 1 h)`
+-> `EnergyMonitor` (Integration, Formatierung) -> `MainWindow.RenderEnergy()` ->
+`EnergyText` / `EnergyDetailText` / `EnergyNoteText`.
+
+Der einzige Puffer, aus dem Energie abgeleitet wird, ist `GpuPower`. Es gibt keinen zweiten
+Energiezaehler, keine Persistenz und keine Rekonstruktion nach Neustart: alle Wh-Felder sind
+rechenbar aus dem in-memory-Puffer und fallen mit dem Prozess weg.
+
+### 10.2 Felder und Formatierungen (src/LLM-Pilot.Core/Metrics/EnergyMonitor.cs)
+
+| Feld / Methode | Typ | Bedeutung / Formel | Leerverhalten |
+|---|---|---|---|
+| `CurrentWatts` | `double?` | letzter Sample im 120-s-Fenster des GpuPower-Puffers | `null` -> UI "n/a" |
+| `EnergyWh(TimeSpan since)` | `double?` | `IntegrateWh(samples) / 3600` | `null` ohne Samples |
+| `IntegrateWh(samples)` (static) | `double` | Links-Summe `sum(W * dt) / 3600`; `dt <= 0` und `dt > 60 s` werden uebersprungen; weniger als 2 Samples = 0 | keine Interpolation ueber Luecken |
+| `SessionWh` | `double?` | Energie seit `_sessionStart` (`ResetSession()`) | `null` |
+| `SinceStartWh` | `double?` | Energie seit Prozessstart (`_startedAt`) | `null` |
+| `TodayWh` | `double?` | Energie seit lokaler Mitternacht (`StartOfToday`) | `null` |
+| `AverageWatts(window)` | `double?` | Mittel der Samples im Chartfenster | `null` ohne Samples |
+| `MaxWatts(window)` | `double?` | Maximum der Samples im Chartfenster | `null` ohne Samples |
+| `PricePerKwh` | `double` | Setter clamped auf `>= 0`; live aus `AppConfig.PowerPricePerKwh` | - |
+| `Currency` | `string` | Setter ignoriert leer/Whitespace; live aus `AppConfig.Currency` | - |
+| `FormatTokensPerKwh(long?)` | `string` | `tokens / (SessionWh/1000)` als "0.0 tokens/kWh" | `"n/a"` wenn keine Tokens oder `SessionWh <= 0` |
+| `FormatWhPerInference(long?, double?)` | `string` | `wh / requests` als "0.000 Wh/request" | `"n/a"` wenn `requests <= 0` oder `wh` null |
+| `FormatEnergy(double?)` (static) | `string` | `< 1000` -> "0.000 Wh", sonst "0.0000 kWh" | `"n/a"` |
+| `FormatCost(double?)` | `string` | `wh / 1000 * PricePerKwh` als "0.0000 <Currency>" | `"n/a"` |
+
+Zusaetzliche Zaehler, die in die Kennzahlen einfließen: `InferenceTracker.TotalEvalCount`,
+`TotalPromptEvalCount`, `CompletedCount`, `Completed` (max. 200 Eintraege,aelteste fallen heraus),
+`ActiveCount`, `Summary()`. Gezaehlt werden ausschliesslich eigene `/api/generate`-Anfragen.
+
+### 10.3 Anzeigeorte in der Oberflaeche
+
+| Anzeigeort | Datei | Inhalt heute |
+|---|---|---|
+| `EnergyCard` (Grid.Row 7, Titel "Energy (GPU telemetry only)") | `src/LLM-Pilot/MainWindow.xaml` Zeilen 245-253 | Container; Sichtbarkeit ueber `SetView(bool)` (`MainWindow.xaml.cs` 435) |
+| `EnergyText` | `MainWindow.xaml.cs` RenderEnergy 248-262 | "GPU power now X W · avg Y W · max Z W · session <FormatEnergy> = <FormatCost>" |
+| `EnergyDetailText` | `MainWindow.xaml.cs` RenderEnergy 248-262 | "today … · since start … · price <PowerPricePerKwh> <Currency>/kWh · <FormatTokensPerKwh> · <FormatWhPerInference>" |
+| `EnergyNoteText` | `MainWindow.xaml` 253 / `MainWindow.xaml.cs` RenderEnergy 248-262 | statischer Hinweis: nur GPU-Leistung, nicht Systemleistung, CPU/Anzeige ausgeschlossen |
+| `KpiPower` (KpiTile "Power draw") | `src/LLM-Pilot/MainWindow.xaml` Zeile 88 | augenblickliche GPU-Leistung, kein Energiegehalt |
+| `PriceBox` / `CurrencyBox` | `src/LLM-Pilot/SettingsWindow.xaml` Zeilen 123-125; `SettingsWindow.xaml.cs` 46, 67-68, 149, 180 | Preis pro kWh ("0.####"), Waehrung (EUR/USD/CHF/GBP/SEK, frei editierbar, Pflichtfeld) |
+| Apply-Pfad Preis/Waehrung | `src/LLM-Pilot/MainWindow.xaml.cs` 478-500 | `_energy.PricePerKwh` / `_energy.Currency` werden live gesetzt |
+| Reset | `MainWindow.xaml.cs` 284-289 (`ResetEnergy_Click`) | `EnergyMonitor.ResetSession()` + `InferenceTracker.Reset()` |
+| Selftest | `src/LLM-Pilot/App.xaml.cs` 242 | schreibt Preis/Waehrung in `%TEMP%/llm-pilot-selftest.txt` |
+
+Ueber `Strings.cs` (Schluessel "Energy (GPU telemetry only)", Zeile 31) wird der Kartentitel pro
+UI-Sprache uebersetzt; die Textinhalte von `EnergyText` / `EnergyDetailText` sind Formatstrings im
+Code (`MainWindow.xaml.cs` 255-262) und nicht uebersetzt.
+
+### 10.4 Grenzen (verbindlich fuer EC01-EC07)
+
+- **Nur GPU-Leistung.** Alle Wh-/Kostenwerte sind GPU board power; CPU, RAM, Display, Netzwerk und
+  andere Geraete sind nicht enthalten. Nie als Systemleistung bezeichnen.
+- **Links-Summenintegration.** `sum(W * dt)` ueberspringt `dt <= 0` und Luecken `> 60 s`; die
+  uebersprungene Zeit zaehlt als 0 Wh, wird aber nicht als Messwert 0 gespeichert.
+- **Keine Interpolation.** Nicht beobachtete Zeitraeume fehlen; es wird nie ein Wert erfunden.
+- **Keine Persistenz.** Puffer ist in-memory (maxAge 1 h, capacity 3600, NaN wird verworfen);
+  Neustart = Verlust von Session/Today/SinceStart.
+- **`n/a` statt 0.** Fehlende Basis fuehrt zu "n/a", nicht zu "0".
+- **Kosten haengen am aktuellen Preis.** `FormatCost` rechnet immer mit dem jeweils aktuellen
+  `PricePerKwh`; eine Preisaenderung wirkt rueckwirkend auf die angezeigte Historie.
+- **Nur eigene Anfragen.** Token-Kennzahlen basieren auf `InferenceTracker` (eigene Anfragen);
+  fremde Clients sind ohne Proxy nicht messbar.
+
+---
+
+## 11. EC01 - Navigationsbereich "Energy & Costs" (umgesetzt)
+
+Stand: Umsetzung EC01 in dieser Aufgabe. Geandert wurden src/LLM-Pilot/MainWindow.xaml,
+src/LLM-Pilot/MainWindow.xaml.cs und src/LLM-Pilot/Strings.cs. Kein neues UI-Framework, keine
+externe Plot-Bibliothek, kein leerer Navigationsbereich.
+
+### 11.1 Vorgeben und Umsetzung
+
+- Der bisherige Energieblock (EnergyCard, Grid.Row 7) ist weiterhin die einzige Quelle fuer die
+  Energie-Details (aktuelle/avg/max Watt, Sitzung, seit Start, heute, Preis, tokens/kWh,
+  Wh/Anfrage) - er wird jetzt NUR im neuen Navigationsbereich sichtbar.
+- In der Uebersicht (KpiCard) bleiben genau zwei kompakte KPI-Tiles: KpiEnergyToday ("Energy today",
+  Wert = EnergyMonitor.FormatEnergy(TodayWh), Detail = "GPU telemetry only") und KpiCostToday
+  ("Cost today", Wert = EnergyMonitor.FormatCost(TodayWh), Detail = Preis je kWh + Waehrung).
+- Navigation nach dem bestehenden Muster: Header-Button EnergyButton (Click EnergyView_Click).
+  Der bisherige Zwei-Zustands-Schalter _ollamaView wurde zu enum DashboardView
+  { Hardware, Ollama, Energy } (MainWindow.xaml.cs, SetView(DashboardView)).
+- EnergyCard enthaelt zusaetzlich einen "Back"-Button (gleicher Handler), damit der Bereich
+  wieder zur Uebersicht zurueckwechselt. Doppelte Energieangaben wurden nicht vervierfacht:
+  die Uebersicht zeigt nur die zwei neuen KPIs, alle weiteren Werte stehen einmal im Energiebereich.
+- Neue UI-Texte in src/LLM-Pilot/Strings.cs beidsprachig: "Energy & Costs", "Energy today",
+  "Cost today", "GPU telemetry only", "Show the energy and cost view",
+  "Back to the hardware and KPI view".
+
+### 11.2 Verifikation EC01
+
+- dotnet build LLM-Pilot.sln -c Release -> EXIT 0, keine Fehler, keine neuen CS-Warnungen.
+- dotnet test -> EXIT 0, Bestanden: 33/33, 0 Fehler (keine Regression).
+- Manueller Start der Release-App (bin/Release/net10.0-windows/LLM-Pilot.exe): Prozess lief
+  stabil (WorkingSet ~250 MB) und wurde danach sauber beendet - kein Start-/XAML-Fehler.
+  Nicht automatisiert geprueft: Klickpfad Button -> Energiebereich (GUI-Klick wird nicht
+  protokolliert); die Sichtbarkeitssteuerung folgt dem bereits bewaehrten SetView-Muster.
+
+### 11.3 Grenzen (unveraendert aus 10.4)
+
+Alle Werte bleiben GPU-only (NVML-GPU-Leistung), nicht Systemleistung; Links-Summenintegration,
+Luecken > 60 s werden uebersprungen, keine Interpolation, keine Persistenz (EC03 folgt), n/a
+statt 0. Die Kennzeichnung "GPU telemetry only" am KPI "Energy today" haelt diese Grenze sichtbar.
+
+## 12. EC06 – Energieanalyse und CSV-Export
+
+### 12.1 Umsetzung
+
+- **Aggregation Tag/Woche/Monat**: `src/LLM-Pilot.Core/Metrics/EnergyAnalysis.cs` (neu). `Series(doc,
+  period, window, now)` liest den EC03-Store und gruppiert nach Period; `EnergyPeriodPoint.IsGap` markiert
+  nicht beobachtete Zeiträume, die **nicht interpoliert und nicht mit 0 gefüllt** werden. Kosten stammen aus
+  den EC04-Preissegmenten, ein Preiswechsel repriced die Historie nicht rückwirkend.
+- **Diagramme**: `src/LLM-Pilot/MainWindow.xaml(.cs)` – sechs `LineChart`-Steuerelemente
+  (ChartEnergyDay/Week/Month, ChartCostDay/Week/Month) ohne externe Plot-Bibliothek; Achsenlogik aus
+  `ChartAxis`. `LineChart` erhielt `SetGaps`/`DrawGaps` (gestrichelte Lückenmarker), damit fehlende Zeiträume
+  sichtbar bleiben.
+- **CSV-Export**: `src/LLM-Pilot.Core/Metrics/EnergyCsvExporter.cs` (neu). UTF-8 mit BOM, Trennzeichen
+  konfigurierbar (Semikolon/Komma, zwei Buttons), Kopfzeile mit Einheiten. Nur erfasste Zeiträume werden
+  geschrieben – Lücken erzeugen keine Zeilen.
+
+### 12.2 Verifikation EC06
+
+- `dotnet build LLM-Pilot.sln -c Release` -> EXIT 0, keine Fehler.
+- `dotnet test` -> EXIT 0, Bestanden: 78/78, 0 Fehler (60 vor EC06 + 18 neue in
+  `tests/LLM-Pilot.Tests/EnergyAnalysisTests.cs`: Tag/Woche/Monat-Aggregation, Lücken-Marker ohne
+  Interpolation, ISO-Wochen-Gap, Monats-Gap, n/a-Kosten, CSV-Kopfzeile/Trennzeichen).
+- **Manueller CSV-Prüfauftrag** (via temporärem Dump-Test, Datei nach `%TEMP%`): exportierte CSV ist lesbar
+  (UTF-8, Semikolon), vollständig (Kopf- + Datenzeile je erfasstem Zeitraum) und stimmt mit der UI-Aggregation
+  überein. Beispiel `2025-05-26; ... ;12.500000;0.004375;EUR;0.350000;0` – Kosten = 12,5 Wh · 0,35 €/kWh / 1000
+  = 0,004375 € (rechnerisch korrekt). Der temporäre Dump-Test wurde danach entfernt.
+
+### 12.3 Idle-vs-Last-Vergleich: bewusst weggelassen
+
+Der Task erlaubt den Vergleich nur bei belastbarer Trennung. Diese ist nicht möglich: der Store persistiert
+Energie je Kalenderperiode, nicht je Arbeitszustand; es gibt kein pro Sample persistiertes Idle/Load-Flag, und
+GPU-Energie ist eine gemeinsame Untergrenze ohne kontrolliertes Zustandsignal. Ein spekulativer Split würde
+„fehlende Werte = n/a, nie erfunden“ verletzen. Begründung auch in `docs/DATA-SOURCES.md` §6.5.
+
+---
+
+## 13. v0.7.0 Ausgangslage - erfasste vs. noch nicht gemappte Inferenzfelder
+
+Stand: Arbeitsbaum nach v0.6.0 (Ollama-Server 0.40.21, siehe §3). Legende der Spalte "Status":
+**gemessen** = Wert direkt aus der Ollama-Antwort übernommen; **berechnet** = aus gemeldeten Werten
+abgeleitet (Formel dokumentiert); **abgeleitet** = Klassifizierung/Zuordnung über einem gemeldeten Wert;
+**nicht implementiert** = Feld wird weder gelesen noch angezeigt.
+
+### 13.1 (a) Inferenzfelder, die heute erfasst und angezeigt werden
+
+| Feld / Kennzahl | Quelle (Ollama-Feld bzw. Formel) | Status | Wo erfasst | Wo angezeigt |
+|---|---|---|---|---|
+| Modell der eigenen Anfrage | eigenes Feld `model` (lokal gesetzt) | gemessen | `OllamaClient.GenerateAsync` -> `OllamaGenerateResult.Model` -> `InferenceResult.Model` | Spalte "Model" im `InferenceGrid` (MainWindow.xaml:243) |
+| Ergebnis je Anfrage (ok / Fehler) | HTTP-Status bzw. Exceptiontext (`OllamaClient.Describe`) | abgeleitet | `OllamaGenerateResult.Success` / `.Error` | Spalte "Result" (`InferenceRow.StatusText`) |
+| Prompt-Tokens | `prompt_eval_count` | gemessen | `OllamaGenerateResult.PromptEvalCount` -> `InferenceResult.PromptEvalCount` | `InferenceRow.PromptTokensText` (Wrapper vorhanden, nicht als Grid-Spalte verdrahtet) |
+| Completion-Tokens | `eval_count` | gemessen | `OllamaGenerateResult.EvalCount` | `InferenceRow.CompletionTokensText` (Wrapper vorhanden, nicht als Grid-Spalte verdrahtet); Summe `InferenceTracker.TotalEvalCount` -> Effizienz/KPI |
+| Generierungs-Durchsatz (t/s) | berechnet: `eval_count / eval_duration` | berechnet | `OllamaGenerateResult.GenerationTokensPerSecond`, `InferenceResult.GenerationTokensPerSecond` | Spalte "Gen t/s"; Mittelwert in `InferenceSummaryText` |
+| Prompt-Eval-Durchsatz (t/s) | berechnet: `prompt_eval_count / prompt_eval_duration` | berechnet | `OllamaGenerateResult.PromptTokensPerSecond` | Spalte "Prompt t/s"; Mittelwert in `InferenceSummaryText` |
+| Ladedauer | `load_duration` (ns -> s) | gemessen | `OllamaGenerateResult.LoadDurationNs` / `.LoadSeconds` | Spalte "Load" |
+| Gesamtdauer der Anfrage | `total_duration` (ns -> s) | gemessen | `OllamaGenerateResult.TotalDurationNs` / `.TotalSeconds` | Spalte "Total" |
+| Antworttext | `response` | gemessen | `OllamaGenerateResult.ResponseText` | nicht in der UI (nur intern) |
+| `done` (Flag) | `done` | gemessen | `OllamaGenerateResult.Done` | nicht in der UI |
+| Anzahl abgeschlossener eigener Anfragen | Zähler | berechnet | `InferenceTracker.CompletedCount` | `InferenceSummaryText`, Effizienz-Basis (EC05) |
+| Kontextfenster des geladenen Modells | `context_length` aus `/api/ps` bzw. `/api/tags` `details` | gemessen | `OllamaLoadedModel.ContextLength`, `OllamaModelDetails.ContextLength` | Modell-/Ollama-Ansicht (`ContextText`), **nicht** als genutzter Kontext gewertet |
+
+Hinweis: `InferenceTracker` hält maximal 200 abgeschlossene eigene Anfragen im Speicher
+(`MaxKept`), nur flüchtig - keine Persistenz, keine Zeitreihenanalyse, keine Perzentile.
+
+### 13.2 (b) Felder des Ollama-Vertrags, die noch nicht gemappt sind
+
+| Feld | Endpunkt / Response | Status heute | Folge für v0.7.0 |
+|---|---|---|---|
+| `done_reason` | `/api/generate`, `/api/chat` (letzte NDJSON-Zeile) | **implementiert, v0.7.0 (IA04)** – `OllamaGenerateResult.DoneReason`, vier Zustände via `InferenceOutcome.Classify` (stop/length/abort/Fehler); fehlend oder unbekannt = n/a, nie „normal“ | Truncationsrate + Fehlerquote pro Modell mit n und Bezugszeitraum im Analytics-Bereich |
+| `prompt_eval_cached_count` | `/api/generate`, `/api/chat` | **nicht implementiert** | IA02 [EVAL]: Semantik gegen Live-Server verifizieren, sonst als N dokumentieren |
+| `context[]` (Token-IDs der Anfrage) | `/api/generate` (letzte Zeile); `/api/chat` liefert es **nicht** | **nicht implementiert** | IA03: einzige Quelle für tatsächlich genutzten Kontext einer eigenen Anfrage |
+| `context_length` der **Generate-Antwort** | `/api/generate` (letzte Zeile) | **nicht implementiert** (nur aus `/api/ps`/`/api/tags` bekannt) | IA03: Konfigfenster nie als genutzter Kontext darstellen |
+| Time to First Token | kein Ollama-Feld | **implementiert, v0.7.0 (IA06)** – `OllamaClient.GenerateStreamAsync` (`stream:true`, NDJSON zeilenweise), eigene Messung mit einem Stopwatch bis zum ersten nicht-leeren Inhalts-Chunk; Felder `FirstTokenMs`/`TtftMs`/`Streamed`/`ChunkCount` | IA06: TTFT enthält Wartezeit + Netzwerk + Prompt-Eval, nicht die Generierung; Nicht-Streaming = n/a, nie 0 (docs/DATA-SOURCES.md §6.8) |
+| Request-Dauer / Generierungs-tokens-s (p50/p95) | `total_duration`, `eval_count` der eigenen Anfrage | **implementiert, v0.7.0 (IA05)** – `PerformanceStats` (p50/p95 per linearer Interpolation h=(n-1)*q, keine Extrapolation), `InferenceSampleStore` persistiert Stichproben unter `%APPDATA%`; cold/warm nur aus `load_duration` getrennt | IA05: Mittelwerte nur mit Streuung, n immer sichtbar, cold und warm nie vermischt, Retention (Anzahl+Alter) begrenzt (docs/DATA-SOURCES.md §6.9) |
+| `num_ctx` / Options-echo, `thinking` (Inhalt), `created_at` | `/api/generate`, `/api/chat` | **nicht implementiert** | nicht Teil der IA01-IA07-Pflichtfelder; bleibt offen |
+
+Bereits dokumentiert und live verifiziert (§3, `docs/DATA-SOURCES.md` §2.5/§2.6): `prompt_eval_cached_count`
+war 0 bei neuem Prompt bzw. 20 bei wiederholtem identischem Prompt - das ist ein **Beobachtungs-Hinweis**,
+noch keine verifizierte Semantik (IA02 bleibt offen).
+
+**Bindende Ableitung für die Umsetzung:** Alle obigen Felder sind Ollama-Meldungen, keine eigene Messung
+von LLM-PILOT. Fehlende Werte bleiben `n/a` (nie `0`); Third-Party-Verkehr bleibt **N**.
+
+## v0.7.0 Evaluierungen (IA02, IA03)
+
+### IA02 - prompt_eval_cached_count gegen Live-Server (Ollama 0.40.21)
+
+Beobachtung (siehe `docs/DATA-SOURCES.md` §8.2): der Wert ist 0 beim ersten Durchlauf eines Prompts,
+28/219/223 beim sofortigen Wiederholen desselben Prompts und faellt wieder auf 0, sobald ein
+anderer Prompt dazwischen den KV-Cache verdraengt. Er zaehlt **pro Anfrage** die aus dem Runner-Cache
+wiederverwendeten Prompt-Tokens (immer <= `prompt_eval_count`) und ist **kein kumulierter Zaehler**.
+Entscheidung: keine eigene „Cache-Hit-Rate"-KPI; nur der gemeldete Rohwert pro Anfrage in der
+Analytics-Tabelle. Eine Aggregation bleibt **N**, bis der Anbieter die Semantik vertraglich beschreibt.
+
+### IA03 - Basisentscheidung Kontextauslastung
+
+Die einzige Quelle fuer **tatsaechlich genutzten** Kontext einer eigenen Anfrage ist das `context[]`
+Array der Generate-Antwort (Token-IDs; Laenge = genutzte Tokens). `context_length` aus `/api/ps` ist
+das **konfigurierte Fenster** und wird ausschliesslich in der eigenen Spalte „Ctx window" gezeigt.
+Auslastung = used/window, nur wenn beide Basen vorhanden sind, sonst `n/a` (nie `0`).
+`/api/chat` liefert kein `context[]` -> dort keine Auslastung.
+
+Verifikation: `dotnet build LLM-Pilot.sln -c Release` exit 0; `dotnet test` exit 0 (inkl. 7 neue
+`ContextUsageTests`: fehlende Basis = n/a, Fenster nie als Nutzung, Auslastung nur mit beiden Basen).
+
+---
+
+## IA07 - Modell-Benchmarking (v0.7.0)
+
+**Entscheidung:** Der Benchmark laeuft ausschliesslich nach ausdruecklicher Ausloesung ueber den
+Button „Benchmark starten" im Analytics-Bereich; es gibt keinen Start-Trigger, keinen Timer und
+keinen Hintergrundlauf. Abbruch ist moeglich; ein abgebrochener Lauf verwirft keine bereits
+gesammelten Samples, alle Samples tragen ihre Kennzeichnung (Warmup, Outcome, Vergleichbarkeit).
+
+**Vergleichbarkeit** ist eine Regel, kein Messwert: nur Modelle mit gleichem Parameter-Fingerprint,
+mindestens einer gemessenen Anfrage und ohne beobachtete fremde GPU-Last werden direkt
+gegenuebergestellt; alle anderen sind als „nicht vergleichbar" gekennzeichnet und werden separat
+ gefuehrt. Energie/Kosten stammen aus der bestehenden Energiehistorie und sind nur unter dem
+dokumentierten Zeitfenster-Caveat vergleichbar - die Gleichheit der Bedingungen wird nicht
+behauptet, sondern als Caveat ausgewiesen.
+
+**Verifikation:** `dotnet test` gruen (139 Tests), darunter neue BenchmarkTests: Prompt-Satz
+deterministisch, Rotation deckt jeden Prompt genau einmal ab, nicht vergleichbare Bedingungen
+werden gekennzeichnet, fehlendes VRAM bleibt n/a, CSV-Inhalt entspricht dem Store.

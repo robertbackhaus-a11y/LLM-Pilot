@@ -45,9 +45,20 @@
                 <TextBlock DockPanel.Dock="Left" Text="LLM-PILOT" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock x:Name="SubtitleText" DockPanel.Dock="Left" Margin="12,4,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                <!-- UX05/IA01: the navigation area is always visible - all four tabs stay on screen in the
+                     fixed order "Übersicht -> Energie & Kosten -> Analytics -> Ollama"; the active tab is
+                     highlighted instead of being swapped for a "back" button. -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="OllamaButton" Content="Ollama" Margin="0,0,8,0" Click="OllamaView_Click"
-                            ToolTip="Show the Ollama models and inference view"/>
+                    <Button x:Name="OverviewButton" Content="Overview" Click="OverviewView_Click"
+                            ToolTip="Show the hardware overview: KPIs, live history and client connections"/>
+                    <Button x:Name="EnergyButton" Content="Energy &amp; Costs" Click="EnergyView_Click"
+                            ToolTip="Show the energy and cost view"/>
+                    <!-- IA01: own navigation area for inference analytics; the self-test (probe generation)
+                         and the inference table live here, the overview keeps only compact KPIs. -->
+                    <Button x:Name="AnalyticsButton" Content="Analytics" Click="AnalyticsView_Click"
+                            ToolTip="Show the analytics view: own inference requests, sample size, n/a rules"/>
+                    <Button x:Name="OllamaButton" Content="Ollama" Click="OllamaView_Click"
+                            ToolTip="Show the Ollama connection status and the model tables"/>
                     <Button x:Name="SettingsButton" Style="{StaticResource PrimaryButtonStyle}" Content="Settings" Click="Settings_Click"
                             ToolTip="Endpoint, intervals, language, theme, tray, autostart, energy and filters"/>
                     <Button Content="Exit" Margin="8,0,0,0" Click="Exit_Click"/>
@@ -81,6 +92,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <controls:KpiTile x:Name="KpiGpu" Grid.Row="0" Grid.Column="0" Label="GPU" Emphasize="True"/>
                 <controls:KpiTile x:Name="KpiVram" Grid.Row="0" Grid.Column="1" Label="VRAM" Emphasize="True"/>
@@ -88,6 +100,10 @@
                 <controls:KpiTile x:Name="KpiPower" Grid.Row="1" Grid.Column="0" Label="Power draw"/>
                 <controls:KpiTile x:Name="KpiCpu" Grid.Row="1" Grid.Column="1" Label="CPU"/>
                 <controls:KpiTile x:Name="KpiRam" Grid.Row="1" Grid.Column="2" Label="RAM"/>
+                <!-- EC01: exactly two compact energy KPIs stay in the overview; all other energy
+                     details live in the "Energy & Costs" view only. -->
+                <controls:KpiTile x:Name="KpiEnergyToday" Grid.Row="2" Grid.Column="0" Label="Energy today" Emphasize="True"/>
+                <controls:KpiTile x:Name="KpiCostToday" Grid.Row="2" Grid.Column="1" Label="Cost today" Emphasize="True"/>
             </Grid>
 
             <!-- Unified model overview: one row per model name, load state, VRAM, actions in the row -->
@@ -204,18 +220,34 @@
                 </Grid>
             </Border>
 
-            <!-- Inference -->
-            <Border x:Name="InferenceCard" Grid.Row="6" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <!-- IA01: inference analytics is its own navigation area; the overview keeps only compact KPIs. -->
+            <Border x:Name="InferenceCard" Grid.Row="7" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <!-- IA05: own row for the persisted sample statistics line. -->
+                        <RowDefinition Height="Auto"/>
+                        <!-- IA03: own row for the context-utilisation basis note. -->
+                        <RowDefinition Height="Auto"/>
+                        <!-- IA07: benchmark controls - only started by an explicit click, never at start-up. -->
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleStyle}" Text="Inference (requests triggered by LLM-PILOT only)"/>
+                    <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleStyle}" Text="Analytics (own requests only)"/>
                     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
-                        <Button x:Name="ProbeButton" Style="{StaticResource PrimaryButtonStyle}" Content="Probe generation" Click="Probe_Click"/>
+                        <Button x:Name="ProbeButton" Style="{StaticResource PrimaryButtonStyle}" Content="Probe generation" Click="Probe_Click"
+                                ToolTip="Run one non-streaming probe request. Non-streaming calls have no time to first token, so TTFT stays n/a."/>
+                        <!-- IA06: TTFT is only measurable for streaming requests. This button is the only way to
+                             start a streaming request; it never runs at start-up or in the background. -->
+                        <Button x:Name="ProbeStreamButton" Margin="8,0,0,0" Content="Probe (streaming)" Click="ProbeStream_Click"
+                                ToolTip="Run one streaming probe request (stream:true) to measure the time to the first content chunk (TTFT). Only triggered by an explicit click."/>
                         <TextBox x:Name="ProbeModelBox" Margin="8,0,0,0" Width="200" VerticalContentAlignment="Center"
                                  ToolTip="Model used for the probe request (leave empty for the Ollama default)"/>
                         <TextBox x:Name="ProbePromptBox" Margin="8,0,0,0" Width="260" VerticalContentAlignment="Center"
@@ -223,6 +255,11 @@
                         <TextBlock x:Name="InferenceSummaryText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
+                    <!-- IA05: persisted sample size, retention limit and p50/p95 per phase. Every mean is shown
+                         together with its spread (n and sigma); cold and warm are never merged into one number. -->
+                    <TextBlock x:Name="InferenceSampleStatsText" Grid.Row="6" Margin="{StaticResource CardGapTight}"
+                               Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                               ToolTip="Persisted own-request samples (%APPDATA%\LLM-Pilot\inference-samples.json): sample size, retention limit, p50/p95 for request duration and generation tokens/s, cold and warm kept apart."/>
                     <DataGrid x:Name="InferenceGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="True"
                               Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
@@ -230,32 +267,102 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*"/>
                             <DataGridTextColumn Header="Result" Binding="{Binding StatusText}" Width="120"/>
+                            <!-- IA03: used context comes only from the context[] array of the own request;
+                                 the configured window is a separate configuration column, never a usage figure. -->
+                            <DataGridTextColumn Header="Ctx used" Binding="{Binding ContextUsedText}" Width="80"/>
+                            <DataGridTextColumn Header="Ctx window" Binding="{Binding ContextWindowText}" Width="80"/>
+                            <DataGridTextColumn Header="Ctx util" Binding="{Binding ContextUtilText}" Width="70"/>
+                            <!-- IA04: done_reason as reported by Ollama and the four-state classification; missing stays "n/a". -->
+                            <DataGridTextColumn Header="done_reason" Binding="{Binding DoneReasonText}" Width="100"/>
+                            <DataGridTextColumn Header="Outcome" Binding="{Binding OutcomeText}" Width="110"/>
                             <DataGridTextColumn Header="Prompt t/s" Binding="{Binding PromptTokensPerSecText}" Width="90"/>
                             <DataGridTextColumn Header="Gen t/s" Binding="{Binding GenTokensPerSecText}" Width="90"/>
+                            <!-- IA06: TTFT is its own column, kept separate from the load and total durations. -->
+                            <DataGridTextColumn Header="TTFT" Binding="{Binding TtftText}" Width="90"/>
                             <DataGridTextColumn Header="Load" Binding="{Binding LoadText}" Width="80"/>
                             <DataGridTextColumn Header="Total" Binding="{Binding TotalText}" Width="80"/>
                         </DataGrid.Columns>
                     </DataGrid>
                     <TextBlock x:Name="InferenceNoteText" Grid.Row="3" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                Text="Only requests issued by LLM-PILOT are measured; client traffic to Ollama is not intercepted (see docs/DATA-SOURCES.md)."/>
+                    <!-- IA04: truncation rate and error rate per model, each with its sample size (n) and reference period. -->
+                    <TextBlock x:Name="InferenceOutcomeText" Grid.Row="4" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                    <!-- IA06: TTFT is reported separately from the load and total durations; non-streaming
+                         requests have no TTFT, so this line reads "n/a" until a streaming request ran. -->
+                    <TextBlock x:Name="InferenceTtftText" Grid.Row="5" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                    <!-- IA03: context utilisation is computed only from a stated basis - the length of the request's
+                         own `context[]` array. The model's context window is a configuration value and is never
+                         shown as used context; without a basis the column stays "n/a". -->
+                    <TextBlock x:Name="InferenceContextText" Grid.Row="7" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                    <!-- IA07: model benchmarking. The run starts only on this explicit click; it never runs at
+                         start-up or in the background. Fixed prompts and fixed parameters (temperature, seed,
+                         num_ctx, equal request count, rotated order, warmup discarded). -->
+                    <StackPanel Grid.Row="8" Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
+                        <Button x:Name="BenchmarkButton" Style="{StaticResource PrimaryButtonStyle}" Content="Run model benchmark" Click="Benchmark_Click"
+                                ToolTip="Runs the fixed prompt set against the models named below (comma separated) with fixed parameters. Only an explicit click starts a benchmark; nothing runs at start-up or in the background."/>
+                        <Button x:Name="BenchmarkAbortButton" Margin="8,0,0,0" Content="Abort" Click="BenchmarkAbort_Click" IsEnabled="False"
+                                ToolTip="Aborts the running benchmark. Samples collected until then are kept and marked as aborted."/>
+                        <TextBox x:Name="BenchmarkModelsBox" Margin="8,0,0,0" Width="260" VerticalContentAlignment="Center"
+                                 ToolTip="Models to compare, comma separated. Models that did not run under the same conditions are marked 'not comparable' and are not compared directly."/>
+                        <Button x:Name="BenchmarkExportButton" Margin="8,0,0,0" Content="Export CSV" Click="BenchmarkExport_Click"
+                                ToolTip="Exports the persisted benchmark runs (%APPDATA%\LLM-Pilot\benchmarks.json) as UTF-8 CSV, same separator convention as the energy export."/>
+                        <TextBlock x:Name="BenchmarkStatusText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <TextBlock x:Name="BenchmarkSummaryText" Grid.Row="9" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                               ToolTip="Per model: sample size, p50/p95 for total duration and TTFT, generation tokens/s, tokens/s per GiB free VRAM, energy and cost. Models marked 'not comparable' are listed separately and never compared directly."/>
                 </Grid>
             </Border>
 
             <!-- Energy -->
-            <Border x:Name="EnergyCard" Grid.Row="7" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="EnergyCard" Grid.Row="8" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Energy (GPU telemetry only)"/>
                     <StackPanel Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
-                        <Button Content="Reset session" Click="ResetEnergy_Click"/>
+                        <Button Content="Back" Click="OverviewView_Click"/>
+                        <Button Content="Reset session" Margin="8,0,0,0" Click="ResetEnergy_Click"/>
                         <TextBlock x:Name="EnergyText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                     <TextBlock x:Name="EnergyDetailText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                    <!-- EC05: efficiency figures over own requests; GPU-derived values are labelled "GPU only". -->
+                    <TextBlock x:Name="EfficiencyText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock x:Name="EfficiencyCaveatText" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Visibility="Collapsed"/>
+                    <!-- EC06: day / week / month charts over the persisted history plus CSV export. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button x:Name="ExportCsvButton" Content="Export CSV" Click="ExportCsv_Click"
+                                ToolTip="Export the persisted energy history as UTF-8 CSV (semicolon separated)"/>
+                        <Button x:Name="ExportCsvCommaButton" Content="Export CSV (comma)" Margin="8,0,0,0" Click="ExportCsvComma_Click"
+                                ToolTip="Export the persisted energy history as UTF-8 CSV (comma separated)"/>
+                        <TextBlock x:Name="CsvStatusText" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="EnergyPeriodText" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <controls:LineChart x:Name="ChartEnergyDay" Grid.Column="0" Margin="0,0,6,0"/>
+                        <controls:LineChart x:Name="ChartEnergyWeek" Grid.Column="1" Margin="3,0,3,0"/>
+                        <controls:LineChart x:Name="ChartEnergyMonth" Grid.Column="2" Margin="6,0,0,0"/>
+                    </Grid>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <controls:LineChart x:Name="ChartCostDay" Grid.Column="0" Margin="0,0,6,0"/>
+                        <controls:LineChart x:Name="ChartCostWeek" Grid.Column="1" Margin="3,0,3,0"/>
+                        <controls:LineChart x:Name="ChartCostMonth" Grid.Column="2" Margin="6,0,0,0"/>
+                    </Grid>
                     <TextBlock x:Name="EnergyNoteText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
-                               Text="Derived from NVML GPU power only - it is not the whole-system power draw. CPU, display and other devices are excluded. Whole-PC energy is not available from NVML (see docs/DATA-SOURCES.md)."/>
+                               Text="Derived from NVML GPU power only - it is not the whole-system power draw. CPU, display and other devices are excluded. Whole-PC energy is not available from NVML (see docs/DATA-SOURCES.md). Charts show only observed periods; a dashed marker marks a period that was never observed (never interpolated)."/>
                 </StackPanel>
             </Border>
 
-            <TextBlock x:Name="FooterText" Grid.Row="8" Margin="{StaticResource CardGap}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="FooterText" Grid.Row="9" Margin="{StaticResource CardGap}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
         </Grid>
     </ScrollViewer>
 </Window>

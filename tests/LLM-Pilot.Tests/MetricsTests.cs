@@ -81,15 +81,51 @@ public class MetricsTests
     }
 
     [Fact]
+    public void Energy_integration_tolerates_timer_jitter_at_the_nominal_interval()
+    {
+        // EC02 regression: UpdateIntervalMs is clamped to 60000 ms, and the Windows timer
+        // overshoots, so every real dt is slightly above 60 s. Before the fix the strict
+        // "dt > 60 s" rule rejected every interval and the integrated energy stayed at 0.
+        var jittered = new List<MetricSample>();
+        var t0 = DateTimeOffset.Now.AddSeconds(-180);
+        for (int i = 0; i <= 180; i++)
+            jittered.Add(new MetricSample(t0.AddSeconds(i * 60.01), 83)); // ~60.01 s per step
+        var wh = EnergyMonitor.IntegrateWh(jittered);
+        _log.WriteLine($"jittered wh={wh} samples={jittered.Count}");
+        Assert.True(wh > 0, "energy must not stay at 0 for a nominally 60 s sampling interval");
+        // 180 intervals of 60.01 s at 83 W -> 83 * (180 * 60.01) / 3600 Wh
+        Assert.Equal(83 * (180 * 60.01) / 3600.0, wh, 6);
+        // A real gap (10 min) is still skipped, so no energy is invented for unobserved time.
+        Assert.Equal(0, EnergyMonitor.IntegrateWh(Series((0, 100), (600, 100))));
+    }
+
+    [Fact]
+    public void Energy_integration_of_known_samples_matches_power_times_time()
+    {
+        // EC02 arithmetic check: 3 minutes at a constant 83 W must yield 83 * 180 / 3600 Wh.
+        var samples = new List<MetricSample>();
+        var t0 = DateTimeOffset.Now.AddSeconds(-180);
+        for (int i = 0; i <= 180; i++) samples.Add(new MetricSample(t0.AddSeconds(i), 83));
+        var wh = EnergyMonitor.IntegrateWh(samples);
+        _log.WriteLine($"3 min @ 83 W -> wh={wh} (expected {83 * 180 / 3600.0})");
+        Assert.Equal(83 * 180 / 3600.0, wh, 6);
+        Assert.Equal(4.15, Math.Round(wh, 2)); // 4.15 Wh, not 0.005 Wh
+    }
+
+    [Fact]
     public void EnergyMonitor_session_reset_and_daily_window()
     {
         var power = new HistoryBuffer("gpu", "W", capacity: 3600, maxAge: TimeSpan.FromHours(1));
         var energy = new EnergyMonitor(power, pricePerKwh: 0.30, currency: "EUR");
         var t0 = DateTimeOffset.Now;
-        power.Add(100, t0.AddSeconds(-10));
-        power.Add(100, t0);
+        // Read the fresh session state BEFORE any sample exists: right after start the
+        // session window is empty, so session energy is null (never 0, never invented).
+        // Capturing it here keeps the "n/a" contract deterministic instead of racing the
+        // sub-millisecond session window against the sample timestamps below.
         var session = energy.SessionWh;
         var today = energy.TodayWh;
+        power.Add(100, t0.AddSeconds(-10));
+        power.Add(100, t0);
         _log.WriteLine($"session={session} today={today} cost={energy.FormatCost(session)} " +
                        $"tokens/kWh={energy.FormatTokensPerKwh(1000)} per request={energy.FormatWhPerInference(2, session)}");
         // Right after start the session window is empty, so session energy is null (never 0, never invented).

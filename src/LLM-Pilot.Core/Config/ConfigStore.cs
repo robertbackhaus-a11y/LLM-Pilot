@@ -44,6 +44,8 @@ public static class ConfigStore
         c.ChartWindowMinutes = Math.Clamp(c.ChartWindowMinutes, 1, 1440);
         c.DefaultKeepAliveSeconds = Math.Clamp(c.DefaultKeepAliveSeconds, 0, 7 * 24 * 3600);
         c.PowerPricePerKwh = Limit(c.PowerPricePerKwh, 0, 1000, 0.35);
+        // EC03: retention days are clamped to a sane range; 0 means "keep everything".
+        c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
         c.Language = (c.Language ?? "").Trim().ToLowerInvariant().StartsWith("de") ? "de" : "en";
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";
         if (string.IsNullOrWhiteSpace(c.Currency)) c.Currency = "EUR";

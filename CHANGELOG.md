@@ -3,6 +3,99 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [0.7.0] - 2026-12-21
+
+### Added
+- **"Analytics" navigation area (IA01):** the self-triggered inference view moved out of the Overview into its
+  own navigation section (order: Overview -> Energy & Costs -> Analytics); the Overview keeps only compact
+  KPIs, so no inference figure is shown twice. Third-party client requests remain **N**.
+- **Inference outcomes (IA04):** `done_reason` is mapped in `OllamaGenerateResult` and translated by
+  `InferenceOutcome` into four states - normal finish (`stop`), length limit (`length`), abort (`abort`) and
+  error. Unknown or missing values are `n/a`, never "normal"; truncation rate and error rate are reported per
+  model with sample size (n) and reference period.
+- **Time to first token (IA06):** own test requests are issued with `stream: true`; TTFT is measured from the
+  first delivered chunk and kept separate from load duration and total duration. Non-streaming calls have no
+  TTFT and show `n/a`.
+- **Performance statistics (IA05):** own request samples are persisted under `%APPDATA%\LLM-Pilot`
+  (`InferenceSampleStore`); `PerformanceStats` computes p50/p95 for request duration and generation tokens/s,
+  separates the cold from the warm phase (`load_duration`/residence) and always shows the sample size and the
+  bounded retention. No mean without a spread figure, no mixing of cold and warm.
+- **Context utilisation (IA03):** `ContextUsage` derives the used context length from the `context[]` array of
+  own requests and the window from `context_length` of `/api/ps`; the utilisation fraction is computed only
+  when both bases exist, otherwise `n/a`. The configured context window is shown in its own column and is
+  never presented as actually used context.
+- **Model benchmarking (IA07):** `BenchmarkRunner` runs a fixed, deterministic prompt set with fixed request
+  parameters (temperature 0.0, seed 1234, num_ctx 2048, fixed request count, one discarded warmup request per
+  prompt, rotating order per model). Comparison shows tokens/s, TTFT, p50/p95, tokens/s per GiB free VRAM and
+  energy/cost from the existing energy history; models that did not run under the same conditions are flagged
+  "nicht vergleichbar". Results are persisted and exported as UTF-8 CSV (`BenchmarkCsvExporter`). A benchmark
+  run only happens on the explicit button - never at start-up, on a timer or in the background.
+- Version metadata set to 0.7.0 in `src\LLM-Pilot\LLM-Pilot.csproj`,
+  `src\LLM-Pilot.Core\LLM-Pilot.Core.csproj` and `installer\LLM-Pilot.iss`.
+
+### Evaluated (no feature promised)
+- **IA02 - prompt cache efficiency** (`docs/DATA-SOURCES.md` §8.2, `docs/ANALYSIS.md`): verified against the
+  live server (Ollama 0.40.21). `prompt_eval_cached_count` is the per-request share of prompt tokens reused
+  from the runner's KV cache (always <= `prompt_eval_count`, drops back to 0 when the cache is evicted); it is
+  **not** a cumulative counter. Only the reported raw value per request is shown - an aggregated cache hit
+  rate stays **N** until the provider documents the field.
+- **IA03 - basis decision for context utilisation** (`docs/ANALYSIS.md`): the only source for actually used
+  context is the `context[]` array of own generate responses (`/api/chat` returns none). `context_length` is
+  configuration, not usage, and is kept in a separate column.
+
+### Limits kept
+- Third-party inference metrics stay **N**; no traffic interception.
+- TTFT includes queueing + network + prompt evaluation, not load duration; it is not a server-side measurement.
+- Benchmark energy/cost comparison is valid only over a documented, comparable time window and without foreign
+  GPU load; that caveat is shown, not a claim of equal conditions.
+
+## [0.6.0] - 2026-12-20
+
+### Added
+- **"Energy & Costs" navigation area (EC01):** the detailed energy block moved out of the Overview;
+  the Overview keeps only the two compact KPIs (today Wh / today cost), so no energy figure is shown
+  twice.
+- **Persistent energy history (EC03):** `energy-history.json` under `%APPDATA%\LLM-Pilot`
+  (`EnergyHistoryStore`/`EnergyHistoryRecorder`) survives restarts; day/week/month buckets are keyed by
+  period, retention is bounded, and unobserved periods stay absent - they are never zero-filled and never
+  interpolated.
+- **Price-robust cost calculation (EC04):** the configured price and currency are stored with every
+  recorded energy entry (`EnergyCostAggregator`), so historical cost stays correct after a price change;
+  currencies are aggregated separately and never converted.
+- **Efficiency figures (EC05):** `EnergyEfficiencyCalculator` computes Wh per measurable request, Wh per
+  1 000 generated tokens, tokens per kWh and cost per 1 000 / 1 M tokens; every GPU-derived figure is
+  labelled **GPU only** and concurrent foreign GPU load is shown as a caveat. Figures without a positive
+  basis stay `n/a`, never `0`.
+- **Energy analytics and CSV export (EC06):** day/week/month consumption and cost charts
+  (`EnergyAnalysis.Series`, `LineChart.SetGaps` draws dashed markers for unobserved periods) and a CSV
+  export of the persisted history (`EnergyCsvExporter`, UTF-8 with BOM, semicolon or comma separator,
+  units in the header, gaps are not exported as rows).
+- Version metadata set to 0.6.0 in `src\LLM-Pilot\LLM-Pilot.csproj`,
+  `src\LLM-Pilot.Core\LLM-Pilot.Core.csproj` and `installer\LLM-Pilot.iss`.
+
+### Evaluated (no feature promised)
+- **EC02 - energy measurement accuracy** (`docs/PERFORMANCE.md` §10): the reported "0,005 Wh after a few
+  minutes at ~83 W average" finding traces to the gap-skipping rule at the sampling interval; the rule was
+  tightened (`MaxGapSeconds`/`MaxGapToleranceSeconds`). Left-sum integration is kept;
+  `nvmlDeviceGetTotalEnergyConsumption()` is deliberately not used (driver-dependent monotonic counter with
+  resets). Missing samples stay `n/a`.
+- **EC07 - total system power** (`docs/PERFORMANCE.md` §11): a true total-system measurement is **not**
+  available without a mandatory extra driver or monitoring framework (RAPL needs MSR access,
+  LibreHardwareMonitorLib installs its own driver; WMI exposes no watt values on this host). The UI keeps
+  stating "GPU only"; energy and cost figures are a lower bound.
+
+### Changed
+- `docs/DATA-SOURCES.md`: sources S8 (persistent history file) and S9 (user price/currency) added, v0.6.0
+  formulas for cost and efficiency documented, §6.6 lists the binding limits (missing values = `n/a`, no
+  interpolation, GPU power never called system power, no currency conversion).
+- `ROADMAP.md`: EC01-EC07 marked as done for v0.6.0; open points carried over extended (total system
+  power, idle-vs-load split, per-process energy attribution).
+- README version line updated to v0.6.0.
+
+### Verified
+- `dotnet build LLM-Pilot.sln -c Release`: exit 0, no errors.
+- `dotnet test`: 78/78 passed, 0 failed.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

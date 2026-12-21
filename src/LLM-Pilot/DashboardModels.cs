@@ -105,17 +105,65 @@ public sealed class ConnectionRow
 public sealed class InferenceRow
 {
     private readonly InferenceResult _r;
-    public InferenceRow(InferenceResult r) => _r = r;
+    private readonly long? _contextWindow;
+    public InferenceRow(InferenceResult r) : this(r, null) { }
+
+    /// <param name="contextWindow">
+    /// IA03: configured context window of the model (from <c>/api/ps</c>), shown as a separate *configuration*
+    /// column. It is never used as the used-context figure; null keeps that column "n/a".
+    /// </param>
+    public InferenceRow(InferenceResult r, long? contextWindow)
+    {
+        _r = r;
+        _contextWindow = contextWindow;
+    }
 
     public string Model => _r.Model;
     public string StatusText => _r.Success ? "ok" : "error: " + (_r.Error ?? "unknown");
+
+    /// <summary>IA04: raw done_reason as reported by Ollama; "n/a" when the field is missing.</summary>
+    public string DoneReasonText => string.IsNullOrWhiteSpace(_r.DoneReason) ? "n/a" : _r.DoneReason;
+
+    /// <summary>IA04: the four-state classification; unknown stays "n/a", never "normal".</summary>
+    public string OutcomeText => InferenceOutcome.Label(_r.Outcome, Strings.Current.ToString());
+
+    /// <summary>IA02: prompt_eval_cached_count; "n/a" when Ollama did not deliver the field.</summary>
+    public string CachedText => Fmt.Count(_r.PromptEvalCachedCount);
+
+    /// <summary>
+    /// IA03: length of the <c>context[]</c> array Ollama returned for this request - the only measured basis
+    /// for context utilisation. "n/a" when the field is absent; never replaced by the configured window.
+    /// </summary>
+    public string ContextUsedText => Fmt.Count(_r.ContextTokenCount);
+
+    /// <summary>IA03: configured context window of the model; "n/a" when unknown. A configuration, not usage.</summary>
+    public string ContextWindowText => Fmt.Count(_contextWindow);
+
+    /// <summary>IA03: utilisation = used/window, "n/a" whenever either basis is missing.</summary>
+    public string ContextUtilText => Fmt.Rate(_r.ContextUsage.Fraction);
+
+    /// <summary>IA03: basis note for the row - which figures are measured and which are configuration.</summary>
+    public string ContextBasisText => _r.ContextTokenCount is null
+        ? Strings.Get("context basis: n/a - Ollama delivered no context[] for this request")
+        : _contextWindow is long w && w > 0
+            ? Strings.Get("context basis: measured context[] tokens vs. configured window")
+            : Strings.Get("context basis: measured context[] tokens, window unknown (model not loaded)");
     public string PromptTokensText => Fmt.Count(_r.PromptEvalCount);
     public string CompletionTokensText => Fmt.Count(_r.EvalCount);
     public string GenTokensPerSecText => _r.GenerationTokensPerSecond is double g ? g.ToString("0.#") : "n/a";
     public string PromptTokensPerSecText => _r.PromptTokensPerSecond is double p ? p.ToString("0.#") : "n/a";
+    /// <summary>
+    /// IA06: time to first content chunk; "n/a" for non-streaming requests, which never deliver a first chunk.
+    /// It is shown separately from the load and total durations.
+    /// </summary>
+    public string TtftText => _r.FirstTokenMs is double ms ? ms.ToString("0.#") + " ms" : "n/a";
+
     public string TotalText => _r.TotalSeconds is double t ? t.ToString("0.00") + " s" : "n/a";
     public string LoadText => _r.LoadSeconds is double l ? l.ToString("0.00") + " s" : "n/a";
     public string WhenText => DateTime.Now.ToString("HH:mm:ss");
+
+    /// <summary>IA06: "streamed" / "non-streaming" marker so the TTFT column is not read as missing data.</summary>
+    public string StreamText => _r.Streamed ? "stream" : "no stream";
 }
 
 /// <summary>Formatting helpers shared by the dashboard rows; unknown values stay "n/a".</summary>
@@ -127,6 +175,9 @@ public static class Fmt
         : "n/a";
 
     public static string Count(long? n) => n is long v ? v.ToString("N0") : "n/a";
+
+    /// <summary>IA04: a rate as percentage; "n/a" when there is no sample (never 0 for "no data").</summary>
+    public static string Rate(double? value) => value is double v ? $"{v * 100.0:0.0}%" : "n/a";
 
     public static string Duration(double seconds)
     {

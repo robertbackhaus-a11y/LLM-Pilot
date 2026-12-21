@@ -10,7 +10,7 @@ Designed for local AI workstations, it provides visibility into resource usage a
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
-**Version:** v0.4.0 — monitoring, model management, connection detection and analytics implemented; portable ZIP and Windows installer built.
+**Version:** v0.7.0 — inference analytics ("Analytics" section: inference outcomes, time to first token, p50/p95 performance statistics, context utilisation, reproducible model benchmarking with CSV export) on top of the energy and cost monitoring of v0.6.0; monitoring, model management and connection detection implemented.
 
 ## Why LLM-PILOT?
 

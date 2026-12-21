@@ -29,4 +29,10 @@ public interface IHardwareBackend : IDisposable
 
     /// <summary>Immutable snapshot of the last successful update.</summary>
     HardwareSnapshot Snapshot { get; }
+
+    /// <summary>
+    /// EC05: processes that currently hold GPU memory on the given device, used only for the
+    /// foreign-GPU-load caveat. Backends that cannot report it return an empty list.
+    /// </summary>
+    System.Collections.Generic.IReadOnlyList<GpuProcessInfo> GetComputeProcesses(int deviceIndex) => System.Array.Empty<GpuProcessInfo>();
 }

@@ -29,7 +29,47 @@ public static class Strings
         ["Live history"] = new() { [UiLanguage.German] = new("Live-Verlauf"), [UiLanguage.English] = "Live history" },
         ["Inference (requests triggered by LLM-PILOT only)"] = new() { [UiLanguage.German] = new("Inferenz (nur Anfragen von LLM-PILOT)"), [UiLanguage.English] = "Inference (requests triggered by LLM-PILOT only)" },
         ["Energy (GPU telemetry only)"] = new() { [UiLanguage.German] = new("Energie (nur GPU-Telemetrie)"), [UiLanguage.English] = "Energy (GPU telemetry only)" },
-        ["Hardware"] = new() { [UiLanguage.German] = new("Hardware"), [UiLanguage.English] = "Hardware" },
+        // UX05: the navigation tab that used to be labelled "Hardware" is now "Übersicht" / "Overview".
+        ["Overview"] = new() { [UiLanguage.German] = new("Übersicht"), [UiLanguage.English] = "Overview" },
+        ["Back to the overview"] = new() { [UiLanguage.German] = new("Zurück zur Übersicht"), [UiLanguage.English] = "Back to the overview" },
+        // EC01: "Energy & Costs" navigation area and the two compact overview KPIs.
+        ["Energy & Costs"] = new() { [UiLanguage.German] = new("Energie & Kosten"), [UiLanguage.English] = "Energy & Costs" },
+        // IA01: "Analytics" navigation area - own inference requests, sample size (n) and the n/a rules.
+        ["Analytics"] = new() { [UiLanguage.German] = new("Analyse"), [UiLanguage.English] = "Analytics" },
+        ["Analytics (own requests only)"] = new() { [UiLanguage.German] = new("Analyse (nur eigene Anfragen)"), [UiLanguage.English] = "Analytics (own requests only)" },
+        ["Sample size"] = new() { [UiLanguage.German] = new("Stichprobe"), [UiLanguage.English] = "Sample size" },
+        // IA04: inference outcomes (done_reason) - truncation rate and error rate per model, each with n.
+        ["Truncation rate"] = new() { [UiLanguage.German] = new("Abbruchquote (Längenlimit)"), [UiLanguage.English] = "Truncation rate" },
+        ["Error rate"] = new() { [UiLanguage.German] = new("Fehlerquote"), [UiLanguage.English] = "Error rate" },
+        ["Inference outcome per model"] = new() { [UiLanguage.German] = new("Inferenz-Ergebnis je Modell"), [UiLanguage.English] = "Inference outcome per model" },
+        ["Outcome"] = new() { [UiLanguage.German] = new("Ergebnis"), [UiLanguage.English] = "Outcome" },
+        // IA06: time to first token - only streaming requests have one; non-streaming stays "n/a".
+        ["TTFT"] = new() { [UiLanguage.German] = new("Zeit bis zum ersten Token (TTFT)"), [UiLanguage.English] = "Time to first token (TTFT)" },
+        ["TTFT (streaming only)"] = new() { [UiLanguage.German] = new("TTFT (nur Streaming)"), [UiLanguage.English] = "TTFT (streaming only)" },
+        ["No streaming request yet"] = new() { [UiLanguage.German] = new("noch keine Streaming-Anfrage") , [UiLanguage.English] = "no streaming request yet" },
+        ["done_reason"] = new() { [UiLanguage.German] = new("done_reason"), [UiLanguage.English] = "done_reason" },
+        ["Show the analytics view: own inference requests, sample size, n/a rules"] =
+            new() { [UiLanguage.German] = new("Analyse anzeigen: eigene Inferenzanfragen, Stichprobengröße, n/a-Regeln"), [UiLanguage.English] = "Show the analytics view: own inference requests, sample size, n/a rules" },
+        ["Show the hardware overview: KPIs, live history and client connections"] =
+            new() { [UiLanguage.German] = new("Übersicht anzeigen: KPIs, Live-Verlauf und Client-Verbindungen"), [UiLanguage.English] = "Show the hardware overview: KPIs, live history and client connections" },
+        // IA01: the inference table moved to the Analytics area, so this tooltip no longer mentions it.
+        ["Show the Ollama connection status and the model tables"] =
+            new() { [UiLanguage.German] = new("Ollama-Verbindungsstatus und Modelltabellen anzeigen"), [UiLanguage.English] = "Show the Ollama connection status and the model tables" },
+        ["Energy today"] = new() { [UiLanguage.German] = new("Energie heute"), [UiLanguage.English] = "Energy today" },
+        ["Cost today"] = new() { [UiLanguage.German] = new("Kosten heute"), [UiLanguage.English] = "Cost today" },
+        ["GPU telemetry only"] = new() { [UiLanguage.German] = new("nur GPU-Telemetrie"), [UiLanguage.English] = "GPU telemetry only" },
+        // EC05: efficiency figures over own requests; every GPU-derived number is labelled "GPU only".
+        ["Efficiency (GPU only)"] = new() { [UiLanguage.German] = new("Effizienz (nur GPU)"), [UiLanguage.English] = "Efficiency (GPU only)" },
+        ["Wh per request"] = new() { [UiLanguage.German] = new("Wh pro Anfrage"), [UiLanguage.English] = "Wh per request" },
+        ["Wh per 1k tokens"] = new() { [UiLanguage.German] = new("Wh pro 1.000 Token"), [UiLanguage.English] = "Wh per 1k tokens" },
+        ["Tokens per kWh"] = new() { [UiLanguage.German] = new("Token pro kWh"), [UiLanguage.English] = "Tokens per kWh" },
+        ["Cost per 1k tokens"] = new() { [UiLanguage.German] = new("Kosten pro 1.000 Token"), [UiLanguage.English] = "Cost per 1k tokens" },
+        ["Cost per 1M tokens"] = new() { [UiLanguage.German] = new("Kosten pro 1 Mio. Token"), [UiLanguage.English] = "Cost per 1M tokens" },
+        ["measured requests"] = new() { [UiLanguage.German] = new("gemessene Anfragen"), [UiLanguage.English] = "measured requests" },
+        ["no basis yet"] = new() { [UiLanguage.German] = new("keine Basis"), [UiLanguage.English] = "no basis yet" },
+        ["efficiency (GPU only)"] = new() { [UiLanguage.German] = new("Effizienzkennzahlen (nur GPU)"), [UiLanguage.English] = "efficiency (GPU only)" },
+        ["caveat: other processes hold GPU memory"] = new() { [UiLanguage.German] = new("Hinweis: andere Prozesse belegen GPU-Speicher"), [UiLanguage.English] = "caveat: other processes hold GPU memory" },
+        ["Show the energy and cost view"] = new() { [UiLanguage.German] = new("Energie- und Kostenansicht anzeigen"), [UiLanguage.English] = "Show the energy and cost view" },
         ["Unload all loaded models"] = new() { [UiLanguage.German] = new("Alle geladenen Modelle entladen"), [UiLanguage.English] = "Unload all loaded models" },
         ["Probe generation"] = new() { [UiLanguage.German] = new("Testerzeugung starten"), [UiLanguage.English] = "Probe generation" },
         ["Reset session"] = new() { [UiLanguage.German] = new("Sitzung zurücksetzen"), [UiLanguage.English] = "Reset session" },
@@ -100,6 +140,11 @@ public static class Strings
             {
                 case GroupBox box when box.Header is string headerText:
                     if (Table.ContainsKey(headerText)) box.Header = Get(headerText);
+                    break;
+                // IA01: navigation tooltips are translated like the button captions, so the German UI
+                // keeps the fixed order "Übersicht -> Energie & Kosten -> Analyse -> Ollama".
+                case Button button when button.ToolTip is string tooltipText && Table.ContainsKey(tooltipText):
+                    button.ToolTip = Get(tooltipText);
                     break;
                 case Button button when button.Content is string buttonText:
                     if (Table.ContainsKey(buttonText)) button.Content = Get(buttonText);

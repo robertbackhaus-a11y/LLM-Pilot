@@ -16,6 +16,8 @@ Status codes: **D** = directly available, **C** = computed by LLM-PILOT, **N** =
 | S5 | `GlobalMemoryStatusEx` | Win32 P/Invoke | `kernel32.dll` | Windows built-in | F02 RAM (low overhead alternative to WMI) |
 | S6 | Lüfter-Pilot 0.8.0 (`C:\tools\src\LuefterPilot`) | source code | adapted files | **Apache-2.0**, © 2026 Robert Backhaus, upstream `https://github.com/robertbackhaus-a11y/LuefterPilot` | F01 tray, autostart, config, history buffers, build scripts |
 | S7 | ollama-top (`https://github.com/glueck-it/ollama-top`) | reference implementation | read-only reference, no code reuse | **MIT**, © 2026 Frank Glück (Glück IT), `https://dozent.net` | metric semantics for F05 (tokens/s, statistics) |
+| S8 | `%APPDATA%\LLM-Pilot\energy-history.json` (persistent energy history, v0.6.0) | local JSON file | `EnergyHistoryStore` / `EnergyHistoryRecorder`, write-through with retention limit | own file, no third party | EC03 history across restarts, EC04 price segments, EC05 efficiency, EC06 charts + CSV export |
+| S9 | User-configured electricity price and currency (`AppConfig`) | user input | settings window, persisted in the config JSON | operator-supplied | EC04 cost, EC05 cost per token – never converted, never defaulted |
 
 Not used: LibreHardwareMonitorLib 0.9.6 (see ANALYSIS §5), `nvidia-smi.exe` process spawning,
 any database, any web server.
@@ -144,7 +146,7 @@ connection is not evidence of an active inference.
 | CPU utilisation % | `Win32_Processor.LoadPercentage` (WMI) or `\Processor(_Total)\% Processor Time` | WMI is polled at the refresh interval; the counter option is available for lower latency |
 | RAM total / free | `GlobalMemoryStatusEx` (S5) | preferred: single native call, no WMI overhead |
 | RAM used / used % | computed | `total - free` |
-| System-wide power draw | **N** | would require RAPL/LibreHardwareMonitorLib; not part of v0.1 |
+| System-wide power draw | **N** | would require RAPL/MSR access, LibreHardwareMonitorLib or an external meter; evaluated in v0.6.0 (EC07) and deliberately not implemented – see `docs/PERFORMANCE.md` §11 |
 
 ---
 
@@ -158,12 +160,28 @@ connection is not evidence of an active inference.
 | Context utilisation | `context.length / context_length` | S2, S2 `/api/ps` |
 | CPU-resident model size | `size - size_vram` | S2 `/api/ps` |
 | Freed VRAM after unload | `Σ size_vram(before) - Σ size_vram(after)` | S2, cross-checked with S1 |
-| Energy (Wh) | `∫ P_GPU dt` over samples | S1 |
-| Energy cost | `Wh / 1000 × price` | user-configured price |
-| Tokens per kWh | own inference token counters / energy | S2 + S1 |
+| Energy (Wh) | `Σ P_GPU · Δt / 3600`, left-sum over consecutive samples; Δt ≤ 0 or Δt > 90 s skipped | S1 |
+| Energy cost | `Σ over price segments of (Wh_segment / 1000 × price_segment)` | S8 + S9 (EC04) |
+| Wh per request | `sessionWh / completedRequests` | S8 + own inference counters (EC05) |
+| Wh per 1 000 generated tokens | `sessionWh / (generatedTokens / 1000)` | S8 + S2 (EC05) |
+| Tokens per kWh | `generatedTokens / (sessionWh / 1000)` | S2 + S8 (EC05) |
+| Cost per 1 000 / 1 M tokens | `cost / 1000` resp. `cost / 1_000_000` | S8 + S9 (EC05) |
 
 Only metrics marked **C** above are computed; nothing is estimated, interpolated or 
 simulated.
+
+### 6.0 EC02: how energy is integrated and why (decision)
+
+Energy is a **left-sum (rectangle) integration** of the sampled GPU board power: every sample holds its
+watts until the next sample, `Wh = Σ P · Δt / 3600`. Gaps that are not observed are skipped, never
+interpolated and never counted as 0 Wh of consumption; the resulting value is a measured/bounded
+quantity, not an estimate. `nvmlDeviceGetTotalEnergyConsumption()` is deliberately **not** used as the
+source (driver-dependent availability, monotonic counter with resets on driver/GPU reset/sleep). The
+full evaluation, the arithmetic check of the reported "0.005 Wh after a few minutes at ~83 W" finding
+and the minimal fix to the gap rule (`MaxGapSeconds`/`MaxGapToleranceSeconds` in
+`src/LLM-Pilot.Core/Metrics/EnergyMonitor.cs`) are documented in `docs/PERFORMANCE.md` §10 (EC02).
+Limits that stay: GPU board power only (never whole-system), foreign GPU load is included, sampling is
+not request-aligned (session averages only).
 
 ### 6.1 Feasibility of the additional F07 metrics (checked in code)
 
@@ -178,6 +196,240 @@ Consequence for the UI: the energy panel separates *GPU power now / average / ma
 *session Wh*, *energy since start*, *energy today* and *cost*, and states explicitly that
 whole-system power is not measured.
 
+### 6.2 EC03: Persistent energy history (energy-history.json)
+
+The integrated GPU energy (left-sum, §6.0) is persisted across restarts in
+`%APPDATA%\LLM-Pilot\energy-history.json` (System.Text.Json, `WriteIndented`, atomic write via
+`.tmp` + `File.Move`; a corrupted file is renamed to `.defekt` instead of being overwritten -
+same conventions as `ConfigStore`).
+
+- **Structure**: one document with aggregated entries per period key - day `yyyy-MM-dd`,
+  week `yyyy-Www` (ISO-8601, Monday-based), month `yyyy-MM`, year `yyyy`. Each entry carries the
+  timestamp range it covers, integrated energy in Wh, the price (per kWh) and the currency that was
+  configured when the energy was recorded.
+- **Accumulation**: `EnergyHistoryRecorder.Record` takes the cumulative `EnergyMonitor.SessionWh`
+  and stores only the non-negative delta since the previous call; NaN/negative values are dropped,
+  never recorded as 0.
+- **Missing periods stay missing**: a day/week/month/year with no observation simply has no entry.
+  Nothing is interpolated and no zero entry is created for unobserved time.
+- **Retention**: `AppConfig.EnergyHistoryRetentionDays` (default 3650, clamped to 0..36500 by
+  `ConfigStore.Sanitize`; 0 = keep everything) and `AppConfig.EnergyHistoryEnabled` (default true).
+  `EnergyHistoryStore.Prune` removes only entries whose end timestamp is older than the cutoff.
+- **Wiring**: `MainWindow` loads the document once at start (guarded by `EnergyHistoryEnabled`),
+  feeds it from the live signal in `RenderEnergy` and persists it (with retention pruning) on close.
+  Persistence failures never break monitoring or shutdown.
+- **Limits that stay**: GPU board power only (never whole-system), foreign GPU load is included,
+  sampling is not request-aligned. Price/currency are stored per entry so a later price change does
+  not rewrite historical costs (see EC04).
+
+### 6.3 EC04: Price robustness and cost aggregation
+
+Cost is a *derived* value: `cost = Wh / 1000 * price per kWh`, where the price is the one that was
+configured while the energy was recorded - never the current price applied over the whole history.
+
+- **Price segments per entry**: every persisted entry keeps a list of
+  `PriceSegments { PricePerKwh, Currency, Wh }`. Each observation adds its energy to the segment
+  matching its price and currency, or creates a new one. `EnergyHistoryEntry.PricePerKwh`/`Currency`
+  stay as the *latest* observed pair (used for display of the current price) and are migrated from the
+  legacy flat pair when an entry written before EC04 is loaded.
+- **Aggregation**: `EnergyCostAggregator` (pure, no UI) computes
+  `cost = sum over segments of Wh/1000 * price`, groups by currency and never blends two currencies
+  into one number. `FormatCost` renders one currency as `0.0105 EUR` and several as
+  `0.0105 EUR + 0.0050 USD`; `DescribePrice` lists the distinct prices of the selected entries as
+  `0.3500 EUR/kWh + 0.7000 EUR/kWh`. Entries without a usable price basis report `n/a`, never `0`.
+- **Currency change**: a currency switch is *not* converted. Energy recorded in the old currency keeps
+  its own price and currency; the two are shown side by side, and no exchange rate is invented.
+- **UI**: the energy view shows the current configured price explicitly marked as *current price*
+  plus the per-period prices of the persisted history (`history: N periods, prices ...`), so the price
+  valid for a period is visible next to the cost of that period.
+- **Limits**: cost is derived from GPU board energy only, so it is a lower bound of the real cost of
+  the workload (no CPU/system power); a price change applies from the moment it is configured, not
+  retroactively; no currency conversion is performed.
+
+### 6.4 EC05: Efficiency figures (Wh/request, Wh/1k token, tokens/kWh, cost per 1k / 1M token)
+
+All formulas live in one pure core class, `LLM_Pilot.Core.Metrics.EnergyEfficiencyCalculator`, so they are
+unit-tested without a UI. Inputs are only own requests and own energy:
+
+- `WhPerRequest = sessionWh / completedRequests` – basis: `InferenceTracker.Completed` (only requests
+  LLM-PILOT issued itself) and the integrated GPU energy of the same session window.
+- `WhPer1kTokens = sessionWh / (generatedTokens / 1000)` – basis: `InferenceTracker.TotalEvalCount`
+  (generated tokens, prompt tokens excluded).
+- `TokensPerKwh = generatedTokens / (sessionWh / 1000)` – the reciprocal view of the two above.
+- `CostPer1kTokens` / `CostPer1MTokens = cost / 1000` resp. `cost / 1_000_000`, where `cost` comes from
+  the EC04 aggregator (`EnergyCostAggregator.TotalCost`), i.e. from the price segments that were valid
+  while the energy was recorded – never from the current price over the whole history.
+
+**n/a rules (never 0)**: a figure stays `null` → rendered as `n/a` when its basis is missing or
+non-positive: 0 requests, 0 generated tokens, no energy sample in the window (`EnergyWh` returns `null`)
+or a non-positive energy value. A measured energy of exactly 0 Wh with requests is a real 0 for
+`WhPerRequest`, while `TokensPerKwh` stays `n/a` because the division guard rejects a zero denominator.
+
+**Attribution**: every figure is GPU board energy only – it is labelled *GPU only* in the UI and is a
+lower bound of the real cost of the workload (CPU, system board, disks are not measured). It is never
+presented as system power or system cost.
+
+**Foreign GPU load caveat**: when the NVML backend reports compute processes on the monitored GPU that
+are not attributable to LLM-PILOT, the energy view shows a caveat line naming the processes. This is a
+hint only – the energy of a shared GPU cannot be split per process, so the figures remain *GPU only*.
+
+### 6.5 EC06 – Energy analysis charts and CSV export
+
+**Aggregation (day / week / month).** `EnergyAnalysis.Series(document, period, window, now)` reads the
+persisted EC03 store and groups it by period. The store persists one entry per period key
+(`KeyFor`: `yyyy-MM-dd` day, `yyyy-'W'ww` ISO week, `yyyy-MM` month), so the analysis never re-derives a
+period from raw samples – it aggregates the entries that were actually recorded. Cost per bucket comes from
+the EC04 price segments (`EnergyCostAggregator`), so a price change does not reprice history.
+
+**Missing periods are gaps, never 0.** A period with no recorded entry is emitted as an `EnergyPeriodPoint`
+with `IsGap = true`; it is **not** interpolated and **not** filled with zero. The UI passes those gap starts to
+`LineChart.SetGaps`, which draws a dashed vertical marker so the unobserved period stays visibly absent. This
+matches the binding rule “nicht beobachtete Zeiträume werden nicht als Historie angezeigt”.
+
+**CSV export.** `EnergyCsvExporter.Write(path, document, period, separator)` writes UTF-8 (with BOM, so Excel
+reads umlauts correctly). The separator is configurable (semicolon or comma); the UI offers both via two buttons.
+The header carries the units: period key, period start/end, energy in Wh, price per kWh with currency, and cost.
+Only recorded periods are written – gaps are not emitted as rows, so the export is complete but never
+fabricates a value for an unobserved period. Cost columns reflect the price segments in force while the energy
+was recorded (EC04), not the current price.
+
+**Idle-vs-load comparison: omitted.** The task allows an idle-vs-load comparison only if the separation is
+reliable. It is not, for two reasons: (1) the persisted store records energy per calendar period, not per
+workload state, and there is no idle/load flag persisted per sample; (2) GPU energy is a shared lower bound that
+cannot be split between an idle baseline and inference load without a controlled, timestamped state signal that
+does not exist today. Adding a speculative split would violate the “fehlende Werte = n/a, nie erfunden” rule, so
+the comparison is deliberately not shipped. If a reliable idle/load state signal is ever persisted, the
+day/week/month buckets could then be split without changing the aggregation core.
+
+---
+
+### 6.6 v0.6.0 – binding limits of the energy/cost chain (EC01–EC07)
+
+| Rule | Where enforced |
+|---|---|
+| Missing measurements are `n/a`, never `0` | `EnergyEfficiencyCalculator`, `EnergyCostAggregator`, `EnergyMonitor` (null → `FormatValue` renders `n/a`) |
+| No interpolation of unobserved periods | `EnergyAnalysis.Series` emits `IsGap = true`; `LineChart.SetGaps` draws a dashed marker; no row is written for a gap in `EnergyCsvExporter` |
+| Unobserved periods are absent from history, not zero-filled | `EnergyHistoryStore` persists only recorded period keys; loading never creates entries for missing days |
+| GPU power is never called system power | UI label "GPU only" (`Strings.cs`), docs `docs/PERFORMANCE.md` §11, cost/efficiency figures are a lower bound |
+| Price is stored with the recorded energy | EC04 price segments; a price change applies from the moment it is configured and never reprices history |
+| No currency conversion | currencies are aggregated separately and shown side by side |
+| Third-party inference metrics stay **N** | no proxy, no per-process energy counter on this driver |
+
+EC07 (total system power) is evaluated in `docs/PERFORMANCE.md` §11: no true total-system measurement is
+available without a mandatory extra driver or monitoring framework, so the UI keeps stating "GPU only".
+
+---
+
+### 6.7 v0.7.0 – IA04 inference outcomes (`done_reason`)
+
+**Source.** Ollama `POST /api/generate` reports `done_reason` in the final NDJSON line
+(`stop` | `length` | `abort`). It is a **server-reported** value, not an LLM-PILOT measurement;
+it is mapped verbatim into `OllamaGenerateResult.DoneReason` (null when the field is absent).
+
+**Four states** (`src/LLM-Pilot.Core/Metrics/InferenceOutcome.cs`, `InferenceOutcome.Classify`):
+
+| State | Condition | Display |
+|---|---|---|
+| normal end | request succeeded **and** `done_reason` = `stop` | `normal` / `normal` |
+| length limit | request succeeded **and** `done_reason` = `length` | `length limit` / `Längenlimit` |
+| abort | request succeeded **and** `done_reason` = `abort` | `aborted` / `Abbruch` |
+| error | request failed, or an error text is present (no usable `done_reason`) | `error` / `Fehler` |
+
+Matching is case-insensitive and trims surrounding whitespace. A **missing or unrecognised**
+`done_reason` on a successful request is `n/a` (`InferenceOutcomeKind.Unknown`) and is never counted
+as a normal end. `length` and `abort` are *not* successes even though the HTTP call returned 200,
+so they are reported as their own states rather than folded into “ok”.
+
+**Rates.** `InferenceOutcomeAggregator.ByModel` groups completed own requests per model and reports,
+for each model, the counts of the four states plus the unknown ones, `N` (sample size of the observed
+period) and the observed period (`First`–`Last`). Truncation rate = `length / N`, error rate =
+`errors / N`; both are `null` (rendered `n/a`) when `N` is 0 – an empty sample is never shown as 0 %.
+The sample is the in-memory `InferenceTracker` buffer of this process run, so the period is the observed
+span of the current session and no history is claimed.
+
+**Binding limits (IA04).**
+
+| Rule | Where enforced |
+|---|---|
+| Missing/unrecognised `done_reason` = `n/a`, never “normal” | `InferenceOutcome.Classify` → `Unknown`; `InferenceRow.OutcomeText` renders `n/a` |
+| Rates always shown with `n` | `InferenceOutcomeStats.SampleText` (`n=…`) and the per-model line in the Analytics view |
+| Empty sample → `n/a`, not 0 % | `TruncationRate`/`ErrorRate` are nullable and null when `N` = 0 |
+| Server value is not our measurement | the Analytics note states the outcome comes from Ollama's `done_reason` |
+| Own requests only; third-party stays **N** | the tracker records only requests LLM-PILOT itself issued |
+
+### 6.8 v0.7.0 – IA06 time to first token (TTFT)
+
+**Source.** `POST /api/generate` with `stream: true` (`OllamaClient.GenerateStreamAsync`). The response is
+NDJSON: one JSON object per line. LLM-PILOT reads the lines as they arrive and measures TTFT itself with a
+**single** `Stopwatch` that starts when the request is sent and is read when the first **non-empty**
+`response` string arrives. TTFT is therefore an **own measurement** (`F`), not an Ollama field.
+
+**What TTFT contains.**
+
+| Component | Included? | Note |
+|---|---|---|
+| Queueing / wait time until the server starts the request | yes | part of the wall-clock span until the first chunk |
+| Network transfer (loopback or LAN) | yes | cannot be separated from server work |
+| Prompt evaluation (prefill) | yes | the server cannot deliver a chunk before it has evaluated the prompt |
+| Model load time | only if it delays the first chunk | a cold request shows load time *inside* TTFT |
+| Token generation after the first chunk | **no** | that is `total_duration` / `eval_duration`, shown separately |
+
+TTFT is kept as its own value next to `load_duration` and `total_duration`; it is never derived from them and
+never added to them. The Analytics view shows three separate columns/values (TTFT, load, total).
+
+**Binding limits (IA06).**
+
+| Rule | Where enforced |
+|---|---|
+| Non-streaming requests have **no** TTFT → `n/a`, never `0` | `OllamaGenerateResult.FirstTokenMs` is nullable; `InferenceRow.TtftText` renders `n/a` |
+| TTFT measured with one stopwatch, same clock base as load/total | `GenerateStreamAsync` |
+| Only real content starts the clock (empty first line, progress-only and final `done` line do not) | `firstTokenMs is null && response is a non-empty string` |
+| Streaming probe runs only on an explicit click, never at start or in the background | `ProbeStream_Click` / `InferenceTracker.RunStreamingAsync` |
+| Third-party traffic stays **N** | the tracker records only requests LLM-PILOT issued |
+| Own measurement is labelled as such, Ollama values are not | Analytics note and this section |
+
+A single TTFT value is one sample; the UI shows the sample size (`n`) with mean/min/max and never a mean
+without it. TTFT is not a stable performance figure on its own: it depends on prompt length, on whether the
+model had to be loaded, and on server queueing.
+
+### 6.9 v0.7.0 – IA05 performance statistics (p50/p95, cold vs. warm)
+
+Own request samples are persisted as JSON at `%APPDATA%\LLM-Pilot\inference-samples.json`
+(`InferenceSampleStore`), using the same write/load pattern as `EnergyHistoryStore`:
+indented JSON, atomic write (write to `*.tmp` then `File.Move` replace), and a corrupt file is
+renamed to `*.defekt` and replaced by an empty document rather than being destroyed.
+
+**Two distributions are kept apart and never mixed.**
+
+| Value | Basis | Type |
+|---|---|---|
+| Request duration | `total_duration` from the Ollama response (measured by the server) | Ollama value |
+| Generation tokens/s | `eval_count / total_duration` | derived |
+| Phase (cold/warm) | `load_duration > 0` → cold, `== 0` → warm, missing → unknown | derived |
+
+**p50/p95 method.** Percentiles use **linear interpolation** between order statistics: for an
+ascending sample of size *n* and quantile *q*, the rank is `h = (n-1)*q`, the result is
+`x[floor(h)] + (h - floor(h)) * (x[floor(h)+1] - x[floor(h)])`. This is the numpy default /
+R type-7 method. There is **no extrapolation**: `n=1` returns that single value, an empty sample
+is `n/a` (never `0`). `StdDev` is a sample standard deviation and is `null` for `n < 2`.
+
+**Retention / ageing.** Each sample carries a timestamp. On append the store enforces a maximum
+sample count (default 500, oldest dropped first) and prunes samples older than a maximum age
+(default 30 days). Both limits are shown in the UI next to the sample size.
+
+**Binding limits (IA05).**
+
+| Rule | Where enforced |
+|---|---|
+| Cold and warm phases are never mixed; unknown phase stays separate | `PerformanceStats.SplitByPhase` |
+| No mean without a spread figure; `n` always shown | `RenderSampleStats` / `PerformanceStats.Describe` |
+| Missing values render as `n/a`, never `0` | nullable `TotalSeconds`/`TokensPerSecond`; `Describe` for empty |
+| Percentiles never extrapolate beyond the sample | `Percentile` (`h` clamped to the sample) |
+| Samples persisted locally only, no third-party traffic | `InferenceSampleStore` under `%APPDATA%` |
+
+A p95 from a handful of samples is not a stable figure; the UI always shows `n` so the reader can
+judge how much to trust it.
+
 ---
 
 ## 7. Attribution obligations
@@ -188,3 +440,125 @@ whole-system power is not measured.
   the MIT licence text and copyright line are added to `NOTICE`.
 - NVML, WMI, Win32 and the Ollama REST contract are used as system/API interfaces; no source code
   from them is redistributed.
+
+---
+
+## 8. Inference analytics (v0.7.0: IA02, IA03)
+
+### 8.1 Kontextauslastung / context utilisation (IA03)
+
+| Anzeige | Formel | Basis | Typ |
+|---|---|---|---|
+| Ctx used | Laenge des `context[]`-Arrays der eigenen Anfrage | Ollama-Wert (gemeldet) | gemessen |
+| Ctx window | `context_length` aus `/api/ps` | Ollama-Konfiguration | Konfiguration, **kein** usage |
+| Ctx util | used / window | berechnet | nur wenn beide Basen vorhanden |
+
+**Live-Nachweis (Ollama 0.40.21):** die Generate-Antwort enthaelt `context` = **Array von Token-IDs**
+(40 Eintraege fuer einen kurzen Prompt), **kein** `context_length`-Feld. `context_length` existiert nur
+bei `/api/ps` und `/api/tags` `details` und beschreibt das **konfigurierte Fenster** des geladenen
+Modells, nicht die Nutzung.
+
+**Bindende Grenzen**
+
+| Regel | Durchsetzung |
+|---|---|
+| Das konfigurierte Kontextfenster wird nie als tatsächlich genutzter Kontext dargestellt | eigene Spalten (`ContextWindowText` vs. `ContextUsedText`) |
+| Fehlt eine Basis -> `n/a`, nie `0` | `ContextUsage.Fraction` ist nullable, `Fmt.Count`/`Fmt.Rate` liefern `n/a` |
+| `/api/chat` liefert kein `context[]` -> keine Auslastung aus Chat-Antworten | Basis bleibt `n/a` |
+
+Die Auslastung ist damit eine **Ollama-Meldung**, keine eigene Messung; sie gilt nur fuer Anfragen,
+die LLM-PILOT selbst gestellt hat. Third-Party-Verkehr bleibt **N**.
+
+### 8.2 Prompt-Cache-Effizienz (IA02) - Evaluierung gegen Live-Server
+
+Server: Ollama **0.40.21**, Modell `qwen4:35b-a3b-q4_K_M`, `/api/generate`, `stream=false`.
+Beobachtetes `prompt_eval_cached_count` (pec = `prompt_eval_count`):
+
+| Anfrage | pec | cached_count | Deutung |
+|---|---|---|---|
+| A1 Prompt neu | 32 | 0 | KV-Cache leer |
+| A2 identischer Prompt | 32 | 28 | 28 Prompt-Tokens aus dem Cache wiederverwendet |
+| B1 anderer Prompt dazwischen | - | 0 | Cache verdraengt |
+| A3 Prompt A erneut | - | 0 | Cache neu aufgebaut |
+| C1/C2/C3 langer Prompt | - | 0 / 219 / 219 | Treffer erst ab dem zweiten Durchlauf desselben Prompts |
+
+**Semantik (beobachtet, nicht vom Anbieter dokumentiert):** `prompt_eval_cached_count` ist der
+**pro Anfrage gemeldete** Anteil der Prompt-Tokens, der aus dem KV-Cache des Runners wiederverwendet
+wurde; er ist immer <= `prompt_eval_count` und faellt auf 0 zurueck, sobald der Cache verdraengt wird.
+Er ist **kein kumulierter Zaehler** und keine Trefferquote.
+
+**Anzeige-Regel:** Eine Cache-Hit-Rate (cached / prompt_eval_count) wird deshalb **nicht** als eigene
+KPI-Kennzahl ausgegeben; angezeigt wird nur der gemeldete Rohwert pro Anfrage (`Cached`-Spalte).
+Eine uebergreifende „Cache-Hit-Rate" waere eine abgeleitete Aggregation ueber nicht vergleichbare
+Anfragen und bleibt damit **N**, bis ein dokumentierter Anbieter-Vertrag vorliegt.
+
+**Grenzen:** Cache-Verhalten haengt von Runner-Residenz, `keep_alive`, Parallelitaet und
+Modellwechsel ab; ein Treffer ist nicht reproduzierbar garantierte.
+
+---
+
+## 9. Modell-Benchmarking (v0.7.0: IA07)
+
+### 9.1 Reproduzierbarer Prompt-Satz
+
+Der Satz ist fest im Code definiert (`src/LLM-Pilot.Core/Metrics/BenchmarkRunner.cs`,
+`BenchmarkPromptSet`): fixe Prompts mit fester Id, festem Text und festem `num_predict`.
+Feste Anfrage-Parameter (`BenchmarkParameters`): `temperature=0.0`, `seed=1234`,
+`num_ctx=2048`, `requests_per_prompt=3`, `warmup_per_prompt=1`. Jeder Prompt wird zuerst
+einmal als Warmup-Anfrage ausgefuehrt; Warmup-Samples sind mit `warmup=true` markiert und
+gehen **nicht** in p50/p95, tokens/s und Vergleiche ein. Die Reihenfolge der Prompts wird pro
+Modell rotiert (`Rotated(rotation)`), damit ein systematischer Reihenfolge-Effekt nicht
+immer dem gleichen Modell zufaellt. Der Fingerprint (`BenchmarkPromptSet.Fingerprint` plus
+`BenchmarkParameters.Fingerprint`) wird in jedem Lauf gespeichert und ist die Grundlage der
+Vergleichbarkeit.
+
+### 9.2 Kennzahlen und ihre Basis
+
+| Kennzahl | Formel | Basis | Typ |
+|---|---|---|---|
+| tokens/s | `eval_count / (total_duration / 1e9)` | Ollama-Werte der eigenen Anfrage | gemeldet |
+| TTFT | `first_token_ms / 1000` (nur `stream:true`) | Ollama-Wert | gemeldet |
+| p50 / p95 Request-Dauer | Perzentil der gemessenen `total_duration`-Werte, Warmup ausgeschlossen | eigene Anfrage | berechnet |
+| p50 / p95 tokens/s | Perzentil der tokens/s-Werte, Warmup ausgeschlossen | eigene Anfrage | berechnet |
+| tokens/s pro GiB freiem VRAM | `median(tokens_per_second) / median(free_vram_gib)` | eigene Anfrage + NVML | abgeleitet |
+| Energie / Kosten | Summe der Energiehistorie-Eintraege im Zeitfenster des Laufs | EnergyHistoryStore | abgeleitet |
+
+Fehlende Werte sind `n/a`, nie `0`. Ohne gemessene Anfrage, ohne freies VRAM oder ohne
+Energiehistorie im Fenster bleibt die Kennzahl leer bzw. `n/a`.
+
+### 9.3 Vergleichbarkeitsregel
+
+Modelle werden **nur** direkt miteinander verglichen, wenn in einem Lauf gilt:
+
+1. gleicher Parameter-Fingerprint (temperature, seed, num_ctx, Anfrageanzahl, Prompt-Satz),
+2. mindestens eine gemessene (nicht Warmup-) Anfrage,
+3. keine beobachtete fremde GPU-Last.
+
+Modelle, die diese Bedingung nicht erfuellen, bleiben im Ergebnis sichtbar, sind als
+„nicht vergleichbar" gekennzeichnet und werden in der Ergebnisliste separat gefuehrt; es wird
+keine uebergreifende Aggregation ueber nicht vergleichbare Modelle berechnet.
+Energie/Kosten sind nur unter der Annahme vergleichbar, dass der Zeitraum des Laufs von der
+Energiehistorie abgedeckt wird und keine fremde GPU-Last aufzeichnete - beides ist ein
+dokumentierter Caveat, keine gemessene Gleichheit.
+
+### 9.4 Grenzen
+
+- Ein Benchmark laeuft **nur** nach ausdruecklicher Ausloesung (Button im Analytics-Bereich),
+  niemals beim Start und nie im Hintergrund.
+- TTFT enthaelt Wartezeit, Netzwerk und Prompt-Evaluation; sie enthaelt keine Modell-Ladedauer,
+  die separat ueber `load_duration` ausgewiesen wird.
+- tokens/s ist Generierungs-Durchsatz, keine Systemleistung; der Wert stammt von Ollama und wird
+  nicht als eigene Messung bezeichnet.
+- Freies VRAM ist Momentaufnahme waehrend des Laufs und damit wetterabhaengig; der Median
+  ueber die Samples mindert, beseitigt die Streuung aber nicht.
+- Ein Wiederholungslauf mit gleichen Parametern ist reproduzierbar in den **Bedingungen**
+  (Prompt-Satz, Fingerprint), nicht in den absoluten Zahlen: Hardware-Temperatur, Cache-Residenz
+  und fremde Last bleiben Einflüsse.
+
+### 9.5 Persistenz und Export
+
+Ergebnisse liegen als JSON unter `%APPDATA%\LLM-Pilot\benchmarks.json` (`BenchmarkStore`,
+Version 1, max. 50 Laeufe, atomarer Schreibvorgang, defekte Datei wird als `.defekt` gesichert).
+CSV-Export ueber `BenchmarkCsvExporter`: UTF-8 mit BOM, Trennzeichen wie bei
+`EnergyCsvExporter` (`CharFor` wiederverwendet), eine Zeile pro Anfrage-Sample inklusive
+Warmup-Markierung, fehlende Werte als `n/a`.

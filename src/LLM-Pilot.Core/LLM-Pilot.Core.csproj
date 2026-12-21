@@ -7,7 +7,7 @@
     <RootNamespace>LLM_Pilot.Core</RootNamespace>
     <AssemblyName>LLM-Pilot.Core</AssemblyName>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.4.0</Version>
+    <Version>0.7.0</Version>
     <Authors>Robert Backhaus</Authors>
     <Product>LLM-PILOT</Product>
   </PropertyGroup>

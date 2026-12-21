@@ -18,6 +18,9 @@ namespace LLM_Pilot.Controls;
 public class LineChart : FrameworkElement
 {
     private IReadOnlyList<(DateTimeOffset Time, double Value)> _points = Array.Empty<(DateTimeOffset, double)>();
+    /// <summary>EC06: periods that were never observed. Each one is drawn as a vertical marker so a hole in
+    /// the history is visible instead of being silently connected by the line. Never interpolated.</summary>
+    private IReadOnlyList<DateTimeOffset> _gaps = Array.Empty<DateTimeOffset>();
     private double _fixedMin;
     private double _fixedMax = 1;
     private bool _autoScale = true;
@@ -59,6 +62,16 @@ public class LineChart : FrameworkElement
     public void SetPoints(IReadOnlyList<(DateTimeOffset Time, double Value)> points)
     {
         _points = points ?? Array.Empty<(DateTimeOffset, double)>();
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// EC06: replaces the gap markers of this chart. A gap is a period that was never observed; it is drawn as
+    /// a vertical dashed line at the period's start and is never turned into a value of 0.
+    /// </summary>
+    public void SetGaps(IReadOnlyList<DateTimeOffset> gaps)
+    {
+        _gaps = gaps ?? Array.Empty<DateTimeOffset>();
         InvalidateVisual();
     }
 
@@ -134,6 +147,8 @@ public class LineChart : FrameworkElement
             dc.DrawText(text, new Point(x, top + plotH + 3));
         }
 
+        DrawGaps(dc, grid, left, top, plotW, plotH, timeTicks);
+
         if (_points.Count == 0)
         {
             var empty = new FormattedText("no data yet", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
@@ -171,6 +186,25 @@ public class LineChart : FrameworkElement
         }
 
         DrawTitle(dc, fg, w, right);
+    }
+
+    /// <summary>
+    /// EC06: draws one vertical marker per unobserved period. The marker sits at the period's start, so an
+    /// unobserved day/week/month is recognisable as a hole in the series instead of being interpolated.
+    /// </summary>
+    private void DrawGaps(DrawingContext dc, Brush? grid, double left, double top, double plotW, double plotH,
+        IReadOnlyList<TimeTick> timeTicks)
+    {
+        if (_gaps is null || _gaps.Count == 0 || timeTicks.Count == 0) return;
+        var pen = new Pen(grid ?? Brushes.Gray, 1) { DashStyle = new DashStyle(new double[] { 2, 2 }, 0) };
+        pen.Freeze();
+        var first = timeTicks[0].Time;
+        var last = timeTicks[^1].Time;
+        foreach (var gap in _gaps)
+        {
+            var x = left + plotW * TimeFraction(gap, first, last);
+            dc.DrawLine(pen, new Point(x, top), new Point(x, top + plotH));
+        }
     }
 
     private void DrawTitle(DrawingContext dc, Brush fg, double w, double right)

@@ -262,6 +262,8 @@ public sealed class OllamaClient : IDisposable
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
             long? Num(string name) => root.TryGetProperty(name, out var el) && el.TryGetInt64(out var v) ? v : null;
+            static string? Str(JsonElement root, string name) =>
+                root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
             return new OllamaGenerateResult
             {
                 Success = true,
@@ -274,6 +276,13 @@ public sealed class OllamaClient : IDisposable
                 EvalCount = Num("eval_count"),
                 EvalDurationNs = Num("eval_duration"),
                 Done = root.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True,
+                // IA04/IA02/IA03: map only what Ollama actually delivered; absent stays null (never 0).
+                DoneReason = Str(root, "done_reason"),
+                PromptEvalCachedCount = Num("prompt_eval_cached_count"),
+                ContextLength = Num("context_length"),
+                // IA03: the contract delivers the actually held context as the `context` token-id array;
+                // its length is the used context. "context_length" is not part of this response.
+                ContextTokenCount = ContextArrayCount(root),
             };
         }
         catch (OperationCanceledException) { throw; }
@@ -283,6 +292,165 @@ public sealed class OllamaClient : IDisposable
             return new OllamaGenerateResult { Success = false, Error = Describe(ex) };
         }
     }
+
+    /// <summary>
+    /// IA06: streaming generation (POST /api/generate with <c>stream: true</c>). The response body is a
+    /// sequence of NDJSON objects (one per line); each line is parsed with System.Text.Json as it arrives,
+    /// never buffered whole. Time to first token is measured with one single <see cref="Stopwatch"/> that is
+    /// started right before the request is sent and stopped when the first non-empty content chunk arrives -
+    /// it is therefore kept separate from Ollama's own <c>load_duration</c> and <c>total_duration</c>.
+    /// TTFT is only defined for streaming: a non-streaming call has no first chunk, so it stays null ("n/a").
+    /// </summary>
+    public async Task<OllamaGenerateResult> GenerateStreamAsync(string model, string prompt, int maxTokens,
+        CancellationToken ct = default, LLM_Pilot.Core.Metrics.BenchmarkParameters? benchmark = null)
+    {
+        // IA07: when fixed benchmark parameters are supplied (temperature/seed/num_ctx), they are sent with
+        // every request so that all benchmarked models run under identical generation settings.
+        var options = benchmark is null
+            ? (object)new { num_predict = maxTokens <= 0 ? 64 : maxTokens }
+            : new { num_predict = maxTokens <= 0 ? 64 : maxTokens, benchmark.Temperature, benchmark.Seed, num_ctx = benchmark.NumCtx };
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            model,
+            prompt,
+            stream = true,
+            keep_alive = "5m",
+            options,
+        });
+        using var content = new ByteArrayContent(payload);
+        content.Headers.ContentType = new MediaTypeWithQualityHeaderValue("application/json");
+
+        // One stopwatch for the whole request; the first-token mark is taken from its elapsed time so that
+        // TTFT, load duration and total duration all share the same clock base.
+        var sw = Stopwatch.StartNew();
+        double? firstTokenMs = null;
+        long chunks = 0;
+        var text = new StringBuilder();
+        long? totalDurationNs = null, loadDurationNs = null, promptEvalCount = null, promptEvalDurationNs = null;
+        long? evalCount = null, evalDurationNs = null;
+        string? doneReason = null; bool done = false; string? error = null;
+        long? contextTokens = null; // IA03: length of the `context` token-id array, null when absent
+
+        try
+        {
+            // ResponseHeadersRead keeps the body unbuffered so chunks are parsed as they arrive.
+            using var request = new HttpRequestMessage(HttpMethod.Post, _endpoint + "/api/generate") { Content = content };
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                sw.Stop();
+                var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                return new OllamaGenerateResult
+                {
+                    Success = false,
+                    Streamed = true,
+                    FirstTokenMs = null,
+                    ChunkCount = 0,
+                    Error = $"HTTP {(int)response.StatusCode}: {Trim(body)}",
+                };
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            string? line;
+            while ((line = await reader.ReadLineAsync(ct).ConfigureAwait(false)) is not null)
+            {
+                if (line.Length == 0) continue;
+                using var doc = JsonDocument.Parse(line);
+                var root = doc.RootElement;
+
+                // TTFT: only real content counts - the empty first line, progress-only lines and the final
+                // "done" line do not start the clock.
+                if (firstTokenMs is null && root.TryGetProperty("response", out var resp) &&
+                    resp.ValueKind == JsonValueKind.String && resp.GetString() is string s && s.Length > 0)
+                {
+                    firstTokenMs = sw.Elapsed.TotalMilliseconds;
+                }
+
+                // Only non-empty content chunks are counted, so ChunkCount matches the TTFT definition.
+                if (root.TryGetProperty("response", out var r2) && r2.ValueKind == JsonValueKind.String &&
+                    r2.GetString() is string chunk && chunk.Length > 0)
+                {
+                    chunks++;
+                    text.Append(chunk);
+                }
+
+                totalDurationNs ??= ReadLong(root, "total_duration");
+                loadDurationNs ??= ReadLong(root, "load_duration");
+                promptEvalCount ??= ReadLong(root, "prompt_eval_count");
+                promptEvalDurationNs ??= ReadLong(root, "prompt_eval_duration");
+                evalCount ??= ReadLong(root, "eval_count");
+                evalDurationNs ??= ReadLong(root, "eval_duration");
+                doneReason ??= ReadString(root, "done_reason");
+                // IA03: the `context` token-id array is delivered with the final line; take it when present.
+                if (contextTokens is null) contextTokens = ContextArrayCount(root);
+                if (root.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True) done = true;
+                if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String)
+                    error = err.GetString();
+                if (ct.IsCancellationRequested) ct.ThrowIfCancellationRequested();
+            }
+            sw.Stop();
+            return new OllamaGenerateResult
+            {
+                Success = error is null,
+                Streamed = true,
+                Model = model,
+                ResponseText = chunks > 0 ? text.ToString() : null,
+                Error = error,
+                FirstTokenMs = firstTokenMs,
+                ChunkCount = chunks,
+                TotalDurationNs = totalDurationNs,
+                LoadDurationNs = loadDurationNs,
+                PromptEvalCount = promptEvalCount,
+                PromptEvalDurationNs = promptEvalDurationNs,
+                EvalCount = evalCount,
+                EvalDurationNs = evalDurationNs,
+                Done = done,
+                DoneReason = doneReason,
+                ContextTokenCount = contextTokens,
+            };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return new OllamaGenerateResult
+            {
+                Success = false,
+                Streamed = true,
+                Model = model,
+                Error = Describe(ex),
+                FirstTokenMs = firstTokenMs,
+                ChunkCount = chunks,
+                TotalDurationNs = totalDurationNs,
+                LoadDurationNs = loadDurationNs,
+                EvalCount = evalCount,
+                EvalDurationNs = evalDurationNs,
+                DoneReason = doneReason,
+            };
+        }
+    }
+
+    private static long? ReadLong(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var el) && el.TryGetInt64(out var v) ? v : null;
+
+    /// <summary>
+    /// IA03: number of entries of the <c>context</c> token-id array of an <c>/api/generate</c> response.
+    /// This array is the only field that reflects the context the runner actually holds for the request.
+    /// Returns null when the field is absent or is not an array - a missing basis stays "n/a" and is never
+    /// replaced by the configured context window.
+    /// </summary>
+    internal static long? ContextArrayCount(JsonElement root)
+    {
+        if (!root.TryGetProperty("context", out var el)) return null;
+        if (el.ValueKind != JsonValueKind.Array) return null;
+        long n = 0;
+        foreach (var _ in el.EnumerateArray()) n++;
+        return n;
+    }
+
+    private static string? ReadString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
     private static string Trim(string s)
     {

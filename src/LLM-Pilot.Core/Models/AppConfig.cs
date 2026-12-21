@@ -75,6 +75,12 @@ public sealed class AppConfig
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
 
+    /// <summary>EC03: persist the aggregated energy history across restarts (energy-history.json).</summary>
+    public bool EnergyHistoryEnabled { get; set; } = true;
+
+    /// <summary>EC03: how many days of persisted history are kept; 0 = keep everything.</summary>
+    public int EnergyHistoryRetentionDays { get; set; } = 365;
+
     /// <summary>Compact status tiles: slot key -> selected metric id (see Overview.OverviewSlots).</summary>
     public Dictionary<string, string?> OverviewSlots_ { get; set; } = new();
 }

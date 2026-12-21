@@ -1,139 +1,228 @@
 # Roadmap
 
-## v0.1.0 - Monitoring foundation
+**Positioning:** Local AI Monitoring, Performance Analytics & Resource Management for Windows.
 
-- [x] Solution with `LLM-Pilot` (WinExe, WPF + WinForms) and `LLM-Pilot.Core`
-- [x] Target framework `net10.0-windows`
-- [x] System tray icon (dynamic, left/double/right click)
-- [x] Single-instance guard
-- [x] JSON configuration under `%APPDATA%\LLM-Pilot`
-- [x] Autostart (HKCU Run)
-- [x] GPU telemetry via NVML P/Invoke (verified against `nvidia-smi`, see
-      `docs/HARDWARE-TELEMETRY.md`)
-- [x] CPU and RAM telemetry (WMI `LoadPercentage`, `GlobalMemoryStatusEx`)
-- [x] `IHardwareBackend` abstraction, multi-GPU, "not available" reporting
-- [x] Ollama status, version, installed and loaded models
-- [x] Compact live dashboard with hardware, Ollama and loaded-model tables, dark/light theme
+**Current released state:** v0.4.0 published; **v0.6.0 "Energy & Cost Monitoring" implemented in the
+working tree** ("Energy & Costs" navigation area, persistent energy history, price-robust cost
+calculation, efficiency figures, day/week/month charts, CSV export; EC01–EC07 closed, see section 0b);
+**v0.7.0 "Inference Analytics" implemented in the working tree** ("Analytics" navigation area,
+inference outcomes, TTFT, p50/p95 statistics, context utilisation, reproducible model benchmarking with
+CSV export; IA01–IA07 closed, see the status note below the v0.7.0 table).
+Not released, not committed, not tagged.
 
-## v0.2.0 - Model management and connection detection
+This document plans only what is **not yet implemented**. Everything already shipped is listed in
+section 0 as a baseline and is deliberately not scheduled again.
 
-- [x] Installed/loaded model view, load and unload (`keep_alive: 0`), unload all
-- [x] Client and process information: TCP connections to the configured Ollama port
-      (`GetExtendedTcpTable`), local/remote scope, owning PID and process name
-- [x] VRAM change reported around a load/unload action (NVML difference, best effort)
-- [x] Live history charts - implemented in `src\LLM-Pilot.Core\Metrics`
-      (`HistoryBuffer`, `MetricsHistory`) and rendered by `src\LLM-Pilot\Controls\LineChart.cs`
-      over the configured window (`ChartWindowMinutes`).
-- [x] Manual GUI acceptance (unload/load round trip, connection table, offline handling)
-      - F04 (Model Management) and F06 (Connection Detection) were reviewed and accepted
-        manually by the client; the functional requirements, the GUI and the current
-        implementation state are approved. This closes the `partial` status of the
-        implementation task - see CHANGELOG.md, section "Accepted".
+Legend for task markers:
 
-## v0.3.0 - Inference analytics (completed, manually accepted)
+- **[EVAL]** – technical evaluation task; the outcome may be "not implementable on this platform".
+  No feature is promised by it.
+- **[IMPL]** – implementation task with a concrete data source.
+- Every task lists **Source** (where the value comes from), **Acceptance** (how it is checked)
+  and **Depends on**. Data-quality rules of `docs/DATA-SOURCES.md` apply to all tasks.
 
-- [x] Inference metrics for requests triggered by LLM-PILOT itself
-      (`Metrics\InferenceTracker.cs`: token counts, generation/prompt tokens per second,
-      request list, averages). Requests from other clients are not observable without a
-      proxy - accepted limitation, see README.md and `docs\DATA-SOURCES.md`.
-- [x] Energy monitoring and session statistics (`Metrics\EnergyMonitor.cs`: Wh/kWh from
-      NVML board power, configurable price per kWh, cost, session reset). GPU board power
-      only, not whole-system power - accepted limitation, see README.md.
-- [x] Energy since local midnight ("pro Tag"), tokens per kWh and average Wh per completed
-      self-triggered request; unavailable values are shown as `n/a`, never defaulted to 0
-- [x] Live history charts for GPU utilisation, VRAM, temperature, power, CPU and RAM
-- [x] Chart library decision: no third-party plotting library (ScottPlot) is linked. The
-      charts are drawn by the project's own `src\LLM-Pilot\Controls\LineChart.cs` over the
-      bounded `HistoryBuffer` (capacity 3600 samples/series, max age 1 h), so there is no
-      third-party licence to attribute; see NOTICE.md.
-- [x] `tests\LLM-Pilot.Tests\MetricsTests.cs`: bounded buffers, energy integration against a
-      manual calculation, session reset, chart windows (19 tests passing in total)
-- [x] Manual GUI acceptance of the three new panels by the client; the task is `completed`
-      and no further follow-up work is requested.
-- [ ] Extended connection analysis (deferred, no follow-up task assigned)
+---
 
-## v0.4.0 - UI/UX redesign, settings window, connection filters and release artifacts
+## 0. Baseline – implemented in v0.4.0 and earlier (closed, no follow-up)
 
-- [x] **UX01 Dashboard redesign**: compact native layout, prominent KPI tiles (GPU, VRAM,
-      temperature, power, CPU, RAM), redundant `GroupBox` frames removed, consistent spacing and
-      typography, dark theme covering tables/buttons/drop-downs/input fields/scrollbars, light
-      theme retained, installed and loaded models merged into one model overview with load state,
-      VRAM usage and model actions, live charts with meaningful time axis, units and scaling,
-      percentage charts pinned to 0-100 % (no negative axis values for positive-only metrics).
-- [x] **UX02 Separate settings window**: native WPF window opened from the dashboard gear and the
-      tray context menu; it holds the Ollama endpoint and connection test, default keep-alive,
-      foreground/background update intervals, language, colour scheme, tray display, Windows
-      autostart, start minimized, minimize-to-tray, electricity price and currency, default chart
-      time window and the client-connection filters. Uses the existing `AppConfig` JSON persistence
-      under `%APPDATA%\LLM-Pilot`; changes apply without restart wherever possible. The config file
-      path and the API endpoint are no longer shown on the dashboard.
-- [x] **UX03 Client connections**: LLM-PILOT's own connections and inactive TCP connections are
-      hidden by default, the filter is configurable in the settings window, and TCP connections are
-      still not equated with active inferences.
-- [x] **UX04 Startable Windows application**: `LLM-Pilot.exe` is a WinExe with its own application
-      icon and manifest (asInvoker, no console window), start-menu shortcut from the installer plus
-      an optional desktop shortcut, double-click start without PowerShell or CMD, existing
-      single-instance mechanism kept (a second start activates the running instance's window), and
-      a portable ZIP release package.
-- [x] Version metadata aligned to 0.4.0 (`src\LLM-Pilot\LLM-Pilot.csproj`,
-      `src\LLM-Pilot.Core\LLM-Pilot.Core.csproj`, `installer\LLM-Pilot.iss`).
+| Area | Implemented | Where |
+|---|---|---|
+| Application shell | WPF WinExe, no console window, app icon, single instance, tray, autostart, JSON config in `%APPDATA%\LLM-Pilot` | `src\LLM-Pilot\*`, `AutoStart.cs`, `ConfigStore.cs` |
+| GPU telemetry | NVML P/Invoke: device count/handle, name, UUID, GPU + memory utilisation, VRAM total/used, temperature, board power, enforced power limit, graphics/SM/memory clock, per-process GPU memory (compute processes) | `Hardware\NvmlGpuBackend.cs`, `Hardware\Native\NvmlNative.cs` |
+| CPU / RAM | WMI `Win32_Processor.LoadPercentage`, `GlobalMemoryStatusEx` | `Hardware\CpuRamTelemetry.cs` |
+| Ollama | status/version, installed + loaded models, load/unload (`keep_alive: 0`), unload all, self-issued generate with token counters | `Ollama\OllamaClient.cs`, `OllamaMonitor.cs` |
+| Connections | TCP table to the configured port, local/remote scope, PID + process name when attributable, UX03 filters | `Network\ConnectionMonitor.cs`, `TcpTableNative.cs` |
+| Charts | own `LineChart` over bounded `HistoryBuffer`; series: GPU utilisation, VRAM %, GPU temperature, GPU power, CPU utilisation, RAM %; windows 1/5/15/60 min | `Metrics\HistoryBuffer.cs`, `MetricsHistory.cs`, `Controls\LineChart.cs` |
+| Inference analytics | self-triggered requests: token counts, generation and prompt tokens/s, total + load duration, request list | `Metrics\InferenceTracker.cs`, `Ollama\OllamaGenerateResult.cs` |
+| Energy | left-sum integration `Wh = Σ(W·dt)/3600` with gap skipping (>60 s), session / since-start / since-midnight Wh, cost from configurable price + currency, tokens per kWh, Wh per self-triggered request, all `n/a` when a side is missing | `Metrics\EnergyMonitor.cs` |
+| UI/UX | compact dashboard, 6 KPI tiles, merged model overview, dark/light themes, separate settings window | `MainWindow.xaml`, `SettingsWindow.xaml`, `Themes\*` |
+| Release | portable ZIP, Inno Setup installer, README/CHANGELOG/NOTICE, docs (`DATA-SOURCES`, `HARDWARE-TELEMETRY`, `PERFORMANCE`, `ANALYSIS`) | `artifacts\`, `installer\`, `docs\` |
 
-- [x] Build fix: the energy panel called the static `EnergyMonitor.FormatEnergy` through an
-      instance (`_energy.FormatEnergy`, CS0176); the three calls in
-      `src\LLM-Pilot\MainWindow.xaml.cs` now use the static form. No functional change.
-- [x] `build.cmd` produces `publish\LLM-Pilot.exe` (174,592 bytes) and the portable package
-      `artifacts\LLM-PILOT-0.4.0-portable-win-x64.zip` (308,990 bytes; publish output plus
-      `LICENSE`, `NOTICE`, `README-RUNTIME.txt`).
-- [x] Inno Setup installer `artifacts\LLM-PILOT-0.4.0-setup.exe` (2,331,012 bytes),
-      AppVersion 0.4.0, start-menu and optional desktop shortcut, autostart task.
-- [x] Test suite passes: 33 tests (previously 19 documented for v0.3.0).
-- [x] Manual GUI acceptance round 1 (client) reported defects; all P1/P2 items addressed in
-      this working tree:
-      - Hardware KPI tiles were empty because `Controls\KpiTile.cs` built the value
-        `TextBlock` without binding it to the `Value` dependency property; the value is now
-        bound, so GPU utilisation, VRAM, GPU temperature, GPU power, CPU utilisation and RAM
-        are visible again.
-      - The ComboBox `ControlTemplate` in `Themes\Dark.xaml` and `Themes\Light.xaml` had no
-        `ToggleButton`, so `IsDropDownOpen` could never change and every drop-down in the
-        settings window was dead; a toggle bound two-way to `IsDropDownOpen` plus an
-        `IsSelected` trigger was added to both themes.
-      - Percentage charts are now fixed to a 0-100 % range; temperature and power stay dynamic.
-      - Chart title and Y-axis labels no longer overlap (`Controls\LineChart.cs` reserves a
-        title row and a wider left margin).
-      - VRAM summary distinguishes physical GPU capacity, actual GPU occupancy and the VRAM
-        held by Ollama models.
-      - Model table: tooltip with the full model name, wider state column, subtle tint for
-        loaded rows.
-      - Dashboard: Ollama endpoint removed from the header/status area (settings only), the
-        bounded-buffer note removed, vertical spacing reduced.
-      - Startup verified: `publish\LLM-Pilot.exe` stays running, no .NET Runtime event logged.
-- [x] Visual and interactive GUI acceptance by the client - **completed**. The client
-      reviewed the functional requirements, the GUI and the current implementation state
-      manually and accepted them in full; the earlier `partial` status is superseded. This
-      task is closed, no follow-up task is opened and no accepted requirement is reopened.
+**Accepted limitations that stay accepted** (documented, not roadmap items):
 
-Open points after v0.4.0 (not scheduled):
+- Third-party client requests are not observable without a proxy → no per-client inference metrics.
+- NVML reports **GPU board power only**, never whole-system power.
+- TCP connections are not equated with active inferences.
+- Under WDDM, per-process `usedGpuMemory` reports `NVML_VALUE_NOT_AVAILABLE`.
+- No third-party plotting, database, web server, driver or background service.
 
-- [ ] Extended connection analysis (per-process inference attribution, remote client detail)
-- [ ] Screenshots and release notes for the public GitHub release (docs/images)
-- [ ] Signed installer / code-signing certificate
-- [ ] Self-contained or trimmed publish option for machines without the .NET 10 Desktop Runtime
-- [ ] Metric export (CSV) and LM Studio support (see "Later")
+---
 
-## v1.0.0 - Public release
+## v0.5.0 – Advanced Hardware & Runtime Monitoring
 
-- Inno Setup installer, documentation, screenshots, release artefacts
+**Goal:** deepen passive monitoring of local AI infrastructure, independent of the client in use.
+**Theme:** no new UI navigation area yet – the existing dashboard gains a hardware detail area and
+the existing polling loop gains two new histories.
 
-## Later
+| ID | Task | Marker | Source | Acceptance | Depends on |
+|---|---|---|---|---|---|
+| HW01 | Hardware detail area on the dashboard (Tab or expandable section) holding the metrics that are already collected but not surfaced: memory controller utilisation, SM clock, enforced power limit, per-process GPU memory. Overview stays the start view and stays compact. | [IMPL] | existing NVML snapshot | every field shown with its availability reason when `null`; no duplicate of an Overview KPI | – |
+| HW02 | Memory controller utilisation as a chart series | [IMPL] | `nvmlDeviceGetUtilizationRates` (`.Memory`, already collected in `MemoryControllerUtilizationPercent`) | series appears in `MetricsHistory`, 0–100 % fixed range, `n/a` when unsupported | HW01 |
+| HW03 | Power limit utilisation and power headroom | [IMPL] | computed: `PowerDrawWatts / PowerLimitWatts`, `PowerLimitWatts - PowerDrawWatts` | labelled as **computed**; `n/a` when either side is missing; never shown as system power | HW01 |
+| HW04 | GPU throttling reasons | [EVAL] | NVML `nvmlDeviceGetClocksEventReasons` / `nvmlDeviceGetCurrentClocksThrottleReasons` (not yet declared) | evaluation note in `docs/HARDWARE-TELEMETRY.md`: available on this driver/GPU or not; if available, thermal vs. power vs. thermal-breakdown shown separately, otherwise documented as **N** | – |
+| HW05 | PCIe throughput and link state | [EVAL] | NVML `nvmlDeviceGetPcieThroughput`, `nvmlDeviceGetPcieLinkGeneration`, `nvmlDeviceGetPcieLinkWidth` (not yet declared) | evaluation note: measured on this host or **N**; if measured, RX/TX in KiB/s and link gen/width displayed, gaps reported | – |
+| HW06 | Process memory & RAM pressure for Ollama / runner processes | [IMPL] | OS process enumeration (`Process.WorkingSet64`, `PrivateMemorySize64`) matched to the PIDs already resolved by `ConnectionMonitor` / NVML compute processes | working set, private bytes and page-file usage per identified process; **explicitly not** equated with model offloading; unresolved PIDs shown as "not attributable" | HW01 |
+| RT01 | Model lifecycle monitoring (load/unload observations) | [IMPL] | polling of `/api/ps` plus the existing load/unload actions | observed load/unload events with timestamp, model, VRAM delta and duration; polling limits documented (a load shorter than the poll interval is invisible) | – |
+| RT02 | Backend availability history | [IMPL] | existing Ollama status probe | online share and response-time history over the configured window; measurement gaps are shown, not interpolated | – |
 
-- LM Studio support, multiple endpoints, model comparison, metric export
+**Out of scope for v0.5.0:** new navigation tabs (v0.6.0+), any change to Ollama, hardware or driver
+configuration.
 
-## Done for the 0.3.0 release
+---
 
-- Performance targets of requirement section 6 measured and documented
-  (docs/PERFORMANCE.md): CPU ~0.13 % of one core, WorkingSet avg 95.85 MiB, no own VRAM
-  footprint, no blocking API calls on the GUI thread.
-- Failure behaviour verified by tests: unreachable Ollama reports Offline without
-  throwing; a missing 
-vml.dll reports "GPU telemetry unavailable" without throwing.
-- Installer configuration (Inno Setup 6), autostart option and bilingual resources added.
+## v0.6.0 – Energy & Cost Monitoring
+
+**Goal:** reliable consumption and cost overview with a persistent history.
+
+| ID | Task | Marker | Source | Acceptance | Depends on |
+|---|---|---|---|---|---|
+| EC01 | "Energy & Costs" area as its own navigation section; the detailed energy block moves out of the Overview, compact today-Wh / today-cost KPIs stay | [IMPL] – **done, v0.6.0** | existing `EnergyMonitor` | no duplicated energy figures; Overview keeps only the two compact KPIs | v0.5.0 |
+| EC02 | Energy measurement accuracy | [EVAL] – **done, v0.6.0** | existing left-sum integration; alternative `nvmlDeviceGetTotalEnergyConsumption()` | written analysis of the GUI-acceptance finding (**0.005 Wh after several minutes at ~83 W average**) against the code path: check session reset, sample gap skipping (>60 s) and unit conversion; decide integration vs. NVML counter, with a fallback; counter resets and invalid values handled | EC01 |
+| EC03 | Persistent energy history across restarts | [IMPL] – **done, v0.6.0** | local file under `%APPDATA%\LLM-Pilot` (no database server) | session/day/week/month/year values survive a restart; unobserved periods are absent, never zero-filled | EC02 |
+| EC04 | Cost calculation | [IMPL] – **done, v0.6.0** | configurable price + currency (already in `AppConfig`) | historical cost stays correct after a price change (price is stored with the recorded energy); Wh and cost aggregate consistently | EC03 |
+| EC05 | Energy efficiency | [IMPL] – **done, v0.6.0** | computed from own inference counters + integrated energy | Wh per measurable request, Wh per 1 000 generated tokens, tokens per kWh, cost per 1 000 / 1 M tokens; GPU-related values labelled **GPU only**; concurrent foreign GPU load noted as a caveat | EC03 |
+| EC06 | Energy analytics & CSV export | [IMPL] – **done, v0.6.0** | persistent history | day/week/month consumption and cost charts, idle vs. load comparison only where reliably separable, CSV export | EC03 |
+| EC07 | Extended system power evaluation | [EVAL] – **done, v0.6.0** | RAPL, vendor libraries | evaluation note: is a true total-system measurement available without a mandatory extra driver or monitoring framework; until then the UI keeps stating "GPU only" | – |
+
+**Status v0.6.0: EC01–EC07 are all closed.** EC01 (navigation area "Energy & Costs", energy block moved
+out of the Overview, only the two compact today-Wh / today-cost KPIs remain there), EC03
+(`energy-history.json` under `%APPDATA%\LLM-Pilot`, retention-bounded, gaps never zero-filled), EC04
+(price stored with each recorded entry, no retroactive repricing, no currency conversion), EC05
+(`EnergyEfficiencyCalculator`: Wh/request, Wh/1k generated tokens, tokens/kWh, cost per 1k / 1M tokens,
+all labelled **GPU only**, foreign GPU load as a caveat) and EC06 (`EnergyAnalysis` day/week/month series
+with gap markers, `EnergyCsvExporter` UTF-8 with configurable separator) are implemented. The two
+**[EVAL]** tasks have written outcomes: EC02 in `docs/PERFORMANCE.md` §10 (left-sum integration kept,
+`nvmlDeviceGetTotalEnergyConsumption()` not used, gap rule fixed), EC07 in `docs/PERFORMANCE.md` §11
+(no true total-system measurement without a mandatory extra driver – "GPU only" stays).
+
+---
+
+## v0.7.0 – Inference Analytics
+
+**Goal:** measurable model performance and reproducible model comparison.
+
+| ID | Task | Marker | Source | Acceptance | Depends on |
+|---|---|---|---|---|---|
+| IA01 | "Analytics" navigation section; existing self-test inference moves there | [IMPL] - **done, v0.7.0** | existing `InferenceTracker` | no functionality lost; third-party requests remain **N** | v0.6.0 |
+| IA02 | Prompt cache efficiency | [EVAL] – **done, v0.7.0** | Ollama `prompt_eval_cached_count` (mapped in `OllamaGenerateResult.PromptEvalCachedCount`) | evaluated against the live server (Ollama 0.40.21): per-request KV-cache reuse, not a cumulative counter; an aggregated cache hit rate stays **N** (`docs/DATA-SOURCES.md` §8.2) | IA01 |
+| IA03 | Context utilisation | [IMPL] – **done, v0.7.0** | `/api/ps` `context_length`, generate `context[]` | `ContextUsage` computes the fraction only when both bases exist; the configured context window is shown in its own column and never as used context (`docs/DATA-SOURCES.md` §8.1) | IA01 |
+| IA04 | Inference outcomes | [IMPL] - **done, v0.7.0** | Ollama `done_reason` normal finish, length limit, abort and error distinguished; truncation rate and error rate per model | IA01 |
+| IA05 | Performance statistics | [IMPL] - **done, v0.7.0** | own request samples | p50/p95 request duration and generation tokens/s, cold vs. warm load phase separated, sample size always visible | IA04 |
+| IA06 | Time to first token | [IMPL] - **done, v0.7.0** | streaming generate/chat for own test inferences | TTFT measured from the first streamed chunk and kept separate from load duration and total duration | IA01 |
+| IA07 | Model benchmarking | [IMPL] – **done, v0.7.0** | reproducible prompt set | `BenchmarkRunner` with a fixed prompt set and fixed parameters, rotating order, discarded warmup; models that did not run under the same conditions are flagged "nicht vergleichbar"; results persisted and exported as UTF-8 CSV (`docs/DATA-SOURCES.md` §9) | IA05, IA06, EC03 |
+
+**Status v0.7.0: IA01–IA07 are all closed.** IA01 ("Analytics" navigation area, self-test inference moved
+there, the Overview keeps only compact KPIs, third-party requests stay **N**), IA04 (`done_reason` mapped in
+`OllamaGenerateResult` and mapped onto four outcomes in `InferenceOutcome`; unknown/missing value is `n/a`,
+never "normal"; truncation and error rates per model with sample size and reference period), IA06 (TTFT from
+the first streamed chunk of own test requests, kept separate from load and total duration; non-streaming calls
+have no TTFT → `n/a`), IA05 (`PerformanceStats` p50/p95 for request duration and generation tokens/s, cold vs.
+warm separated via `load_duration`/residence, sample size and retention visible), IA03 (`ContextUsage` fraction
+only with a reliable basis, configured context window never shown as used context), IA02 (**[EVAL]** –
+`prompt_eval_cached_count` verified against the live server, Ollama 0.40.21: per-request KV-cache reuse, not a
+cumulative counter; an aggregated cache hit rate stays **N**, see `docs/DATA-SOURCES.md` §8.2 and
+`docs/ANALYSIS.md`) and IA07 (`BenchmarkRunner` with a fixed, deterministic prompt set, rotating order,
+discarded warmup, comparability flag, persisted results and UTF-8 CSV export) are implemented.
+
+**Carried over from v0.7.0 (open, unscheduled):** an aggregated prompt-cache hit rate (IA02) stays **N** until
+the provider documents the field; context utilisation is only available for own requests, because `/api/chat`
+returns no `context[]`; benchmark energy/cost comparison is only valid over a documented, comparable time
+window and without foreign GPU load; a live benchmark run against a real Ollama server and the rendered
+"Analytics" card still need manual acceptance by the operator.
+
+---
+
+## v0.8.0 – Multi-Backend Support
+
+**Goal:** keep LLM-PILOT independent of a single LLM backend.
+
+| ID | Task | Marker | Source | Acceptance | Depends on |
+|---|---|---|---|---|---|
+| MB01 | Backend abstraction | [IMPL] | existing `OllamaClient` | only the interface scope actually needed; all existing Ollama behaviour unchanged (regression check with the current test suite) | v0.7.0 |
+| MB02 | LM Studio | [EVAL] | LM Studio local REST API | documented which status, model and metric endpoints really exist on the installed version; only supported values are shown, the rest as **N** | MB01 |
+| MB03 | Multi-backend UI | [IMPL] | MB01/MB02 | "Ollama" becomes "Backends", several configurable endpoints, per-backend status, shared hardware telemetry polled once | MB02 |
+| MB04 | llama.cpp server and further backends | [EVAL] | vendor APIs | evaluation note only; a backend is scheduled solely with concrete benefit and sufficient API support | MB01 |
+
+---
+
+## v0.9.0 – Runtime Diagnostics
+
+**Goal:** turn existing measurements into traceable operating diagnoses. Deterministic rules only,
+no AI-based diagnosis.
+
+| ID | Task | Marker | Source | Acceptance | Depends on |
+|---|---|---|---|---|---|
+| DG01 | "Diagnostics" navigation section + compact summary on the Overview | [IMPL] | existing measurements | no empty navigation area for unimplemented functions | v0.8.0 |
+| DG02 | GPU bottleneck detection | [IMPL] | GPU utilisation, memory controller utilisation, VRAM, throttling (HW04) | compute vs. memory-bandwidth bottleneck vs. VRAM pressure separated; thermal and power limiting distinguished; **confirmed state** vs. **presumed cause** labelled | HW04, DG01 |
+| DG03 | System resource diagnostics | [IMPL] | RAM %, paging, PCIe (HW05), process memory (HW06) | RAM pressure and paging detected; CPU-offloading hints derived from available data only | HW05, HW06, DG01 |
+| DG04 | Model lifecycle diagnostics | [IMPL] | RT01 history | load/unload thrashing (keep-alive) detected; unused models with high VRAM occupancy identified | RT01, DG01 |
+| DG05 | Backend health | [IMPL] | RT02 history | outages, elevated response times and error history evaluated; configuration changes only where reliably observable | RT02, DG01 |
+| DG06 | Historical diagnostics | [IMPL] | local persistence | state changes stored with time, duration and underlying measurements; **no automatic change** of backend, model or hardware configuration | DG02–DG05 |
+
+---
+
+## v1.0.0 – Consolidation & Stabilisation
+
+**Goal:** a stable, resource-efficient Windows application.
+
+| ID | Task | Marker | Acceptance |
+|---|---|---|---|
+| ST01 | UI/UX consolidation | [IMPL] | consistent navigation and presentation across all areas, dark/light mode, complete DE/EN localisation, consistent units and number formats, sensible defaults |
+| ST02 | Resource efficiency | [IMPL] | CPU, RAM and own VRAM footprint re-measured and documented (baseline in `docs/PERFORMANCE.md`); polling and background activity optimised; no unnecessary queries while minimised; persistent histories bounded |
+| ST03 | Windows integration | [IMPL] | tray, single instance, autostart verified end-to-end, installer and portable package, upgrade keeps existing configuration |
+| ST04 | Documentation & release | [IMPL] | README and screenshots updated, architecture and data sources documented, supported backends and metrics listed, technical limits stated transparently, CHANGELOG and ROADMAP finalised, release artefacts produced |
+
+---
+
+## Cross-cutting development principles
+
+- Native Windows application on the existing WPF architecture; low CPU, RAM and VRAM overhead.
+- Passive monitoring is the primary use case; existing data sources and code are reused.
+- No duplicate development of already existing KPIs, no speculative abstraction frameworks.
+- No mandatory reverse proxy, no changes to the existing local AI infrastructure, no extra
+  background service, no mandatory extra driver.
+- No AI-based diagnosis while deterministic rules suffice.
+- No automatic modification of models, backend settings or hardware parameters.
+- No fan-control features taken from Lüfter-Pilot.
+- Test suites are not separate roadmap milestones; they accompany the tasks above.
+- No empty navigation area for functionality that is not implemented yet.
+
+## Data quality and measurement limits
+
+Rules from `docs/DATA-SOURCES.md` bind every task above:
+
+- Unavailable measurements are shown as `n/a`; zero is never a substitute for missing data.
+- Measured, computed and derived values are distinguished in the UI and in the docs.
+- GPU power draw is never presented as total system power.
+- TCP connections are never equated with active inferences.
+- Own test inferences are separated from foreign client traffic.
+- Unobserved periods are not shown as measured history.
+- Backend- and driver-dependent metrics are implemented only with proven support.
+- Presumed causes are not reported as confirmed diagnoses.
+
+Third-party inference metrics stay explicitly **N** as long as no suitable data source exists.
+
+## Open points carried over (unscheduled)
+
+- Extended connection analysis (per-process inference attribution, remote client detail) – blocked by
+  the TCP-table ownership limits documented in `docs/DATA-SOURCES.md` §4.
+- Screenshots and release notes for the public repository (`docs/images`).
+- Signed installer / code-signing certificate.
+- Self-contained or trimmed publish for machines without the .NET 10 Desktop Runtime.
+- Generic metric export (CSV) beyond the energy export of EC06 and the benchmark export of IA07.
+- **Total system power (CPU + board + display)** – EC07 evaluated in `docs/PERFORMANCE.md` §11: not
+  achievable without a mandatory extra driver (RAPL MSR access / LibreHardwareMonitorLib) or an external
+  meter; the OS-native, driver-free route (WMI) exposes no watt values on this host. Kept open until the
+  operator accepts an extra driver or an external measurement.
+- Idle-vs-load comparison of energy consumption (EC06) – only possible once a reliable, persisted
+  idle/load state signal exists.
+- Per-process / per-model energy attribution – no per-process energy counter on this driver (NVML).
+- **Aggregated prompt-cache hit rate (IA02)** – `prompt_eval_cached_count` is a per-request value, not a
+  cumulative counter; an aggregated hit rate would mix non-comparable requests. Stays **N** until the provider
+  documents the field (evaluated in `docs/DATA-SOURCES.md` §8.2, `docs/PERFORMANCE.md` §12.1).
+- **Context utilisation for `/api/chat`** – chat responses carry no `context[]`, so no utilisation can be shown
+  there; the basis stays `n/a` (`docs/DATA-SOURCES.md` §8.1).
+- **Benchmark energy/cost comparability (IA07)** – only valid over a documented, common time window and without
+  foreign GPU load; kept as a caveat, not as a claim of equal conditions.
+- **Manual acceptance of v0.7.0** – a live benchmark run against a real Ollama server and the rendered
+  "Analytics" view in the running WPF application have not been checked in this change (no GUI run).
