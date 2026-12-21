@@ -26,9 +26,21 @@ The format follows https://keepachangelog.com/en/1.1.0/.
   checkbox on `AutoStart.IsEnabled()`; it is now gated on `AutoStart.IsAvailable()`.
 
 ### Changed
-- Version set to 1.0.0 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj`,
-  `installer/LLM-Pilot.iss`, `build.cmd` and the README version line. ROADMAP: DG04/DG05 wired into the
-  UI, ST03 verified end-to-end.
+- Version set to 1.0.0 in `src/LLM-Pilot/LLM-Pilot.csproj:15`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj:10`,
+  `installer/LLM-Pilot.iss:16`, `build.cmd` and the README version line. ROADMAP: DG04/DG05 wired into the
+  UI, ST01/ST02/ST03/ST04 marked done with their evidence.
+
+### Release
+- Artefacts rebuilt from this tree and named as in v0.9.x: `artifacts/LLM-PILOT-1.0.0-portable-win-x64.zip`
+  (395,794 bytes) and `artifacts/LLM-PILOT-1.0.0-setup.exe` (2,396,961 bytes, Inno Setup 6).
+- Upgrade preservation proven at runtime: three real setup runs over an existing `%APPDATA%\LLM-Pilot\config.json`
+  left the file byte-identical (SHA256 `BB2BA01B…89110EA2`), so backends, energy price, currency, language,
+  theme and overview slots survive an upgrade (see `docs/ANALYSIS.md` section 22 point 7).
+- Autostart `HKCU\…\Run\"LLM-Pilot"` verified at runtime (value, target, exactly one process, config intact,
+  self-repair). A real logoff/logon cycle is not executable in this environment and stays open
+  (`docs/ANALYSIS.md` section 22 point 8, `docs/DATA-SOURCES.md` section 20 point 2).
+- Verification: `dotnet build LLM-Pilot.sln -c Release` without errors; `dotnet test` 261 passed, 0 failed,
+  0 skipped.
 
 ## [0.9.2] - 2026-12-22
 

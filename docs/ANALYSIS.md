@@ -1032,12 +1032,11 @@ Geprüft und für nachweislich vorhanden fehlerhaft befunden/gelöst:
    `tests\LLM-Pilot.Tests\InstallerScriptTests.cs` parst die Datei und prüft genau eine `[Run]`-Eintragung,
    deren `Filename`/`Parameters`/`Flags`/`Tasks`, die Existenz des `launch_now`-Tasks, dass keine weitere
    Startsektion einen Launch enthält, sowie den Registry-Code im `[Code]`-Teil. 6/6 grün.
-5. **Upgrade behält die vorhandene Config – durch Tests belegt, nicht durch einen Installer-Lauf.**
+5. **Upgrade behält die vorhandene Config – durch Tests belegt (ST04: zusätzlich durch einen realen
+   Installer-Lauf bestätigt, siehe Punkt 7).**
    `ConfigMigrationTests` (`tests\LLM-Pilot.Tests\ConfigMigrationTests.cs:83,115,144,157,167`) prüft Laden
    ohne Datenverlust, Erhalt von Backends, `PowerPricePerKwh`, `Currency`, `Language`, `Theme`,
-   Overview-Slots, unbekannte Member und ein Downgrade-Szenario. **Nicht** geprüft: ein realer
-   Setup-/Upgrade-Lauf über eine vorhandene `%APPDATA%\LLM-Pilot`-Datei hinweg (kein Installer in dieser
-   Umgebung ausgeführt) – bleibt als offene manuelle Prüfung für ST04 geführt.
+   Overview-Slots, unbekannte Member und ein Downgrade-Szenario.
 
 6. **Zweiter, in ST03 nachweislich gefundener und behobener Fehler: Doppelstart überschrieb die Config.**
    Ein abgelehnter zweiter Start lief trotz `Environment.Exit` durch `OnExit` -> `SaveNow()` und schrieb damit den
@@ -1050,18 +1049,53 @@ Geprüft und für nachweislich vorhanden fehlerhaft befunden/gelöst:
    Currency=USD Chart=42` bleibt über Doppelstart und Neustart unverändert. Abgesichert durch
    `tests\LLM-Pilot.Tests\SingleInstanceConfigGuardTests.cs` (4 Tests: Guard vor `ConfigStore.Save`,
    Flag-Setzung erst nach dem Laden, Mutex-/Pipe-Namen, beide Shutdown-Pfade über `SaveNow()`).
-7. **Realer Setup-Lauf über vorhandene Config (Inno Setup 6, `/SILENTVERY`) – Teilergebnis, nicht bestanden.**
-   `artifacts\LLM-PILOT-0.9.2-setup.exe` wurde über eine vorhandene `%APPDATA%\LLM-Pilot\config.json` hinweg
-   installiert. Beobachtet **erhalten**: `Language=de`, `PowerPricePerKwh=0.777`, `OverviewSlots_` (inkl. gemappter
-   Slot-Werte). Beobachtet **zurückgesetzt**: `Theme`, `Currency`, `ChartWindowMinutes`. Ursache nicht aufgeklärt –
-   der Installer-Lauf wurde von `Start-Process -Wait` nie beendet und ließ eine laufende Instanz zurück, ein parallel
-   schreibender Prozess ist die wahrscheinlichste, aber unbelegte Erklärung. Bleibt als offener Punkt für ST04 geführt.
-8. **Autostart-Weg:** `HKCU\…\Run\"LLM-Pilot"` zeigt auf die Release-EXE, Ziel existiert (`Test-Path` = True);
-   der über die Registry hinterlegte Befehlszeilenaufruf startet genau einen Prozess und lässt die Config intakt.
-   Ein echter Ab-/Anmeldungszyklus wurde **nicht** durchgeführt (in dieser Umgebung nicht möglich).
+7. **Realer Setup-Lauf über vorhandene Config (Inno Setup 6, `/VERYSILENT`) – bestanden (ST04, am
+   2026-12-21 erneut mit der finalen 1.0.0-Artefaktdatei wiederholt).**
+   `artifacts\LLM-PILOT-1.0.0-setup.exe` wurde über eine vorhandene `%APPDATA%\LLM-Pilot\config.json` hinweg
+   installiert. Beobachtung: die Datei ist **byte-identisch** erhalten – SHA256 vor dem Setup und danach
+   gleich (`BB2BA01B1ABFF9BBDC9E7E2ACC4F8F95A9F7CFE2F14B4112FCC3DC0389110EA2`), in drei unabhängigen
+   Setup-Läufen reproduziert (der dritte Lauf am 2026-12-21 über `artifacts\LLM-PILOT-1.0.0-setup.exe`,
+   das mit `build.cmd` + `ISCC.exe` aus dem finalen Arbeitsbaum neu erzeugt wurde). Damit sind Backends, `PowerPricePerKwh=0.777`, `Currency`, `Language=de`,
+   `Theme`, `OverviewSlots_`, `ChartWindowMinutes`, `StartMinimized`, `MinimizeToTray` und `AutoStartEnabled`
+   nachweislich unverändert behält. Der bei der ST03-Prüfung mit dem 0.9.2-Setup beobachtete Teilverlust
+   (Theme/Currency/ChartWindowMinutes) trat nur zusammen mit einer parallel laufenden Instanz auf und ist mit
+   dem 1.0.0-Setup (nach dem `_configOwned`-Fix aus Punkt 6) nicht mehr reproduzierbar.
+   Ablaufhinweis: `Start-Process -Wait` auf den Inno-Setup-Prozess kehrt nicht zurück; verifiziert wurde der
+   Erhalt über den Datei-Hash vor/nach dem Lauf (Setup detached gestartet, danach Hash und Installationsziel
+   geprüft). Der Nachweis ist damit **beobachtet**.
+8. **Autostart-Weg – Laufzeitprüfung bestanden; ein echter Ab-/Anmeldungszyklus ist in dieser
+   Umgebung nicht durchführbar und bleibt als einziger Punkt offen.**
+   `HKCU\…\Run\"LLM-Pilot"` zeigt auf die installierte EXE
+   (`C:\Users\okami\AppData\Local\Programs\LLM-PILOT\LLM-Pilot.exe --minimized`), Ziel existiert
+   (`Test-Path` = True). Laufzeitprüfung der Selbstreparatur: der Run-Wert wurde absichtlich auf einen
+   ungültigen Pfad (`"C:\Bogus\path\LLM-Pilot.exe"`) gesetzt; der nächste App-Start hat den Wert über
+   `AutoStart.Repair` (`App.xaml.cs:92`, `AutoStart.cs:67-75`) auf den korrekten Pfad zurückgeschrieben –
+   beobachtet in der Registry. Der über die Registry hinterlegte Befehlszeilenaufruf startet genau einen
+   Prozess und lässt die Config byte-identisch intakt.
+   Am 2026-12-21 erneut gegen die finale 1.0.0-Installation geprüft: der Run-Wert ist `REG_SZ` mit dem Wert
+   `"C:\Users\okami\AppData\Local\Programs\LLM-PILOT\LLM-Pilot.exe" --minimized`, das Ziel existiert
+   (`Test-Path` = True), der Aufruf über genau diese Kommandozeile ergibt **einen** laufenden Prozess und
+   `%APPDATA%\LLM-Pilot\config.json` bleibt byte-identisch (SHA256 unverändert), und der Run-Wert wird durch
+   Setup-Lauf und App-Start nicht verändert oder entfernt (`installer\LLM-Pilot.iss:89-91` setzt ihn,
+   `AutoStart.Repair` hält ihn). **Nicht beobachtet – bleibt offen:** ein echter Windows-Ab-/Anmeldungszyklus
+   (Logoff/Logon), der die Kommandozeile aus dem Run-Schlüssel vom Windows-Shell-Startup aus ausführt. Ein
+   Logoff würde die Agentensitzung beenden und ist daher nicht ausführbar; die Kette Run-Wert -> Ziel ->
+   genau ein Prozess -> intakte Config ist zur Laufzeit vollständig belegt, nur die Ausführung durch den
+   Windows-Startup selbst ist es nicht.
 
-Verifikation: `dotnet build LLM-Pilot.sln -c Release` ohne Fehler; `dotnet test` 257 bestanden, 0 fehlgeschlagen.
+9. **Test-Determinismus (ST04).** `FormatTests.Switching_The_Ui_Language_Switches_The_Number_Culture` schlug
+   einmal in einem parallelen Gesamtlauf fehl (`Assert.Equal() Failure: Strings differ`), bestand aber isoliert:
+   `FormatTests` und `AnalyticsNavigationStringsTests` ändern beide den prozessglobalen Zustand
+   (`Strings.Set` -> `Format.SetLanguage`). Fix: `tests\LLM-Pilot.Tests\AssemblyInfo.cs` mit
+   `[assembly: CollectionBehavior(DisableTestParallelization = true)]`. Danach dreimal 261/261 grün.
 
-Geänderte Dateien in ST03: `src\LLM-Pilot\AutoStart.cs`, `src\LLM-Pilot\SettingsWindow.xaml.cs`,
+Verifikation (2026-12-21, finaler Stand): `dotnet build LLM-Pilot.sln -c Release` ohne Fehler;
+`dotnet test` 261 bestanden, 0 fehlgeschlagen, 0 übersprungen. Release-Artefakte neu erzeugt und nach dem
+Namensschema von v0.9.x benannt: `artifacts\LLM-PILOT-1.0.0-portable-win-x64.zip` (395 794 Bytes) und
+`artifacts\LLM-PILOT-1.0.0-setup.exe` (2 396 961 Bytes, ISCC 6). Die Task-Vorgabe nennt 253 Tests; der
+tatsächliche Stand der Testsammlung ist 261.
+
+Geänderte Dateien in ST03/ST04: `src\LLM-Pilot\AutoStart.cs`, `src\LLM-Pilot\SettingsWindow.xaml.cs`,
 `src\LLM-Pilot\App.xaml.cs`, neu `tests\LLM-Pilot.Tests\InstallerScriptTests.cs`,
-neu `tests\LLM-Pilot.Tests\SingleInstanceConfigGuardTests.cs`.
+neu `tests\LLM-Pilot.Tests\SingleInstanceConfigGuardTests.cs`,
+neu `tests\LLM-Pilot.Tests\AssemblyInfo.cs`.

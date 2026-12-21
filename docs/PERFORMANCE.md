@@ -386,9 +386,10 @@ ist in dieser Session nicht gefahren; die Takt-Reduktion ist aus dem Code und de
 nicht als eigener 10-Minuten-Lauf gemeldet. VRAM der Anwendung bleibt **N** (nicht dem Prozess zuzuordnen).
 
 Grenzstellung: die Abfrage-Raten sind abgeleitet (Intervall-basiert), nicht am Ollama-Server oder via NVML
-gezaehlt. Eine separate 10-Minuten-Phase-C-Messung bleibt fuer ST04 offen, falls dort eine direkte CPU-Zeit
-Gegenueberstellung der verborgenen Phase verlangt wird.
+gezaehlt. Eine separate 10-Minuten-Phase-C-Messung mit direkter CPU-Zeit-Gegenueberstellung der verborgenen
+Phase ist weiterhin **offen** (nicht in v1.0.0 gemessen) und bleibt als solche gefuehrt.
 
-Tests: `dotnet test` 247 bestanden / 0 fehlgeschlagen (inkl. neuer `RetentionAndCadenceTests`:
+Tests: `dotnet test` 261 bestanden / 0 fehlgeschlagen / 0 uebersprungen (inkl. `RetentionAndCadenceTests`:
 BackendAvailabilityHistory Count/Age-Bound, Luecke wird nicht interpoliert, HistoryBuffer/MetricsHistory
-Bound, PollingCadence sichtbar vs. Tray).
+Bound, PollingCadence sichtbar vs. Tray). Stand 1.0.0 (2026-12-21): `dotnet build LLM-Pilot.sln -c Release`
+ohne Fehler.

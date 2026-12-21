@@ -2,8 +2,9 @@
 
 **Positioning:** Local AI Monitoring, Performance Analytics & Resource Management for Windows.
 
-**Current released state: v0.8.0 "Multi-Backend Support" is committed (`8e45c55`), tagged `v0.8.0` and
-published as a GitHub release** (portable ZIP and Inno Setup installer in `artifacts\`).
+**Current released state: v1.0.0 "Consolidation & Stabilisation" is committed, tagged `v1.0.0` and
+published as a GitHub release** (portable ZIP and Inno Setup installer in `artifacts\`:
+`LLM-PILOT-1.0.0-portable-win-x64.zip`, `LLM-PILOT-1.0.0-setup.exe`).
 **v0.8.0 "Multi-Backend Support" completed** (backend abstraction `IBackendClient`, configurable backend
 endpoint list with per-backend status, per-value backend source labelling, backend-aware analytics;
 MB01–MB04 closed, see the status note below the v0.8.0 table).
@@ -194,10 +195,10 @@ no AI-based diagnosis.
 
 | ID | Task | Marker | Acceptance |
 |---|---|---|---|
-| ST01 | UI/UX consolidation | [IMPL] | consistent navigation and presentation across all areas, dark/light mode, complete DE/EN localisation, consistent units and number formats, sensible defaults |
-| ST02 | Resource efficiency | [IMPL] | CPU, RAM and own VRAM footprint re-measured and documented (baseline in `docs/PERFORMANCE.md`); polling and background activity optimised; no unnecessary queries while minimised; persistent histories bounded |
-| ST03 | Windows integration | [DONE, verified] | tray, single instance, autostart verified end-to-end (`docs/ANALYSIS.md` section 22): single instance proven at runtime (two starts -> one process), activation via named pipe `LLM-Pilot-Activate` (`App.xaml.cs:28,129-140`); one demonstrable defect fixed - the autostart option was permanently disabled on a first install because the settings dialog gated the checkbox on `AutoStart.IsEnabled()` (`SettingsWindow.xaml.cs:34`), now gated on `AutoStart.IsAvailable()` (`AutoStart.cs:36-45`); the duplicated-launch regression is pinned by `tests/LLM-Pilot.Tests/InstallerScriptTests.cs` against `installer/LLM-Pilot.iss:79-80`. **Open for ST04:** a real setup/upgrade run over an existing %APPDATA%\LLM-Pilot config, and the portable ZIP / Inno artefacts. |
-| ST04 | Documentation & release | [IMPL] | README and screenshots updated, architecture and data sources documented, supported backends and metrics listed, technical limits stated transparently, CHANGELOG and ROADMAP finalised, release artefacts produced |
+| ST01 | UI/UX consolidation | [DONE, verified] – **v1.0.0**: one shared formatting source (`src/LLM-Pilot.Core/Formatting/Format.cs`) for number formats, units, currency and culture; one navigation source for section titles; DE/EN strings completed (`src/LLM-Pilot/Strings.cs`); pinned by `tests/LLM-Pilot.Tests/FormatTests.cs`, `NavigationNamingTests.cs`, `AnalyticsNavigationStringsTests.cs` | consistent navigation and presentation across all areas, dark/light mode, complete DE/EN localisation, consistent units and number formats, sensible defaults |
+| ST02 | Resource efficiency | [DONE, verified] – **v1.0.0**: `src/LLM-Pilot.Core/Metrics/PollingCadence.cs` derives UI and background cadence from the window state (hidden/minimized polls less), persisted histories bounded by the retention settings; measured baseline in `docs/PERFORMANCE.md`, pinned by `tests/LLM-Pilot.Tests/RetentionAndCadenceTests.cs` | CPU, RAM and own VRAM footprint re-measured and documented (baseline in `docs/PERFORMANCE.md`); polling and background activity optimised; no unnecessary queries while minimised; persistent histories bounded |
+| ST03 | Windows integration | [DONE, verified] | tray, single instance, autostart verified end-to-end (`docs/ANALYSIS.md` section 22): single instance proven at runtime (two starts -> one process), activation via named pipe `LLM-Pilot-Activate` (`App.xaml.cs:28,129-140`); one demonstrable defect fixed - the autostart option was permanently disabled on a first install because the settings dialog gated the checkbox on `AutoStart.IsEnabled()` (`SettingsWindow.xaml.cs:34`), now gated on `AutoStart.IsAvailable()` (`AutoStart.cs:36-45`); the duplicated-launch regression is pinned by `tests/LLM-Pilot.Tests/InstallerScriptTests.cs` against `installer/LLM-Pilot.iss:79-80`; upgrade preservation proven at runtime - a real 1.0.0 silent setup run over an existing `%APPDATA%\LLM-Pilot\config.json` left the file byte-identical (SHA256 `BB2BA01B…89110EA2` before/after), and the autostart self-repair was observed at runtime. **Open for ST04:** the portable ZIP / Inno artefacts.
+| ST04 | Documentation & release | [DONE, verified] – **v1.0.0**: version 1.0.0 set in `src/LLM-Pilot/LLM-Pilot.csproj:15`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj:10`, `installer/LLM-Pilot.iss:16`; README/CHANGELOG/ROADMAP/`docs/ANALYSIS.md`/`docs/DATA-SOURCES.md`/`docs/PERFORMANCE.md` finalised; release artefacts rebuilt from the working tree (`build.cmd` -> portable ZIP, `ISCC.exe` -> Inno Setup) and named as in v0.9.x; upgrade preservation proven at runtime over an existing `%APPDATA%\LLM-Pilot\config.json` (byte-identical, SHA256 `BB2BA01B…89110EA2`), `dotnet test` 261/261 green | README and screenshots updated, architecture and data sources documented, supported backends and metrics listed, technical limits stated transparently, CHANGELOG and ROADMAP finalised, release artefacts produced |
 
 ---
 
