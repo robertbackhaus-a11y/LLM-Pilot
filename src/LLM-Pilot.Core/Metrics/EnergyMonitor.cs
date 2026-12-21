@@ -52,7 +52,9 @@ public sealed class EnergyMonitor
     {
         var samples = _power.Window(since);
         if (samples.Count == 0) return null;
-        return IntegrateWh(samples) / 3600.0;
+        // IntegrateWh already returns Wh (watt-seconds / 3600); dividing again collapsed every
+        // figure by 3600x, which is why cost always rounded to 0.0000.
+        return IntegrateWh(samples);
     }
 
     /// <summary>

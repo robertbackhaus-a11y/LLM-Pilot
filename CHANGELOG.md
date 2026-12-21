@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [0.9.1] - 2026-12-22
+
+### Fixed
+- **Energy and cost figures were always 0.0000 €**: `EnergyMonitor.TotalWh` divided the result of
+  `IntegrateWh` (which already returns watt-hours) by 3600 a second time, so every energy figure was
+  3600x too small and the derived cost rounded to 0.0000. The redundant division is removed
+  (`src/LLM-Pilot.Core/Metrics/EnergyMonitor.cs`).
+- **Startup crash on the Diagnostics view**: `src/LLM-Pilot/MainWindow.xaml` referenced the undefined
+  resource `CardHeaderStyle` in the Diagnostics header; it now uses the defined `SectionTitleStyle`
+  (commit a3bef7d).
+
+### Changed
+- Version set to 0.9.1 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj`,
+  `installer/LLM-Pilot.iss`, `build.cmd` and the README version line.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added
@@ -33,7 +48,7 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ### Changed
 - Version set to 0.9.0 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj`,
-  `installer/LLM-Pilot.iss` and the README version line.
+  `installer/LLM-Pilot.iss` and the README version line (release v0.9.0).
 - `docs/DATA-SOURCES.md` §12 (diagnostic sources, rule formulas, thresholds, limits) and
   `docs/ANALYSIS.md` §19–§20 (baseline, dependency table HW04/HW05/HW06/RT01/RT02, rule documentation).
 
