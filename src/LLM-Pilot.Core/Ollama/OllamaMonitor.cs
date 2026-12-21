@@ -1,5 +1,5 @@
-using System.Threading;
-
+﻿using System.Threading;
+using LLM_Pilot.Core.Diagnostics;
 namespace LLM_Pilot.Core.Ollama;
 
 /// <summary>
@@ -35,6 +35,11 @@ public sealed class OllamaMonitor : IDisposable
     public int BackgroundIntervalMs { get; set; }
 
     public OllamaStatus Latest => _latest;
+
+    /// <summary>RT01 basis for DG04: bounded record of observed model load/unload transitions.
+    /// Only transitions between polls are observable; an unload+load inside one interval is invisible.
+    /// </summary>
+    public ModelLifecycleHistory Lifecycle { get; } = new();
 
     public string Endpoint => _endpoint;
 
@@ -128,6 +133,13 @@ public sealed class OllamaMonitor : IDisposable
                 status = status with { FailureCount = f };
             }
             _latest = status;
+            if (status.State == OllamaState.Online)
+            {
+                Lifecycle.Record(
+                    status.Loaded.Select(m => m.Name ?? "").Where(n => n.Length > 0),
+                    status.Timestamp,
+                    status.Loaded.Select(m => (Model: m.Name ?? "", VramBytes: m.SizeVram, ExpiresAt: m.ExpiresAt)));
+            }
         }
         catch (Exception ex)
         {
@@ -139,6 +151,7 @@ public sealed class OllamaMonitor : IDisposable
                 FailureCount = f,
                 Timestamp = DateTimeOffset.Now,
             };
+            Lifecycle.Record(Array.Empty<string>(), _latest.Timestamp);
         }
         finally { Volatile.Write(ref _polling, 0); }
     }

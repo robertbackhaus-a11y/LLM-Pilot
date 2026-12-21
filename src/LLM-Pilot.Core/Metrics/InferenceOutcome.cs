@@ -67,6 +67,13 @@ public static class InferenceOutcome
 public sealed record InferenceOutcomeStats
 {
     public required string Model { get; init; }
+
+    /// <summary>
+    /// v0.9.0: backend this group belongs to ("n/a" when the source is unknown). Rates are computed over this
+    /// backend's requests only; values of another backend are never mixed in.
+    /// </summary>
+    public string BackendId { get; init; } = "";
+
     public int N { get; init; }
     public int NormalEnd { get; init; }
     public int LengthLimit { get; init; }
@@ -113,6 +120,31 @@ public static class InferenceOutcomeAggregator
             map[model] = Add(map[model], r);
         }
         return order.Select(m => map[m]).ToArray();
+    }
+
+    /// <summary>
+    /// v0.9.0: groups completed requests by **model and backend**. Requests of different backends never form
+    /// one population - a backend that only served a subset of the models is reported separately instead of
+    /// being averaged into a merged rate. An empty backend identifier becomes "n/a" and stays its own group.
+    /// </summary>
+    public static IReadOnlyList<InferenceOutcomeStats> ByModelAndBackend(IReadOnlyList<InferenceResult> completed)
+    {
+        var order = new List<string>();
+        var map = new Dictionary<string, InferenceOutcomeStats>(StringComparer.Ordinal);
+        foreach (var r in completed ?? Array.Empty<InferenceResult>())
+        {
+            var model = string.IsNullOrWhiteSpace(r.Model) ? "n/a" : r.Model;
+            var backend = PerformanceStats.BackendKey(r.BackendId);
+            var key = model + "\u0000" + backend;
+            if (!map.TryGetValue(key, out var s))
+            {
+                s = new InferenceOutcomeStats { Model = model, BackendId = backend };
+                map[key] = s;
+                order.Add(key);
+            }
+            map[key] = Add(map[key], r);
+        }
+        return order.Select(k => map[k]).ToArray();
     }
 
     private static InferenceOutcomeStats Add(InferenceOutcomeStats s, InferenceResult r)

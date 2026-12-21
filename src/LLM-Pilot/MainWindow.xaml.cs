@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -32,6 +32,14 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ModelRow> _models = new();
     private readonly ObservableCollection<ConnectionRow> _connections = new();
     private ConnectionMonitor? _net;
+    /// <summary>
+    /// DG04/DG05: one monitor per configured backend. Each monitor owns its own availability history; the
+    /// samples are copied into one id-keyed history that the runtime rules read per backend. Two backends are
+    /// never merged into one series.
+    /// </summary>
+    private readonly List<LLM_Pilot.Core.Backends.BackendMonitor> _backendMonitors = new();
+    private readonly LLM_Pilot.Core.Diagnostics.BackendAvailabilityHistory _backendAvailability = new();
+    private LLM_Pilot.Core.Diagnostics.BackendDiagnosticScope? _backendScope;
     private OllamaStatus _lastStatus = new();
     private ulong? _lastVramUsed;
     private bool _closed;
@@ -83,6 +91,17 @@ public partial class MainWindow : Window
     public MainWindow(AppConfig config)
     {
         _config = config;
+        var diagThresholds = new LLM_Pilot.Core.Diagnostics.DiagnosticThresholds();
+        diagThresholds.FromConfig(config);
+        _diagnostics = new LLM_Pilot.Core.Diagnostics.DiagnosticEngine(_history, diagThresholds, LLM_Pilot.Core.Diagnostics.DiagnosticRules.Default(diagThresholds, LLM_Pilot.Core.Diagnostics.DiagnosticTarget.Host));
+        // DG06: load the persisted diagnostic state once; a missing or corrupt file simply starts empty and is
+        // never treated as "no findings" - the rules stay the only source of a finding.
+        try
+        {
+            _diagnosticHistory = LLM_Pilot.Core.Diagnostics.DiagnosticHistoryStore.Load();
+            _diagnosticRecorder.Restore(_diagnosticHistory);
+        }
+        catch { _diagnosticHistory = new LLM_Pilot.Core.Diagnostics.DiagnosticHistoryDocument(); }
         InitializeComponent();
 
         ModelGrid.ItemsSource = _models;
@@ -99,6 +118,9 @@ public partial class MainWindow : Window
             config.OllamaEndpoint,
             config.UpdateIntervalMs,
             config.BackgroundUpdateIntervalMs);
+        _backendScope = new LLM_Pilot.Core.Diagnostics.BackendDiagnosticScope(
+            new LLM_Pilot.Core.Diagnostics.RuntimeThresholds().FromConfig(config),
+            _ollama.Lifecycle, _backendAvailability, PrimaryBackendId(config));
         _net = new ConnectionMonitor(config.OllamaEndpoint, config.UpdateIntervalMs);
 
         // Bounded history buffers are filled on the monitor thread, never in the UI thread.
@@ -121,6 +143,7 @@ public partial class MainWindow : Window
         SetView(DashboardView.Overview); // default view: overview (KPIs, live history, connections)
         SetupCharts();
         InferenceGrid.ItemsSource = _inferenceRows;
+        DiagnosticsGrid.ItemsSource = _diagnosticRows;
         // IA05: load the persisted sample file once; a missing or unreadable file simply starts with n=0.
         try { _samples = LLM_Pilot.Core.Metrics.InferenceSampleStore.Load(); }
         catch { _samples = new LLM_Pilot.Core.Metrics.InferenceSampleDocument(); }
@@ -132,6 +155,7 @@ public partial class MainWindow : Window
             _hardware.Start();
             _ollama.Start();
             _net?.Start();
+            StartBackendMonitors();
             _uiTimer.Start();
             Render();
         };
@@ -141,6 +165,7 @@ public partial class MainWindow : Window
             _uiTimer.Stop();
             _hardware.Stop();
             _net?.Stop();
+            StopBackendMonitors();
             // Reduced polling while the dashboard is closed (requirement F01 / section 6).
             _ollama.SetReducedPolling(true);
             SaveEnergyHistory();
@@ -159,6 +184,7 @@ public partial class MainWindow : Window
             _uiTimer.Start();
             _hardware.Start();
             _net?.Start();
+            StartBackendMonitors();
             _ollama.SetReducedPolling(false);
         }
     }
@@ -207,6 +233,7 @@ public partial class MainWindow : Window
         RenderCharts();
         RenderInference();
         RenderEnergy();
+        RenderDiagnostics();
     }
 
     private void SetupCharts()
@@ -259,17 +286,21 @@ public partial class MainWindow : Window
     private void RenderInference()
     {
         var completed = _inference.Completed;
-        var (gen, prompt, count) = _inference.Summary();
-        InferenceSummaryText.Text = count == 0
+        // v0.9.0: throughput is reported per backend. A single backend still reads as one line, but values of
+        // two backends are never averaged into one population - each keeps its own n.
+        var perBackend = _inference.SummaryByBackend();
+        InferenceSummaryText.Text = perBackend.Count == 0
             ? "no self-triggered request yet"
-            : $"{count} request(s) · gen {(gen is double g ? g.ToString("0.0") : "n/a")} t/s · prompt {(prompt is double p ? p.ToString("0.0") : "n/a")} t/s";
+            : string.Join(" · ", perBackend.Select(b =>
+                $"{Strings.Get("Backend source")} {LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · gen {Fmt.Tps(b.GenerationTokensPerSecond)} t/s · prompt {Fmt.Tps(b.PromptTokensPerSecond)} t/s"));
         // IA06: TTFT has its own line, kept separate from load and total duration; non-streaming requests
-        // contribute no sample and are never counted as 0.
-        var (ttftMean, ttftMin, ttftMax, ttftN) = _inference.TtftSummary();
+        // contribute no sample and are never counted as 0. It is likewise per backend.
+        var ttftByBackend = _inference.TtftSummaryByBackend();
         if (InferenceTtftText is not null)
-            InferenceTtftText.Text = ttftN == 0
+            InferenceTtftText.Text = ttftByBackend.Count == 0
                 ? Strings.Get("TTFT") + ": n/a (no streaming request yet - non-streaming calls never deliver a first chunk)"
-                : Strings.Get("TTFT") + $": n={ttftN} · avg {(ttftMean is double tm ? tm.ToString("0.#") : "n/a")} ms · min {(ttftMin is double mn ? mn.ToString("0.#") : "n/a")} ms · max {(ttftMax is double mx ? mx.ToString("0.#") : "n/a")} ms";
+                : Strings.Get("TTFT") + ": " + string.Join(" · ", ttftByBackend.Select(b =>
+                    $"{LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · avg {Fmt.Ms(b.MeanMs)} ms · min {Fmt.Ms(b.MinMs)} ms · max {Fmt.Ms(b.MaxMs)} ms"));
         if (InferenceOutcomeText is not null)
             InferenceOutcomeText.Text = RenderOutcomeRates(completed);
         RenderSampleStats();
@@ -340,9 +371,16 @@ public partial class MainWindow : Window
         string Phase(string name, LLM_Pilot.Core.Metrics.PerformanceSummary total, LLM_Pilot.Core.Metrics.PerformanceSummary tps)
             => $"{name}: total {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(total, "s")} · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(tps, "t/s")}";
         var retention = $"retention <= {LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxAgeDays} d and <= {LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxSamples} samples";
+        // v0.9.0: persisted samples are summarised per backend, so a backend that only served a few requests
+        // does not dilute (or inflate) the population of another one. "n/a" stands for "n=0", never for 0.
+        var perBackend = LLM_Pilot.Core.Metrics.PerformanceStats.ForPhasePerBackend(samples);
+        var backendLines = perBackend.Count == 0
+            ? new System.Collections.Generic.List<string>()
+            : perBackend.Select(kv =>
+                $"{Strings.Get("Backend source")} {kv.Key}: cold {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(kv.Value.TotalSeconds, "s")} · warm {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(kv.Value.TokensPerSecond, "t/s")}").ToList();
         InferenceSampleStatsText.Text =
             $"Samples (persisted, own requests): n={samples.Count} · {retention} · " +
-            Phase("cold", coldTotal, coldTps) + " · " + Phase("warm", warmTotal, warmTps) +
+            (backendLines.Count == 0 ? Phase("cold", coldTotal, coldTps) + " · " + Phase("warm", warmTotal, warmTps) : string.Join(" · ", backendLines)) +
             (unknown.Count == 0 ? "" : $" · phase unknown (load_duration missing): n={unknown.Count}, not counted as warm");
     }
 
@@ -352,10 +390,11 @@ public partial class MainWindow : Window
     /// </summary>
     private static string RenderOutcomeRates(System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Metrics.InferenceResult> completed)
     {
-        var stats = LLM_Pilot.Core.Metrics.InferenceOutcomeAggregator.ByModel(completed);
+        // v0.9.0: grouped by model *and* backend - rates of one backend are never merged into another's.
+        var stats = LLM_Pilot.Core.Metrics.InferenceOutcomeAggregator.ByModelAndBackend(completed);
         if (stats.Count == 0) return "";
         var parts = stats.Select(s =>
-            $"{s.Model}: {Strings.Get("Truncation rate")} {Fmt.Rate(s.TruncationRate)} · {Strings.Get("Error rate")} {Fmt.Rate(s.ErrorRate)} · {s.SampleText} · {s.PeriodText}");
+            $"{s.Model} [{LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(s.BackendId)}]: {Strings.Get("Truncation rate")} {Fmt.Rate(s.TruncationRate)} · {Strings.Get("Error rate")} {Fmt.Rate(s.ErrorRate)} · {s.SampleText} · {s.PeriodText}");
         return Strings.Get("Inference outcome per model") + ": " + string.Join(" | ", parts);
     }
 
@@ -913,9 +952,13 @@ public partial class MainWindow : Window
     /// navigation buttons stay on screen: the header always shows the tabs in the fixed order
     /// "Übersicht -&gt; Energie &amp; Kosten -&gt; Analytics -&gt; Ollama" and marks the active one.
     /// </summary>
-    private enum DashboardView { Overview, Energy, Analytics, Ollama }
+    private enum DashboardView { Overview, Energy, Analytics, Diagnostics, Ollama }
 
     private DashboardView _view = DashboardView.Overview;
+    private LLM_Pilot.Core.Diagnostics.DiagnosticEngine _diagnostics = null!;
+    private LLM_Pilot.Core.Diagnostics.DiagnosticHistoryDocument _diagnosticHistory = new();
+    private readonly LLM_Pilot.Core.Diagnostics.DiagnosticHistoryRecorder _diagnosticRecorder = new();
+    private readonly ObservableCollection<DiagnosticFindingRow> _diagnosticRows = new();
 
     /// <summary>UX05: selects the overview view (hardware KPIs, live history, client connections).</summary>
     private void OverviewView_Click(object sender, RoutedEventArgs e)
@@ -933,6 +976,10 @@ public partial class MainWindow : Window
     private void AnalyticsView_Click(object sender, RoutedEventArgs e)
         => SetView(DashboardView.Analytics);
 
+    /// <summary>DG01: "Diagnostics" view - deterministic rule findings (confirmed / suspected / N).</summary>
+    private void DiagnosticsView_Click(object sender, RoutedEventArgs e)
+        => SetView(DashboardView.Diagnostics);
+
     private void SetView(DashboardView view)
     {
         _view = view;
@@ -949,6 +996,8 @@ public partial class MainWindow : Window
         MarkActiveTab(OverviewButton, overview);
         MarkActiveTab(EnergyButton, view == DashboardView.Energy);
         MarkActiveTab(AnalyticsButton, view == DashboardView.Analytics);
+        MarkActiveTab(DiagnosticsButton, view == DashboardView.Diagnostics);
+        if (DiagnosticsCard is not null) DiagnosticsCard.Visibility = view == DashboardView.Diagnostics ? Visibility.Visible : Visibility.Collapsed;
         MarkActiveTab(OllamaButton, view == DashboardView.Ollama);
         if (RootScroll is not null) RootScroll.ScrollToHome();
     }
@@ -957,6 +1006,122 @@ public partial class MainWindow : Window
     /// UX05: marks the navigation button of the current view (accent border, semibold text) and resets
     /// the others, so the active area is recognisable without hiding the other buttons.
     /// </summary>
+    /// <summary>
+    /// DG01: runs the deterministic rules against the live history. The nav point stays hidden while no rule reports
+    /// anything; findings are never merged across targets and a missing source stays N.
+    /// </summary>
+    private void RenderDiagnostics()
+    {
+        System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Diagnostics.DiagnosticFinding> findings;
+        try { findings = _diagnostics.Evaluate(); } catch { return; }
+
+        // DG04/DG05: runtime findings evaluated separately for every configured backend.
+        if (_backendScope is not null)
+        {
+            CollectBackendAvailability();
+            try { findings = findings.Concat(_backendScope.Evaluate()).ToList(); }
+            catch { /* a broken history must never break the diagnostics view */ }
+        }
+
+        int confirmed = 0;
+        foreach (var f in findings)
+            if (f.Status == LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Confirmed) confirmed++;
+
+        if (KpiDiagnostics is not null)
+        {
+            KpiDiagnostics.Value = confirmed == 0 ? Strings.Get("diag.overview.none") : confirmed.ToString();
+            KpiDiagnostics.ToolTip = Strings.Get("diag.overview.tooltip");
+        }
+        if (DiagnosticsSummaryText is not null)
+        {
+            var backendIds = _backendScope?.BackendIds() ?? new System.Collections.Generic.List<string>();
+            DiagnosticsSummaryText.Text = Strings.Get("diag.overview.count") + ": " + confirmed + " / " + findings.Count
+                + (backendIds.Count == 0 ? " | " + Strings.Get("diag.backend.none")
+                    : " | " + Strings.Get("diag.backend.count") + ": " + backendIds.Count + " (" + string.Join(", ", backendIds) + ")");
+        }
+        if (_config.DiagnosticHistoryEnabled)
+        {
+            try
+            {
+                var appended = _diagnosticRecorder.Record(_diagnosticHistory, findings, DateTimeOffset.Now);
+                if (appended.Count > 0)
+                {
+                    LLM_Pilot.Core.Diagnostics.DiagnosticHistoryStore.Prune(_diagnosticHistory, DateTimeOffset.Now,
+                        _config.DiagnosticHistoryRetentionDays, _config.DiagnosticHistoryMaxTransitions);
+                    LLM_Pilot.Core.Diagnostics.DiagnosticHistoryStore.Save(_diagnosticHistory);
+                }
+            }
+            catch { /* persistence must never break the UI */ }
+        }
+
+        if (findings.Count == _diagnosticRows.Count) return;
+        _diagnosticRows.Clear();
+        foreach (var f in findings) _diagnosticRows.Add(new DiagnosticFindingRow(f));
+    }
+
+    /// <summary>
+    /// DG05: start one monitor per configured backend endpoint. A backend that is not configured is simply not
+    /// polled, so it contributes no sample and its findings stay "N".
+    /// </summary>
+    private void StartBackendMonitors()
+    {
+        if (_backendMonitors.Count > 0) return;
+        var endpoints = _config.Backends
+            .Where(b => !string.IsNullOrWhiteSpace(b.Endpoint))
+            .GroupBy(b => b.Endpoint.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+        foreach (var backend in endpoints)
+        {
+            try
+            {
+                var monitor = new LLM_Pilot.Core.Backends.BackendMonitor(
+                    kind => LLM_Pilot.Core.Backends.BackendFactory.Create(backend.Kind, backend.Endpoint, TimeSpan.FromSeconds(5)),
+                    backend.Endpoint,
+                    _config.UpdateIntervalMs,
+                    _config.BackgroundUpdateIntervalMs);
+                monitor.Start();
+                _backendMonitors.Add(monitor);
+            }
+            catch { /* a broken backend must never break monitoring */ }
+        }
+    }
+
+    private void StopBackendMonitors()
+    {
+        foreach (var monitor in _backendMonitors)
+        {
+            try { monitor.Stop(); } catch { /* never break closing */ }
+        }
+        _backendMonitors.Clear();
+    }
+
+    /// <summary>Backend id of the endpoint the Ollama monitor polls; "" when none is configured.</summary>
+    private static string PrimaryBackendId(AppConfig config)
+    {
+        var endpoint = (config.OllamaEndpoint ?? "").Trim();
+        return endpoint.Length == 0 ? "" : LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(endpoint);
+    }
+
+    /// <summary>
+    /// Copy the samples of every backend monitor into the shared id-keyed history. Each sample keeps its own
+    /// backend id, so a failing backend cannot change the values of another one.
+    /// </summary>
+    private void CollectBackendAvailability()
+    {
+        var window = TimeSpan.FromMinutes(Math.Max(1, _config.DiagnosticRuntimeWindowMinutes));
+        foreach (var monitor in _backendMonitors)
+        {
+            try
+            {
+                foreach (var id in monitor.Availability.Backends(window))
+                    foreach (var sample in monitor.Availability.Samples(id, window))
+                        _backendAvailability.Record(sample);
+            }
+            catch { /* history must never break the diagnostics view */ }
+        }
+    }
+
     private static void MarkActiveTab(System.Windows.Controls.Button? button, bool active)
     {
         if (button is null) return;

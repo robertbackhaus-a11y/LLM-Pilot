@@ -1,5 +1,11 @@
 # Aufgabenplanungsprompt – LLM-PILOT v0.8.0 „Multi-Backend Support"
 
+> **Status: ABGESCHLOSSEN.** Alle Aufgaben MB01–MB04 sind umgesetzt bzw. als Evaluierung abgeschlossen,
+> die Abnahmekriterien aus Abschnitt 5 sind erfüllt: `dotnet build`/`dotnet test` grün, CHANGELOG-, README-,
+> csproj- und Inno-Setup-Versionsstand auf 0.8.0, Commit `8e45c55`, Tag `v0.8.0` und GitHub-Release liegen vor.
+> Offene Punkte sind ausschließlich in `ROADMAP.md` unter „Carried over from v0.8.0" gepflegt (MB02-Feldzuordnung,
+> MB04 als eigener Backend-Kandidat, MB03-Aggregation, manuelle Abnahme durch den Betreiber).
+
 > Verwendung: Diesen Prompt als einzige Anweisung an einen Coding-Agenten übergeben.
 > Grundlage: `ROADMAP.md` (Abschnitt v0.8.0, IDs MB01–MB04), `docs/DATA-SOURCES.md`,
 > abgeschlossener Stand v0.7.0 (Inference Analytics: `InferenceTracker`, `PerformanceStats`, `ContextUsage`, `BenchmarkRunner`).

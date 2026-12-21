@@ -47,6 +47,7 @@ public static class ConfigStore
         c.PowerPricePerKwh = Limit(c.PowerPricePerKwh, 0, 1000, 0.35);
         // EC03: retention days are clamped to a sane range; 0 means "keep everything".
         c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
+        SanitizeDiagnostics(c);
         c.Language = (c.Language ?? "").Trim().ToLowerInvariant().StartsWith("de") ? "de" : "en";
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";
         if (string.IsNullOrWhiteSpace(c.Currency)) c.Currency = "EUR";
@@ -108,6 +109,34 @@ public static class ConfigStore
         var current = kept.First(b => b.Active);
         c.OllamaEndpoint = current.Endpoint;
         c.BackendKind = current.Kind;
+    }
+
+    /// <summary>
+    /// v0.9.0 (DG02-DG06): clamps the diagnostic thresholds, windows and retention. Idempotent: sanitising an
+    /// already sanitised configuration changes nothing. A v0.8.0 file has none of these fields, so they simply keep
+    /// their defaults - no backend, price, overview-slot, theme or language setting is touched here, and an unknown
+    /// field in the file never causes an exception (System.Text.Json ignores it by default).
+    /// </summary>
+    public static void SanitizeDiagnostics(AppConfig c)
+    {
+        c.DiagnosticGpuUtilizationHighPercent = Limit(c.DiagnosticGpuUtilizationHighPercent, 0, 100, 90);
+        c.DiagnosticMemoryControllerHighPercent = Limit(c.DiagnosticMemoryControllerHighPercent, 0, 100, 85);
+        c.DiagnosticVramHighPercent = Limit(c.DiagnosticVramHighPercent, 0, 100, 90);
+        c.DiagnosticRamHighPercent = Limit(c.DiagnosticRamHighPercent, 0, 100, 90);
+        c.DiagnosticTemperatureHighCelsius = Limit(c.DiagnosticTemperatureHighCelsius, -40, 200, 83);
+        c.DiagnosticWindowMinutes = Math.Clamp(c.DiagnosticWindowMinutes, 1, 60);
+        // The minimum sample gate can never be switched off: it stays at least 2.
+        c.DiagnosticMinSamples = Math.Max(2, c.DiagnosticMinSamples);
+        c.DiagnosticGapFactor = Math.Max(1, c.DiagnosticGapFactor);
+        c.DiagnosticRuntimeMinSamples = Math.Max(2, c.DiagnosticRuntimeMinSamples);
+        c.DiagnosticRuntimeWindowMinutes = Math.Clamp(c.DiagnosticRuntimeWindowMinutes, 1, 240);
+        c.DiagnosticThrashingTransitions = Math.Max(2, c.DiagnosticThrashingTransitions);
+        c.DiagnosticUnusedModelVramSharePercent = Limit(c.DiagnosticUnusedModelVramSharePercent, 0, 100, 90);
+        c.DiagnosticBackendAvailabilityLowPercent = Limit(c.DiagnosticBackendAvailabilityLowPercent, 0, 100, 50);
+        c.DiagnosticBackendLatencyHighMs = Limit(c.DiagnosticBackendLatencyHighMs, 1, 3600000, 2000);
+        // DG06 retention: 0 means "keep everything", the count bound is never negative.
+        c.DiagnosticHistoryRetentionDays = Math.Clamp(c.DiagnosticHistoryRetentionDays, 0, 36500);
+        c.DiagnosticHistoryMaxTransitions = Math.Max(0, c.DiagnosticHistoryMaxTransitions);
     }
 
     private static double Limit(double value, double min, double max, double fallback) =>

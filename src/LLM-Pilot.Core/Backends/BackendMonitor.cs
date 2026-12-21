@@ -1,5 +1,5 @@
-using System.Net.Http;
-using System.Text.Json;
+﻿using System.Net.Http;
+using LLM_Pilot.Core.Diagnostics;using System.Text.Json;
 
 namespace LLM_Pilot.Core.Backends;
 
@@ -53,6 +53,10 @@ public sealed class BackendMonitor : IDisposable
     public int BackgroundIntervalMs { get; set; }
 
     public BackendStatus Latest => _latest;
+
+    /// <summary>RT02 basis for DG05: availability and response time of this backend only.
+    /// Samples of other backends are never merged into this history.</summary>
+    public BackendAvailabilityHistory Availability { get; } = new();
 
     public string Endpoint => _endpoint;
 
@@ -140,6 +144,7 @@ public sealed class BackendMonitor : IDisposable
                 status = status with { FailureCount = f };
             }
             _latest = status;
+            RecordAvailability(status);
         }
         catch (Exception ex)
         {
@@ -157,8 +162,26 @@ public sealed class BackendMonitor : IDisposable
                 FailureCount = f,
                 Timestamp = DateTimeOffset.Now,
             };
+            RecordAvailability(_latest);
         }
         finally { Volatile.Write(ref _polling, 0); }
+    }
+
+    private void RecordAvailability(BackendStatus status)
+    {
+        try
+        {
+            Availability.Record(new BackendAvailabilitySample
+            {
+                BackendId = status.BackendId,
+                Timestamp = status.Timestamp,
+                Available = status.State == BackendState.Online,
+                LatencyMs = status.LatencyMs,
+                FailureCount = status.FailureCount,
+                LoadedModels = status.Loaded.Where(m => m.Loaded).Select(m => m.Name).ToList(),
+            });
+        }
+        catch { /* history must never break polling */ }
     }
 
     public void RefreshAsync() => Task.Run(Tick);

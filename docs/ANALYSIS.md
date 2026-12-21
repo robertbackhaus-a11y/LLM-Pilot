@@ -765,4 +765,104 @@ Bestehende Tests unverändert bestanden (Regression MB01). Neue Backend-Tests si
 **Nicht manuell geprüft (kein Operator am UI, kein zweites Backend):** gerendertes Mehr-Backend-UI, Tray-Tooltip
 mit Backend-Bezug, Settings-Endpunktliste per Klick, llama.cpp `/metrics`. Diese Punkte bleiben als
 Operator-Abnahme in `ROADMAP.md` „Carried over from v0.8.0“ geführt.
+---
 
+## 19. v0.9.0 Ausgangslage – Signale für die Runtime-Diagnosen (DG02–DG05)
+
+Stand der Prüfung: Arbeitsbaum `main` @ `8e45c55`, vor jeder v0.9.0-Funktionsänderung.
+Methode: volltextliche Suche nach den Signalnamen der Abhängigkeiten über `src`, `tests`, `docs`
+(`ClocksEventReasons`, `GetCurrentClocksThrottleReasons`, `Throttle`, `Pcie`, `ProcessMemory`,
+`Lifecycle`, `AvailabilityHistory`). Treffer für HW04/HW05/HW06/RT01/RT02 finden sich
+**ausschließlich in `docs/PROMPT-v0.9.0.md`** (Zeilen 13–16, 110) – also nur in der Aufgabenstellung,
+nie im Quellcode.
+
+### 19.1 Was heute überhaupt Zeitverlauf hat
+
+| Quelle | Zeitverlauf? | Nachweis (Datei : Feld : Zeile) |
+|---|---|---|
+| `MetricsHistory` | **ja** – gebundene, zeitbasierte Serien | `src/LLM-Pilot.Core/Metrics/MetricsHistory.cs:9-17` (`MetricSeriesId`: `GpuUtilization`, `VramUsed`, `GpuTemperature`, `GpuPower`, `CpuUtilization`, `RamUsed`), `Record()` `MetricsHistory.cs:84-96`, Puffer `MetricsHistory.cs:48-80` |
+| `HistoryBuffer` (Serien-Primitive) | **ja** – `Window(TimeSpan)`, `Average`, `Max`, Zeit-Pruning | `src/LLM-Pilot.Core/Metrics/HistoryBuffer.cs:15,34,61,78,87` |
+| `InferenceSampleStore` / `InferenceSample` | **ja** – persistierte, retention-begrenzte Liste je Inferenz | `src/LLM-Pilot.Core/Metrics/InferenceSampleStore.cs:29-62` (`Timestamp`, `TotalSeconds`, `TtftSeconds`, `Phase`, `BackendId`), Dokument `:66-69` |
+| `EnergyHistoryStore` / `EnergyMonitor` | **ja** – Energie-/Kostenhistorie | `src/LLM-Pilot.Core/Metrics/EnergyMonitor.cs`; Aufruf `src/LLM-Pilot/MainWindow.xaml.cs:549` (`_energyHistory.Record(now, v)`) |
+| `HardwareMonitor` | **nein** – volatile Momentaufnahme; Serie entsteht erst über `MetricsHistory` | `src/LLM-Pilot.Core/Hardware/HardwareMonitor.cs:14` (`volatile HardwareSnapshot _latest`), `:26` (`Latest`), `:32` (`event Sampled`), `:85-87`; Verdrahtung `src/LLM-Pilot/MainWindow.xaml.cs:105` |
+| `GpuSnapshot` | **nein** – Momentaufnahme pro Poll | `src/LLM-Pilot.Core/Hardware/HardwareModels.cs:11-45` |
+| `CpuRamSnapshot` | **nein** – Momentaufnahme | `src/LLM-Pilot.Core/Hardware/HardwareModels.cs:57-79` |
+| `BackendMonitor` | **nein** – volatile Momentaufnahme je Backend | `src/LLM-Pilot.Core/Backends/BackendMonitor.cs:36` (`volatile BackendStatus _latest`), `:55` (`Latest`), `:140-142` |
+| `BackendStatus` | **nein** – nur laufender Zähler, keine Historie | `src/LLM-Pilot.Core/Backends/BackendModels.cs:67-78` (`State`, `Timestamp`, `LatencyMs`, `Failure`, `FailureCount`) |
+| `OllamaMonitor` / `OllamaStatus` | **nein** – volatile Momentaufnahme | `src/LLM-Pilot.Core/Ollama/OllamaMonitor.cs:16,37,130`; `src/LLM-Pilot.Core/Ollama/OllamaModels.cs:88-104` |
+
+**Folgerung für v0.9.0:** Eine Regel, die einen *Verlauf* braucht (Thrashing, Ausfallhistorie,
+erhöhte Antwortzeiten, Flaschenhals über ein Fenster), kann heute nur auf `MetricsHistory`-Serien
+(GPU-Auslastung, VRAM, Temperatur, Leistung, CPU, RAM) und auf `InferenceSampleStore` aufsetzen.
+Alles, was nur als `Latest` existiert, ist eine Momentaufnahme und darf nicht als Verlauf behauptet werden.
+
+### 19.2 Abhängigkeitstabelle: Diagnose → benötigtes Signal → Ist-Zustand → Kennzeichnung
+
+| Diagnose | benötigtes Signal | Ist-Zustand (Nachweis: Datei + Feld + Zeile) | Kennzeichnung |
+|---|---|---|---|
+| DG02 GPU-Flaschenhals (Compute) | GPU-Auslastung als Zeitreihe | **vorhanden** – `src/LLM-Pilot.Core/Metrics/MetricsHistory.cs:11` (`GpuUtilization`), gefüllt aus `GpuSnapshot.UtilizationPercent` (`HardwareModels.cs:18`) in `MetricsHistory.cs:89` | **gestützt** |
+| DG02 (Speicherbandbreite) | `MemoryControllerUtilizationPercent` als Zeitreihe | **nur Momentaufnahme** – `src/LLM-Pilot.Core/Hardware/HardwareModels.cs:20`, gefüllt aus NVML in `src/LLM-Pilot.Core/Hardware/NvmlGpuBackend.cs:163`; **kein** `MetricSeriesId` dafür (`MetricsHistory.cs:9-17`) | **vermutet** (Momentwerte, kein Fenster) |
+| DG02 (VRAM-Druck) | VRAM-Auslastung als Zeitreihe | **vorhanden** – `MetricsHistory.cs:12` (`VramUsed`) aus `GpuSnapshot.VramUsedPercent` (`HardwareModels.cs:40-41`), `MetricsHistory.cs:90` | **gestützt** |
+| DG02 (thermal / power limiting) | Throttling-Gründe (HW04) | **nicht vorhanden** – keine NVML-Deklaration für `nvmlDeviceGetCurrentClocksThrottleReasons` / `ClocksEventReasons`; die vollständige P/Invoke-Liste `src/LLM-Pilot.Core/Hardware/Native/NvmlNative.cs:63-102` (DllImport-Zeilen 62, 65, 68, 71, 74, 77, 80, 83, 86, 89, 92, 95, 98, 101) enthält keinen Throttling-Aufruf. Volltextliche Suche nach `Throttle` im Quellcode: **0 Treffer** | **N** |
+| DG02 (Power-Limit-Grenze) | `PowerLimitWatts` | **nur Momentaufnahme** – `HardwareModels.cs:30`, gefüllt in `NvmlGpuBackend.cs:152` (`nvmlDeviceGetEnforcedPowerLimit`, `NvmlNative.cs:93`) | **vermutet** |
+| DG03 System-Ressourcen (RAM-Druck) | RAM-Auslastung als Zeitreihe | **vorhanden** – `MetricsHistory.cs:16` (`RamUsed`) aus `CpuRamSnapshot.RamUsedPercent` (`HardwareModels.cs:70-71`), `MetricsHistory.cs:95` | **gestützt** |
+| DG03 (Paging) | Page-File-/Swap-Auslastung | **nicht vorhanden (unbelegt)** – die Felder `TotalPageFile`/`AvailPageFile` existieren nur in der privaten Marshalling-Struktur `src/LLM-Pilot.Core/Hardware/CpuRamTelemetry.cs:25-26` und werden in `CpuRamSnapshot` (`HardwareModels.cs:57-79`) **nicht** gemappt; Suche nach `Page`/`Swap` findet sonst nur `src/LLM-Pilot.Core/Network/ConnectionMonitor.cs:362-363` (Byte-Swap-Kommentar) | **N** |
+| DG03 (PCIe-Durchsatz) | `PcieThroughput` / `PcieLink*` (HW05) | **nicht vorhanden** – 0 Treffer für `Pcie` in `src` und `tests`; keine NVML-Deklaration in `NvmlNative.cs:62-101` | **N** |
+| DG03 (Prozessspeicher) | Prozess-RAM je PID (HW06) | **nicht vorhanden** – `GpuProcessInfo(Pid, UsedGpuMemoryBytes, ProcessName)` (`HardwareModels.cs:51`) wird aus `nvmlDeviceGetComputeRunningProcesses_v3/v2` gelesen (`NvmlGpuBackend.cs:200-207`, `NvmlNative.cs:99,102`); `TryProcessName` liefert nur den Namen (`NvmlGpuBackend.cs:215-218`). Eigenen Prozessspeicher (`Process.WorkingSet`, `PrivateMemorySize`) liest **keine** Datei | **N** |
+| DG04 Modell-Lebenszyklus (RT01) | Load-/Unload-Ereignis-Historie (Zeitstempel, Modell, VRAM-Delta, Dauer) | **nicht vorhanden** – `/api/ps` wird nur als Momentaufnahme abgerufen: `src/LLM-Pilot.Core/Ollama/OllamaClient.cs:94-98` (`GetPsAsync`), Ergebnis in `OllamaStatus.Loaded` (`OllamaModels.cs:93`) und nur als `Latest` veröffentlicht (`OllamaMonitor.cs:37,130`). Indirekt existiert **ein** abgeleitetes Feld: `InferenceSample.LoadSeconds` (`InferenceSampleStore.cs:47`) je Inferenz – das ist eine Inferenz-, keine Modell-Lebenszyklus-Historie | **N** |
+| DG05 Backend-Gesundheit (RT02) | Verfügbarkeits- und Antwortzeit-Historie je Backend | **nicht vorhanden** – `BackendMonitor.Latest` ist volatile Momentaufnahme (`BackendMonitor.cs:36,55,142`); `BackendStatus.FailureCount` (`BackendModels.cs:78`) ist ein laufender Zähler ohne Zeitachse (`BackendMonitor.cs:140`). Separat je Backend vorhanden und auswertbar: `InferenceSample.BackendId` (`InferenceSampleStore.cs:38`) mit `PerformanceStats.ByBackend` (`src/LLM-Pilot.Core/Metrics/PerformanceStats.cs:129`) | **N** für Ausfallhistorie; **gestützt** nur für Antwortzeit-/Fehlerhistorie über `InferenceSample.BackendId` |
+| DG01 Navigationsbereich | aggregierter Befund | **machbar** ohne neues Signal – Voraussetzung sind die Regel-Engine-Ergebnisse aus DG02–DG05 | – |
+
+### 19.3 Verbindliche Konsequenzen für die Umsetzung
+
+1. **Keine Diagnose behauptet mehr, als Tabelle 19.2 trägt.** Wo das Signal fehlt (HW04,
+   HW05-Pages, HW06, RT01, RT02-Ausfallhistorie), steht die Diagnose als **N** im UI – nicht als
+   „unauffällig“. Fehlende Messwerte werden nie als `0` behandelt.
+2. **Nur Momentaufnahmen werden nicht zu Serien hochgerechnet.** `MemoryControllerUtilizationPercent`,
+   `PowerLimitWatts`, `GraphicsClockMhz`/`SmClockMhz`/`MemoryClockMhz` (`HardwareModels.cs:32-34`)
+   und `BackendStatus.LatencyMs` sind Momentwerte; eine Fensterregel darüber wäre eine erfundene Historie.
+3. **DG02 bleibt „vermutete Ursache“, solange HW04 fehlt** – der Throttling-Anteil wird als **N**
+   mit Begründung geführt, nicht als 0 % und nicht als „kein Throttling“.
+4. **DG05 verschmilzt keine Backends.** Auswertung je `BackendId` getrennt, konsistent zu
+   `PerformanceStats.ByBackend` (`PerformanceStats.cs:129`) und zu `InferenceSample.BackendId`.
+5. **DG04 dokumentiert die Polling-Grenze:** Eine Entladung, die zwischen zwei `/api/ps`-Polls
+   liegt (Intervall `OllamaMonitor.cs:31,85`), ist grundsätzlich unsichtbar – Thrashing-Erkennung
+   kann daher nur beobachtete, nicht alle tatsächlichen Ent-/Ladungen erfassen.
+6. Fehlende Signale sind als carried over in `ROADMAP.md` („Open points carried over“) eingetragen.
+
+
+---
+
+## 20. v0.9.0 – Regeldokumentation und Abhängigkeits-Tabelle (Abschluss)
+
+### 20.1 Abhängigkeits-Tabelle (Ist-Zustand der v0.5.0-Aufgaben)
+
+| Abhängigkeit | Benötigt für | Ist-Zustand (Nachweis) | Konsequenz für v0.9.0 |
+|---|---|---|---|
+| HW04 – GPU-Throttling-Gründe | DG02 | **nicht umgesetzt**: keine NVML-Deklaration für `ClocksEventReasons`/`GetCurrentClocksThrottleReasons` (`Hardware/Native/NvmlNative.cs`), 0 Treffer für `Throttle` in `src`+`tests` | Throttling ist **N**; DG02 nennt nur den bestätigten Zustand (Auslastung/VRAM/Temperatur), nie eine bestätigte Throttle-Ursache |
+| HW05 – PCIe-Durchsatz/Link | DG03 | **nicht umgesetzt**: 0 Treffer für `Pcie` in `src`+`tests` | PCIe ist **N**, nie 0 % |
+| HW06 – Prozessspeicher | DG03 | **nicht umgesetzt**: nur `GpuProcessInfo(Pid, UsedGpuMemoryBytes, ProcessName)` (`Hardware/HardwareModels.cs:51`) = GPU-Speicher, kein System-RAM je PID | Prozessspeicher-Aussagen sind **N** |
+| RT01 – Modell-Lebenszyklus-Historie | DG04 | **neu geschaffen in v0.9.0**: `Diagnostics/ModelLifecycleHistory.cs` (Ereignisse aus `/api/ps`-Polling, Kapazität 512, Alter 24 h) | `DG04.thrashing` ist bestätigt, aber polling-begrenzt (`PollingLimitation`) |
+| RT02 – Backend-Verfügbarkeits-Historie | DG05 | **neu geschaffen in v0.9.0**: `Diagnostics/BackendAvailabilityHistory.cs`, bereitgestellt über `Backends/BackendMonitor.cs:59` | `DG05.backend.availability` bestätigt, `DG05.backend.latency` nur vermutet; je Backend getrennt |
+
+### 20.2 Regeldokumentation
+
+Die vollständige Formeltabelle (Bedingung, Schwellwert, Fensterlänge, Mindeststichprobe) steht in
+`docs/DATA-SOURCES.md` §12.2; die Quellenzuordnung in §12.1, die Grenzen in §12.3. Kurz:
+
+| Regel-ID | Kennzeichnung | Begründung der Kennzeichnung |
+|---|---|---|
+| `DG02.compute`, `DG02.vram`, `DG02.thermal`, `DG03.ram` | bestätigt | Bedingung über eine echte Zeitreihe (`MetricsHistory`), Fenster 5 min, ≥ 30 Samples |
+| `DG02.memory`, `DG03.paging` | **N** | Signal existiert nur als Momentaufnahme bzw. ist nicht gemappt → Regel ist `SourceMissing` und wird nie ausgewertet |
+| `DG04.thrashing` | bestätigt (polling-begrenzt) | zählt beobachtete Übergänge; unsichtbar zwischen zwei `/api/ps`-Polls |
+| `DG04.unused.vram` | vermutet | "ungenuft" ist aus `/api/ps` allein nicht entscheidbar |
+| `DG05.backend.availability` | bestätigt | Verfügbarkeits-Samples dieses Backends, Fenster 15 min, ≥ 20 Samples |
+| `DG05.backend.latency` | vermutet | Antwortzeit hängt von Modell, Prompt und Backend-Last ab; keine kontrollierte Bedingung |
+
+### 20.3 Was bewusst nicht als Diagnose geführt wird
+
+- Keine Throttle-, PCIe-, Paging- oder Prozessspeicher-Diagnose (fehlende Signale, siehe 20.1).
+- Keine Vermischung von Backends: `DG05.*` filtert immer auf `backendId`; Throughput/TTFT werden über
+  `InferenceTracker.SummaryByBackend`/`TtftSummaryByBackend` und `PerformanceStats.BackendKey` getrennt
+  ausgewiesen, unbekannte Schlüssel als `n/a`.
+- Keine automatische Aktion: Diagnose empfiehlt höchstens.

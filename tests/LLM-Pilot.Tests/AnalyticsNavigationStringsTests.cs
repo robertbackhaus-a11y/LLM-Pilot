@@ -1,4 +1,4 @@
-using LLM_Pilot;
+﻿using LLM_Pilot;
 using Xunit;
 
 namespace LLM_Pilot.Tests;
@@ -21,6 +21,17 @@ public class AnalyticsNavigationStringsTests
         {
             Strings.Set(previous);
         }
+    }
+
+    [Theory]
+    [InlineData("Diagnostics", "Diagnostics", "Diagnose")]
+    [InlineData("diag.state.confirmed", "confirmed", "bestätigt")]
+    [InlineData("diag.state.suspected", "suspected cause", "vermutete Ursache")]
+    [InlineData("diag.state.n", "not determineable (N)", "nicht ermittelbar (N)")]
+    public void Diagnostics_labels_are_translated(string key, string english, string german)
+    {
+        Assert.Equal(english, Translate(key, UiLanguage.English));
+        Assert.Equal(german, Translate(key, UiLanguage.German));
     }
 
     [Theory]

@@ -1,4 +1,4 @@
-<Window x:Class="LLM_Pilot.MainWindow"
+﻿<Window x:Class="LLM_Pilot.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:LLM_Pilot.Controls"
@@ -38,6 +38,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Header -->
@@ -55,6 +56,9 @@
                             ToolTip="Show the energy and cost view"/>
                     <!-- IA01: own navigation area for inference analytics; the self-test (probe generation)
                          and the inference table live here, the overview keeps only compact KPIs. -->
+                    <!-- DG01: Diagnostics navigation point; hidden while no rule reports a finding. -->
+                    <Button x:Name="DiagnosticsButton" Content="Diagnostics" Click="DiagnosticsView_Click"
+                            ToolTip="Runtime diagnostics: confirmed state, suspected cause or not determineable (N)"/>
                     <Button x:Name="AnalyticsButton" Content="Analytics" Click="AnalyticsView_Click"
                             ToolTip="Show the analytics view: own inference requests, sample size, n/a rules"/>
                     <Button x:Name="OllamaButton" Content="Backends" Click="OllamaView_Click"
@@ -107,6 +111,8 @@
                      details live in the "Energy & Costs" view only. -->
                 <controls:KpiTile x:Name="KpiEnergyToday" Grid.Row="2" Grid.Column="0" Label="Energy today" Emphasize="True"/>
                 <controls:KpiTile x:Name="KpiCostToday" Grid.Row="2" Grid.Column="1" Label="Cost today" Emphasize="True"/>
+                <!-- DG01: aggregate only (count of confirmed findings); details stay in the Diagnostics view. -->
+                <controls:KpiTile x:Name="KpiDiagnostics" Grid.Row="2" Grid.Column="2" Label="Diagnostics" Emphasize="True"/>
             </Grid>
 
             <!-- Unified model overview: one row per model name, load state, VRAM, actions in the row -->
@@ -365,7 +371,30 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock x:Name="FooterText" Grid.Row="9" Margin="{StaticResource CardGap}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+            <!-- DG01: runtime diagnostics, one row per rule finding; hidden while no rule reports. -->
+            <Border x:Name="DiagnosticsCard" Grid.Row="9" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="DiagnosticsCardHeader" Grid.Row="0" Text="Diagnostics" Style="{StaticResource CardHeaderStyle}"/>
+                    <TextBlock x:Name="DiagnosticsSummaryText" Grid.Row="1" Text="n/a" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap"/>
+                    <DataGrid x:Name="DiagnosticsGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
+                              IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Rule" Binding="{Binding RuleId}" Width="Auto"/>
+                            <DataGridTextColumn Header="Target" Binding="{Binding TargetText}" Width="Auto"/>
+                            <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="Auto"/>
+                            <DataGridTextColumn Header="Finding" Binding="{Binding FindingText}" Width="*"/>
+                            <DataGridTextColumn Header="Samples" Binding="{Binding SampleText}" Width="Auto"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+
+            <TextBlock x:Name="FooterText" Grid.Row="10" Margin="{StaticResource CardGap}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
         </Grid>
     </ScrollViewer>
 </Window>

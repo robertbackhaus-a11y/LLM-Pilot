@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -122,6 +122,19 @@ public static class Strings
             new() { [UiLanguage.German] = new("Angezeigt werden TCP-Verbindungen zum Ollama-Port, keine laufenden Inferenzen. Inferenzen werden separat gezählt."), [UiLanguage.English] = "Shown are TCP connections to the Ollama port, not running inferences. Inferences are counted separately below." },
         ["Connection filter"] = new() { [UiLanguage.German] = new("Verbindungsfilter"), [UiLanguage.English] = "Connection filter" },
         ["Back"] = new() { [UiLanguage.German] = new("Zurück"), [UiLanguage.English] = "Back" },
+        ["Diagnostics"] = new() { [UiLanguage.German] = new("Diagnose"), [UiLanguage.English] = "Diagnostics" },
+        ["diag.state.confirmed"] = new() { [UiLanguage.German] = new("bestätigt"), [UiLanguage.English] = "confirmed" },
+        ["diag.state.suspected"] = new() { [UiLanguage.German] = new("vermutete Ursache"), [UiLanguage.English] = "suspected cause" },
+        ["diag.state.n"] = new() { [UiLanguage.German] = new("nicht ermittelbar (N)"), [UiLanguage.English] = "not determineable (N)" },
+        ["diag.condition.met"] = new() { [UiLanguage.German] = new("Bedingung erfüllt: Messwerte im Fenster überschreiten den dokumentierten Schwellwert."), [UiLanguage.English] = "Rule condition met: samples in the window exceed the documented threshold." },
+        ["diag.not.determineable"] = new() { [UiLanguage.German] = new("Nicht ermittelbar: zu wenige Messwerte im Fenster."), [UiLanguage.English] = "Not determineable: too few samples in the window." },
+        ["diag.overview.none"] = new() { [UiLanguage.German] = new("keine Diagnose"), [UiLanguage.English] = "no finding" },
+        ["diag.overview.count"] = new() { [UiLanguage.German] = new("bestätigt / Befunde"), [UiLanguage.English] = "confirmed / findings" },
+        ["diag.overview.tooltip"] = new() { [UiLanguage.German] = new("Nur der aggregierte Befund; Details in der Diagnose-Ansicht."), [UiLanguage.English] = "Aggregate only; details are in the Diagnostics view." },
+        ["diag.backend.group"] = new() { [UiLanguage.German] = new("Backend"), [UiLanguage.English] = "Backend" },
+        ["diag.backend.findings"] = new() { [UiLanguage.German] = new("Backend-Befunde (pro Backend getrennt)"), [UiLanguage.English] = "Backend findings (kept per backend)" },
+        ["diag.backend.none"] = new() { [UiLanguage.German] = new("kein Backend beobachtet – Befunde bleiben N"), [UiLanguage.English] = "no backend observed – findings stay N" },
+        ["diag.backend.count"] = new() { [UiLanguage.German] = new("Backends mit Befunden"), [UiLanguage.English] = "backends with findings" },
     };
 
     public static UiLanguage Current { get; private set; } = UiLanguage.English;

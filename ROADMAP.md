@@ -2,13 +2,18 @@
 
 **Positioning:** Local AI Monitoring, Performance Analytics & Resource Management for Windows.
 
-**Current released state:** v0.4.0 published; **v0.6.0 "Energy & Cost Monitoring" implemented in the
-working tree** ("Energy & Costs" navigation area, persistent energy history, price-robust cost
-calculation, efficiency figures, day/week/month charts, CSV export; EC01–EC07 closed, see section 0b);
-**v0.7.0 "Inference Analytics" implemented in the working tree** ("Analytics" navigation area,
-inference outcomes, TTFT, p50/p95 statistics, context utilisation, reproducible model benchmarking with
-CSV export; IA01–IA07 closed, see the status note below the v0.7.0 table).
-Not released, not committed, not tagged.
+**Current released state: v0.8.0 "Multi-Backend Support" is committed (`8e45c55`), tagged `v0.8.0` and
+published as a GitHub release** (portable ZIP and Inno Setup installer in `artifacts\`).
+**v0.8.0 "Multi-Backend Support" completed** (backend abstraction `IBackendClient`, configurable backend
+endpoint list with per-backend status, per-value backend source labelling, backend-aware analytics;
+MB01–MB04 closed, see the status note below the v0.8.0 table).
+**v0.7.0 "Inference Analytics" released** ("Analytics" navigation area, inference outcomes, TTFT, p50/p95
+statistics, context utilisation, reproducible model benchmarking with CSV export; IA01–IA07 closed, see the
+status note below the v0.7.0 table; tag `v0.7.0`).
+**v0.6.0 "Energy & Cost Monitoring" completed** ("Energy & Costs" navigation area, persistent energy history,
+price-robust cost calculation, efficiency figures, day/week/month charts, CSV export; EC01–EC07 closed,
+see section 0b).
+v0.4.0 is the earliest tagged release; the planning thread for v0.8.0 (`docs/PROMPT-v0.8.0.md`) is closed.
 
 This document plans only what is **not yet implemented**. Everything already shipped is listed in
 section 0 as a baseline and is deliberately not scheduled again.
@@ -174,12 +179,12 @@ no AI-based diagnosis.
 
 | ID | Task | Marker | Source | Acceptance | Depends on |
 |---|---|---|---|---|---|
-| DG01 | "Diagnostics" navigation section + compact summary on the Overview | [IMPL] | existing measurements | no empty navigation area for unimplemented functions | v0.8.0 |
-| DG02 | GPU bottleneck detection | [IMPL] | GPU utilisation, memory controller utilisation, VRAM, throttling (HW04) | compute vs. memory-bandwidth bottleneck vs. VRAM pressure separated; thermal and power limiting distinguished; **confirmed state** vs. **presumed cause** labelled | HW04, DG01 |
-| DG03 | System resource diagnostics | [IMPL] | RAM %, paging, PCIe (HW05), process memory (HW06) | RAM pressure and paging detected; CPU-offloading hints derived from available data only | HW05, HW06, DG01 |
-| DG04 | Model lifecycle diagnostics | [IMPL] | RT01 history | load/unload thrashing (keep-alive) detected; unused models with high VRAM occupancy identified | RT01, DG01 |
-| DG05 | Backend health | [IMPL] | RT02 history | outages, elevated response times and error history evaluated; configuration changes only where reliably observable | RT02, DG01 |
-| DG06 | Historical diagnostics | [IMPL] | local persistence | state changes stored with time, duration and underlying measurements; **no automatic change** of backend, model or hardware configuration | DG02–DG05 |
+| DG01 | "Diagnostics" navigation section + compact summary on the Overview | [DONE] – **v0.9.0** | existing measurements | no empty navigation area for unimplemented functions | v0.8.0 |
+| DG02 | GPU bottleneck detection | [DONE, partly] – **v0.9.0**: `DG02.compute`, `DG02.vram`, `DG02.thermal` confirmed; `DG02.memory` and throttling reasons stay **N** (HW04 missing) | GPU utilisation, memory controller utilisation, VRAM, throttling (HW04) | compute vs. memory-bandwidth bottleneck vs. VRAM pressure separated; thermal and power limiting distinguished; **confirmed state** vs. **presumed cause** labelled | HW04, DG01 |
+| DG03 | System resource diagnostics | [DONE, partly] – **v0.9.0**: `DG03.ram` confirmed; paging, PCIe (HW05) and process memory (HW06) stay **N** | RAM %, paging, PCIe (HW05), process memory (HW06) | RAM pressure and paging detected; CPU-offloading hints derived from available data only | HW05, HW06, DG01 |
+| DG04 | Model lifecycle diagnostics | [DONE, Core only] – **v0.9.0**: `DG04.thrashing` (confirmed, polling-limited) and `DG04.unused.vram` (presumed) implemented and tested; not wired into the UI yet | RT01 history | load/unload thrashing (keep-alive) detected; unused models with high VRAM occupancy identified | RT01, DG01 |
+| DG05 | Backend health | [DONE, Core only] – **v0.9.0**: `DG05.backend.availability` (confirmed) and `DG05.backend.latency` (presumed), evaluated per backend; not wired into the UI yet | RT02 history | outages, elevated response times and error history evaluated; configuration changes only where reliably observable | RT02, DG01 |
+| DG06 | Historical diagnostics | [DONE] – **v0.9.0**: `DiagnosticHistoryStore` (diagnostic-history.json, 30 d / 2000 transitions) + `DiagnosticCsvExporter`; no automatic change | local persistence | state changes stored with time, duration and underlying measurements; **no automatic change** of backend, model or hardware configuration | DG02–DG05 |
 
 ---
 
@@ -225,8 +230,25 @@ Rules from `docs/DATA-SOURCES.md` bind every task above:
 Third-party inference metrics stay explicitly **N** as long as no suitable data source exists.
 
 ## Open points carried over (unscheduled)
-
-- Extended connection analysis (per-process inference attribution, remote client detail) – blocked by
+- **HW04 – Throttling reasons (`ClocksEventReasons` / `nvmlDeviceGetCurrentClocksThrottleReasons`)** –
+  not declared in `src/LLM-Pilot.Core/Hardware/Native/NvmlNative.cs` (P/Invoke list ends at line 102);
+  a full-text search for `Throttle` over `src` and `tests` returns **0 hits**. Until it exists, DG02 can only
+  state a **presumed cause** and the throttling share stays **N** (evidence: `docs/ANALYSIS.md` §19.2).
+- **HW05 – PCIe throughput / link state (`PcieThroughput`, `PcieLink*`)** – **0 hits** for `Pcie` in `src`
+  and `tests`; no NVML declaration. DG03 therefore reports PCIe as **N**, never as 0 %.
+- **HW06 – process memory** – only `GpuProcessInfo(Pid, UsedGpuMemoryBytes, ProcessName)` exists
+  (`src/LLM-Pilot.Core/Hardware/HardwareModels.cs:51`, read in `NvmlGpuBackend.cs:205-208`); no own-process
+  working set is collected anywhere. DG03 process-memory statements stay **N**.
+- **Paging / page-file utilisation** – `TotalPageFile`/`AvailPageFile` exist only inside the private
+  marshalling struct `src/LLM-Pilot.Core/Hardware/CpuRamTelemetry.cs:25-26` and are not mapped into
+  `CpuRamSnapshot` (`HardwareModels.cs:57-79`). Paging is **N** until it is mapped and persisted.
+- **RT01 – model lifecycle history** – `/api/ps` is polled into a volatile snapshot only
+  (`OllamaClient.cs:94-98`, `OllamaMonitor.cs:37,130`); no load/unload event history exists, so DG04
+  thrashing detection has no data basis yet. Polling limit: an unload between two polls is invisible.
+- **RT02 – backend availability / response-time history** – `BackendMonitor.Latest` is a volatile
+  snapshot (`BackendMonitor.cs:36,55,142`) and `BackendStatus.FailureCount` is a running counter without a
+  time axis (`BackendModels.cs:78`). DG05 outage history is **N**; only response-time/error history via
+  `InferenceSample.BackendId` (`InferenceSampleStore.cs:38`, `PerformanceStats.cs:129`) is supported today.- Extended connection analysis (per-process inference attribution, remote client detail) – blocked by
   the TCP-table ownership limits documented in `docs/DATA-SOURCES.md` §4.
 - Screenshots and release notes for the public repository (`docs/images`).
 - Signed installer / code-signing certificate.

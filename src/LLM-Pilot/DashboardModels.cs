@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using LLM_Pilot.Core.Hardware;
 using LLM_Pilot.Core.Metrics;
@@ -101,6 +101,31 @@ public sealed class ConnectionRow
         : Strings.Get("TCP connection only - not a running inference");
 }
 
+/// <summary>
+/// DG01: display wrapper for one rule finding. A missing source is shown as "N" with its reason, never as "okay".
+/// </summary>
+public sealed class DiagnosticFindingRow
+{
+    private readonly LLM_Pilot.Core.Diagnostics.DiagnosticFinding _f;
+    public DiagnosticFindingRow(LLM_Pilot.Core.Diagnostics.DiagnosticFinding f) { _f = f; }
+
+    public string RuleId => _f.RuleId;
+    public string TargetText => _f.Target.Describe();
+
+    public string StateText => _f.Status switch
+    {
+        LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Confirmed => Strings.Get("diag.state.confirmed"),
+        LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Suspected => Strings.Get("diag.state.suspected"),
+        _ => Strings.Get("diag.state.n")
+    };
+
+    public string FindingText => string.IsNullOrWhiteSpace(_f.NotDetermineableReason)
+        ? Strings.Get(_f.MessageKey)
+        : Strings.Get("diag.state.n") + ": " + _f.NotDetermineableReason;
+
+    public string SampleText => _f.SampleCount <= 0 ? "n/a" : _f.SampleCount.ToString();
+}
+
 /// <summary>Display wrapper for one completed request LLM-PILOT issued itself (F05).</summary>
 public sealed class InferenceRow
 {
@@ -194,4 +219,10 @@ public static class Fmt
     public static string Temp(double? value) => value is double v ? v.ToString("0") + " C" : "n/a";
 
     public static string Mhz(int? value) => value is int v ? v.ToString("N0") + " MHz" : "n/a";
+
+    /// <summary>v0.9.0: throughput value; "n/a" when there is no sample (never 0 for "no data").</summary>
+    public static string Tps(double? value) => value is double v ? v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : "n/a";
+
+    /// <summary>v0.9.0: duration in milliseconds; "n/a" when there is no sample (never 0 for "no data").</summary>
+    public static string Ms(double? value) => value is double v ? v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : "n/a";
 }

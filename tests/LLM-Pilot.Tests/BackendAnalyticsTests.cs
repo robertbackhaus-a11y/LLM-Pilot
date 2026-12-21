@@ -129,6 +129,96 @@ public class BackendAnalyticsTests
         }
     }
 
+    // ---- v0.9.0: in-memory analytics are attributed per backend, never merged -----------------------
+
+    private static InferenceResult Result(string backendId, string model, double? ttftMs = null, string? doneReason = "stop", bool success = true)
+        => new()
+        {
+            Model = model,
+            Success = success,
+            Failure = success ? null : "boom",
+            EvalCount = 100,
+            PromptEvalCount = 50,
+            TotalDurationNs = 10_000_000_000,
+            PromptEvalDurationNs = 5_000_000_000,
+            DoneReason = doneReason,
+            FirstTokenMs = ttftMs,
+            Streamed = ttftMs is not null,
+            BackendId = backendId,
+        };
+
+    [Fact]
+    public void ThroughputSummary_IsPerBackend_AndNeverMergedAcrossBackends()
+    {
+        var tracker = new InferenceTracker();
+        tracker.RecordForTests(Result(BackendA, "m", doneReason: "stop"));
+        tracker.RecordForTests(Result(BackendA, "m", doneReason: "stop"));
+        tracker.RecordForTests(Result(BackendB, "m", doneReason: "stop"));
+        tracker.RecordForTests(Result("", "m", doneReason: "stop"));
+
+        var perBackend = tracker.SummaryByBackend();
+
+        Assert.Equal(3, perBackend.Count);
+        var keyA = PerformanceStats.BackendKey(BackendA);
+        var keyB = PerformanceStats.BackendKey(BackendB);
+        Assert.Equal(keyA, perBackend[0].BackendId);
+        Assert.Equal(keyB, perBackend[1].BackendId);
+        Assert.Equal("n/a", perBackend[2].BackendId);
+        Assert.Equal(2, perBackend[0].N);
+        Assert.Equal(1, perBackend[1].N);
+        Assert.Equal(1, perBackend[2].N);
+        // the merged legacy summary still exists but the UI must not rely on it for attribution
+        Assert.Equal(4, tracker.Summary().count);
+    }
+
+    [Fact]
+    public void TtftSummary_IsPerBackend_AndBackendWithoutStreamingStaysN()
+    {
+        var tracker = new InferenceTracker();
+        tracker.RecordForTests(Result(BackendA, "m", ttftMs: 100));
+        tracker.RecordForTests(Result(BackendA, "m", ttftMs: 300));
+        tracker.RecordForTests(Result(BackendB, "m", ttftMs: null));
+
+        var perBackend = tracker.TtftSummaryByBackend();
+
+        Assert.Equal(2, perBackend.Count);
+        Assert.Equal(PerformanceStats.BackendKey(BackendA), perBackend[0].BackendId);
+        Assert.Equal(2, perBackend[0].N);
+        Assert.Equal(200, perBackend[0].MeanMs);
+        Assert.Equal(100, perBackend[0].MinMs);
+        Assert.Equal(300, perBackend[0].MaxMs);
+        Assert.Equal(PerformanceStats.BackendKey(BackendB), perBackend[1].BackendId);
+        Assert.Equal(0, perBackend[1].N);
+        Assert.Null(perBackend[1].MeanMs);
+    }
+
+    [Fact]
+    public void OutcomeRates_AreGroupedByModelAndBackend_NotAcrossBackends()
+    {
+        var completed = new List<InferenceResult>
+        {
+            Result(BackendA, "m", doneReason: "stop"),
+            Result(BackendA, "m", doneReason: "length"),
+            Result(BackendA, "m", doneReason: "stop", success: false),
+            Result(BackendB, "m", doneReason: "stop"),
+        };
+
+        var byModel = InferenceOutcomeAggregator.ByModel(completed);
+        var byBackend = InferenceOutcomeAggregator.ByModelAndBackend(completed);
+
+        Assert.Single(byModel); // legacy model-only view still merges models
+        Assert.Equal(2, byBackend.Count);
+        Assert.All(byBackend, s => Assert.Equal(s.Model, "m"));
+        Assert.Equal(new[] { PerformanceStats.BackendKey(BackendA), PerformanceStats.BackendKey(BackendB) },
+            byBackend.Select(s => PerformanceStats.BackendKey(s.BackendId)).ToArray());
+        Assert.Equal(3, byBackend[0].N);
+        Assert.Equal(1, byBackend[1].N);
+        Assert.Equal(1, byBackend[0].LengthLimit);
+        Assert.Equal(1, byBackend[0].Errors);
+        Assert.Equal(0, byBackend[1].LengthLimit);
+        Assert.Equal(0, byBackend[1].Errors);
+    }
+
     // ---- fields a backend does not deliver stay n/a, never 0 --------------------------------------
 
     [Fact]

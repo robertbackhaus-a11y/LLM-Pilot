@@ -126,4 +126,44 @@ public sealed class AppConfig
 
     /// <summary>Compact status tiles: slot key -> selected metric id (see Overview.OverviewSlots).</summary>
     public Dictionary<string, string?> OverviewSlots_ { get; set; } = new();
+
+    // ---- v0.9.0 runtime diagnostics (DG02/DG03) ----
+    /// <summary>Mean GPU utilisation over the window above which compute is called a bottleneck.</summary>
+    public double DiagnosticGpuUtilizationHighPercent { get; set; } = 90;
+    /// <summary>Mean memory-controller utilisation above which memory bandwidth is called a bottleneck.</summary>
+    public double DiagnosticMemoryControllerHighPercent { get; set; } = 85;
+    /// <summary>Mean VRAM usage above which VRAM pressure is reported.</summary>
+    public double DiagnosticVramHighPercent { get; set; } = 90;
+    /// <summary>Mean system RAM usage above which memory pressure is reported.</summary>
+    public double DiagnosticRamHighPercent { get; set; } = 90;
+    /// <summary>Mean GPU temperature above which thermal limiting is reported.</summary>
+    public double DiagnosticTemperatureHighCelsius { get; set; } = 83;
+    /// <summary>Length of the evaluation window in minutes (1..60).</summary>
+    public int DiagnosticWindowMinutes { get; set; } = 5;
+    /// <summary>Minimum number of observed samples a rule needs; below it the result is N.</summary>
+    public int DiagnosticMinSamples { get; set; } = 30;
+    /// <summary>A gap counts when consecutive samples are further apart than this many poll intervals.</summary>
+    public int DiagnosticGapFactor { get; set; } = 3;
+
+    // ---- v0.9.0 runtime diagnostics (DG04 model lifecycle / DG05 backend health) ----
+    /// <summary>DG04/DG05: minimum number of observations a rule needs; below it the result is N.</summary>
+    public int DiagnosticRuntimeMinSamples { get; set; } = 20;
+    /// <summary>DG04/DG05: length of the evaluation window in minutes (1..240).</summary>
+    public int DiagnosticRuntimeWindowMinutes { get; set; } = 15;
+    /// <summary>DG04: observed load/unload transitions of one model in the window counted as thrashing.</summary>
+    public int DiagnosticThrashingTransitions { get; set; } = 6;
+    /// <summary>DG04: VRAM share above which a loaded model is flagged as possibly unused (suspected only).</summary>
+    public double DiagnosticUnusedModelVramSharePercent { get; set; } = 90;
+    /// <summary>DG05: availability of a single backend below which it is reported as failing.</summary>
+    public double DiagnosticBackendAvailabilityLowPercent { get; set; } = 50;
+    /// <summary>DG05: mean reported latency of a single backend above which it is reported as slow.</summary>
+    public double DiagnosticBackendLatencyHighMs { get; set; } = 2000;
+
+    // ---- v0.9.0 historical diagnostics (DG06) ----
+    /// <summary>DG06: persist diagnostic state transitions across restarts (diagnostic-history.json).</summary>
+    public bool DiagnosticHistoryEnabled { get; set; } = true;
+    /// <summary>DG06: how many days of persisted transitions are kept; 0 = keep everything.</summary>
+    public int DiagnosticHistoryRetentionDays { get; set; } = 30;
+    /// <summary>DG06: upper bound of kept transitions (oldest closed ones are dropped first); 0 = unlimited.</summary>
+    public int DiagnosticHistoryMaxTransitions { get; set; } = 2000;
 }

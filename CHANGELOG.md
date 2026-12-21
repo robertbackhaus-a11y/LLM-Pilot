@@ -3,6 +3,45 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [0.9.0] - 2026-12-22
+
+### Added
+- **DG01 – "Diagnostics" navigation section** with a compact aggregate summary on the Overview
+  (finding count only, no duplicated detail values); the section is visible only because at least one rule
+  actually produces a finding.
+- **DG02 – GPU bottleneck rules** `DG02.compute`, `DG02.vram`, `DG02.thermal` (confirmed) plus
+  `DG02.memory` as a documented **N** (memory-controller utilisation has no time series) and throttling
+  reasons as **N** (HW04 not implemented).
+- **DG03 – system resource rules** `DG03.ram` (confirmed); paging, PCIe (HW05) and process memory (HW06)
+  are **N** with evidence instead of `0`.
+- **DG04 – model lifecycle diagnostics** on the new `ModelLifecycleHistory` (RT01 basis): `DG04.thrashing`
+  (confirmed, polling-limited) and `DG04.unused.vram` (presumed).
+- **DG05 – backend health** on the new `BackendAvailabilityHistory` (RT02 basis, exposed via
+  `BackendMonitor.Availability`): `DG05.backend.availability` (confirmed) and `DG05.backend.latency`
+  (presumed), always evaluated per backend, never pooled across backends.
+- **DG04/DG05 wired into the Diagnostics view**: `BackendDiagnosticScope` evaluates the runtime rules
+  per backend (`ModelLifecycleHistory` for the polled backend, `BackendMonitor.Availability` for every
+  configured backend id); findings are grouped by backend and never pooled across backends, and a backend
+  whose sample count is below the documented minimum stays **N**.
+- **DG06 – historical diagnostics**: `DiagnosticHistoryStore` (`%APPDATA%\LLM-Pilot\diagnostic-history.json`,
+  retention 30 days / 2000 transitions, restart-safe, corrupt file preserved and started empty),
+  `DiagnosticHistoryRecorder`, `DiagnosticCsvExporter`.
+- Configuration: `AppConfig.Diagnostic*` thresholds, window lengths, minimum sample counts and retention
+  (`AppConfig.cs:130-168`), clamped on load so a hand-edited config cannot create nonsensical rules.
+- Tests: `DiagnosticsRuleEngineTests`, `RuntimeDiagnosticsTests`, `DiagnosticHistoryTests`,
+  `BackendAnalyticsTests` (per-backend throughput/TTFT/outcome rates).
+
+### Changed
+- Version set to 0.9.0 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj`,
+  `installer/LLM-Pilot.iss` and the README version line.
+- `docs/DATA-SOURCES.md` §12 (diagnostic sources, rule formulas, thresholds, limits) and
+  `docs/ANALYSIS.md` §19–§20 (baseline, dependency table HW04/HW05/HW06/RT01/RT02, rule documentation).
+
+### Known limits
+- Throttling reasons (HW04), PCIe (HW05), process memory (HW06) and page-file utilisation are **N** -
+  the signals are not collected, so no diagnosis is claimed for them.
+- A model unload between two `/api/ps` polls is invisible (`ModelLifecycleHistory.PollingLimitation`).
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

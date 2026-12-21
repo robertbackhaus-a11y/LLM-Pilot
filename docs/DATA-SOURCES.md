@@ -664,3 +664,86 @@ Werte eines Backends werden nicht als eigene Messung bezeichnet; Third-Party-Ver
    Modellinstanz wären herkunftstechnisch irreführend, daher wird er nicht als eigenes Backend geführt.
 4. Backend-spezifische Semantik wird nicht geglättet (Slot ≠ Modellinstanz, Blob-Pfad ≠ Modellname).
 5. Third-Party-Verkehr (was ein Backend an andere Clients sendet) bleibt **N** – kein Mitschnitt.
+
+---
+
+## 12. Diagnose-Quellen, Regelformeln, Schwellwerte und Grenzen (v0.9.0)
+
+Stand v0.9.0. Alle Regeln sind deterministisch, ohne KI-Basis und ohne versteckte Gewichtung.
+Jede Regel liefert genau einen Befund mit einer Kennzeichnung: `bestatigt` (Confirmed),
+`vermutet` (Suspected) oder **N** (NotDetermineable). Eine Regel, deren Signal keine Zeitreihe hat,
+wird ueberhaupt nicht ausgewertet (`DiagnosticRules.SourceMissing`, Evaluate wirft) und meldet **N**
+mit Begruendung - nie "unauffaellig", nie `0`.
+
+### 12.1 Diagnose-Quellen (welches Signal traegt welche Regel)
+
+| Diagnose-Regel-ID | Quelle (Signal) | Herkunft (Nachweis) | Zeitreihe? | Kennzeichnung |
+|---|---|---|---|---|
+| `DG02.compute` | `MetricSeriesId.GpuUtilization` | `GpuSnapshot.UtilizationPercent` (`Hardware/HardwareModels.cs:18`) -> `Metrics/MetricsHistory.cs:89` | ja | bestaetigt |
+| `DG02.memory` (Speicherbandbreite) | `MemoryControllerUtilizationPercent` | `Hardware/HardwareModels.cs:20` - nur Momentaufnahme, keine `MetricSeriesId` | **nein** | **N** |
+| `DG02.vram` | `MetricSeriesId.VramUsed` | `Hardware/HardwareModels.cs:40` -> `Metrics/MetricsHistory.cs:90` | ja | bestaetigt |
+| `DG02.thermal` | `MetricSeriesId.GpuTemperature` | `Metrics/MetricsHistory.cs:60,71` | ja | bestaetigt |
+| DG02 Throttling-Grund (HW04) | `nvmlDeviceGetCurrentClocksThrottleReasons` | nicht deklariert (`Hardware/Native/NvmlNative.cs`, 0 Treffer fuer `Throttle` in `src`) | - | **N** |
+| `DG03.ram` | `MetricSeriesId.RamUsed` | `Hardware/HardwareModels.cs:70` -> `Metrics/MetricsHistory.cs:95` | ja | bestaetigt |
+| `DG03.paging` | Page-File-/Swap-Auslastung | `Hardware/CpuRamTelemetry.cs:25-26` (`TotalPageFile`, `AvailPageFile`) nur in der privaten Marshalling-Struktur, nicht in `CpuRamSnapshot` gemappt | - | **N** |
+| DG03 PCIe (HW05) | `PcieThroughput`, `PcieLink*` | keine NVML-Deklaration, 0 Treffer fuer `Pcie` in `src` und `tests` | - | **N** |
+| DG03 Prozessspeicher (HW06) | Working set je PID | nur `GpuProcessInfo(Pid, UsedGpuMemoryBytes, ProcessName)` (`Hardware/HardwareModels.cs:51`) - GPU-Speicher, kein System-RAM | - | **N** |
+| `DG04.thrashing` | `ModelLifecycleHistory.Transitions(window)` | abgeleitet aus `/api/ps`-Polling (`Diagnostics/ModelLifecycleHistory.cs`) | ja (Ereignisse) | bestaetigt, polling-begrenzt |
+| `DG04.unused.vram` | geladene Modelle im Fenster | `ModelLifecycleHistory.Models(window)`; Nutzung pro Modell existiert nicht | Momentwert je Poll | **vermutet** |
+| `DG05.backend.availability` | `BackendAvailabilityHistory.Samples(backendId, window)` | `Backends/BackendMonitor.cs:59` | ja, **je Backend getrennt** | bestaetigt |
+| `DG05.backend.latency` | wie oben, nur `LatencyMs`-Samples | wie oben | ja, je Backend | **vermutet** |
+
+### 12.2 Regelformeln (Bedingung, Schwellwert, Fensterlaenge, Mindeststichprobe)
+
+Formelschreibweise: `mean(Serie) ueber <Fenster> min >= Schwellwert, nur wenn >= Mindeststichprobe
+beobachtete Samples vorliegen`. Samples mit Wert `NaN`/`null` zaehlen **nicht** als Messung und werden
+nie als `0` gewertet. Luecken in einer Zeitreihe werden **nicht interpoliert**, sondern gezaehlt
+(`gap.count`); die Mindeststichprobe wird durch Luecken nicht erfuellt.
+
+| Regel-ID | Bedingung | Schwellwert (Default) | Fensterlaenge | Mindeststichprobe |
+|---|---|---|---|---|
+| `DG02.compute` | `mean(GpuUtilization) >= Schwellwert` | 90 % (`AppConfig.DiagnosticGpuUtilizationHighPercent`) | 5 min (`DiagnosticWindowMinutes`) | 30 (`DiagnosticMinSamples`) |
+| `DG02.memory` | **not evaluable** - Signal hat keine Zeitreihe | - | - | - |
+| `DG02.vram` | `mean(VramUsed) >= Schwellwert` | 90 % (`DiagnosticVramHighPercent`) | 5 min | 30 |
+| `DG02.thermal` | `mean(GpuTemperature) >= Schwellwert` | 83 C (`DiagnosticTemperatureHighCelsius`) | 5 min | 30 |
+| `DG03.ram` | `mean(RamUsed) >= Schwellwert` | 90 % (`DiagnosticRamHighPercent`) | 5 min | 30 |
+| `DG03.paging` | **not evaluable** - keine Paging-Telemetrie | - | - | - |
+| `DG04.thrashing` | `polls >= MinSamples` **und** transitions(haeufigstes Modell) `>= ThrashingTransitions` | 6 transitions (`DiagnosticThrashingTransitions`) | 15 min (`DiagnosticRuntimeWindowMinutes`) | 20 polls (`DiagnosticRuntimeMinSamples`) |
+| `DG04.unused.vram` | geladenes Modell im Fenster **und** Schwellwert > 0 -> immer nur `vermutet` | 90 % VRAM-Anteil (`DiagnosticUnusedModelVramSharePercent`) | 15 min | 0 (Momentauswertung) |
+| `DG05.backend.availability` | `available*100/samples < Schwellwert`, nur Samples **dieses** Backends | 50 % (`DiagnosticBackendAvailabilityLowPercent`) | 15 min | 20 |
+| `DG05.backend.latency` | `mean(LatencyMs) >= Schwellwert`, nur dieses Backend | 2000 ms (`DiagnosticBackendLatencyHighMs`) | 15 min | 20 |
+
+Schwellwerte liegen in `src/LLM-Pilot.Core/Models/AppConfig.cs:130-168` und werden beim Laden begrenzt
+(`Sanitize` / `RuntimeThresholds.FromConfig`: Prozent 0..100, Fenster 1..240 min, Mindeststichprobe >= 2),
+sodass eine handbearbeitete Config keine unsinnigen Regeln erzeugt. Die Kennzeichnung ist Teil der
+Regel, nicht des Befunds: eine Bedingung, die nicht erfuellt ist, heisst **nicht** "unauffaellig",
+sondern bleibt **N** mit Grund (`NotDetermineableReason`).
+
+### 12.3 Grenzen der Diagnosen (verbindlich)
+
+1. **Momentaufnahmen werden nicht zu Historie hochgerechnet.** `MemoryControllerUtilizationPercent`,
+   `PowerLimitWatts`, `GraphicsClockMhz`/`SmClockMhz`/`MemoryClockMhz` und `BackendStatus.LatencyMs`
+   sind Momentwerte; eine Fensterregel darueber wäre eine erfundene Historie.
+2. **Throttling (HW04), PCIe (HW05), Prozessspeicher (HW06) und Paging sind N** - Nachweis in
+   `docs/ANALYSIS.md` §19.2, carried over in `ROADMAP.md`. `0 %` ist nie ein Ersatz fuer "nicht erhoben".
+3. **Polling-Grenze der Modell-Lebenszyklus-Historie:** `ModelLifecycleHistory.PollingLimitation` -
+   "Transitions are observed only between two consecutive /api/ps polls; a load+unload inside one
+   polling interval is invisible and is not counted as a transition." DG04 kann daher nur beobachtete,
+   nicht alle tatsaechlichen Ent-/Ladungen erfassen.
+4. **Keine Vermischung ueber Backends.** `DG05.*` wertet nur `BackendAvailabilityHistory.Samples(backendId,
+   window)` aus; Werte mehrerer Backends werden zu keiner Stichprobe vereinigt (konsistent zu
+   `PerformanceStats.ByBackend`). GPU-Telemetrie wird keinem Backend zugerechnet.
+5. **Keine automatischen Korrekturmaessnahmen.** Diagnosen aendern weder Modell, Backend, Power-Limit noch
+   Clocks; ausgefuehrt wird nichts.
+6. **Persistenz (DG06):** `%APPDATA%\LLM-Pilot\diagnostic-history.json` (`DiagnosticHistoryStore.cs:94`),
+   retention-begrenzt 30 Tage / 2000 Uebergaenge (`DefaultMaxAgeDays`, `DefaultMaxTransitions`);
+   ein offener Zustand wird nie geschlossen und nie doppelt gebucht, eine korrupte Datei wird erhalten
+   und als leer gestartet. CSV-Export ueber `DiagnosticCsvExporter` (Header mit Einheiten, BOM,
+   Semikolon-/Komma-Trennung).
+7. **Unbeobachtete Zeiträume sind keine Messhistorie.** Ein fehlendes Sample bleibt `n/a`, es wird nicht
+   fortgeschrieben und nicht als 0 % Auslastung gefuehrt.
+8. **UI-Umfang v0.9.0:** der Navigationsbereich "Diagnostics" zeigt die Host-Regeln aus
+   `DiagnosticRules.Default` (DG02/DG03, `MainWindow.xaml.cs:88`). Die Runtime-Regeln DG04/DG05 sind in
+   `LLM-Pilot.Core` implementiert und getestet (`tests/LLM-Pilot.Tests/RuntimeDiagnosticsTests.cs`), aber
+   noch nicht in der UI verdrahtet - als offener Punkt in `ROADMAP.md` gepflegt, nicht als sichtbare Funktion
+   beworben.

@@ -110,6 +110,17 @@ public sealed record InferenceResult
 }
 
 /// <summary>
+/// v0.9.0: throughput of exactly one backend. <see cref="BackendId"/> is the normalised identifier
+/// ("n/a" when the source is unknown); no value is ever taken from another backend.
+/// </summary>
+public sealed record BackendThroughput(string BackendId, double? GenerationTokensPerSecond, double? PromptTokensPerSecond, int N);
+
+/// <summary>
+/// v0.9.0: TTFT of exactly one backend over its own streaming requests; N = 0 means "no sample", never 0 ms.
+/// </summary>
+public sealed record BackendTtft(string BackendId, int N, double? MeanMs, double? MinMs, double? MaxMs);
+
+/// <summary>
 /// Collects inference metrics for requests LLM-PILOT triggers itself (POST /api/generate).
 /// Requests from other clients cannot be observed without a proxy, so only own requests are
 /// counted - this limitation is documented in docs/DATA-SOURCES.md.
@@ -136,6 +147,70 @@ public sealed class InferenceTracker
         double gen = 0, prompt = 0;
         foreach (var r in items) { gen += r.GenerationTokensPerSecond ?? 0; prompt += r.PromptTokensPerSecond ?? 0; }
         return (gen / items.Count, prompt / items.Count, items.Count);
+    }
+
+    /// <summary>
+    /// v0.9.0: throughput means **per backend**. Requests of different backends are never merged into one
+    /// population - each backend gets its own entry with its own sample size, and an unknown source stays
+    /// "n/a" instead of being folded into a real backend. Order of first appearance is preserved.
+    /// </summary>
+    public IReadOnlyList<BackendThroughput> SummaryByBackend()
+    {
+        var (keys, groups) = GroupByBackend(Completed);
+        var result = new List<BackendThroughput>(keys.Count);
+        foreach (var key in keys)
+        {
+            var items = groups[key];
+            double gen = 0, prompt = 0;
+            foreach (var r in items) { gen += r.GenerationTokensPerSecond ?? 0; prompt += r.PromptTokensPerSecond ?? 0; }
+            result.Add(new BackendThroughput(key, items.Count == 0 ? null : gen / items.Count,
+                items.Count == 0 ? null : prompt / items.Count, items.Count));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// v0.9.0: TTFT statistics **per backend** over the streaming requests of that backend only. A backend
+    /// without a streaming sample yields N = 0 (never 0 ms), and no value is shared between backends.
+    /// </summary>
+    public IReadOnlyList<BackendTtft> TtftSummaryByBackend()
+    {
+        var (keys, groups) = GroupByBackend(Completed);
+        var result = new List<BackendTtft>(keys.Count);
+        foreach (var key in keys)
+        {
+            int n = 0; double sum = 0, min = double.NaN, max = double.NaN;
+            foreach (var r in groups[key])
+            {
+                if (r.FirstTokenMs is not double ms) continue;
+                n++;
+                sum += ms;
+                if (double.IsNaN(min) || ms < min) min = ms;
+                if (double.IsNaN(max) || ms > max) max = ms;
+            }
+            result.Add(new BackendTtft(key, n, n == 0 ? null : sum / n, n == 0 ? null : min, n == 0 ? null : max));
+        }
+        return result;
+    }
+
+    /// <summary>Groups the given results by normalised backend identifier, preserving first-seen order.</summary>
+    private static (List<string> Keys, Dictionary<string, List<InferenceResult>> Groups)
+        GroupByBackend(IReadOnlyList<InferenceResult> items)
+    {
+        var keys = new List<string>();
+        var groups = new Dictionary<string, List<InferenceResult>>(StringComparer.Ordinal);
+        foreach (var r in items)
+        {
+            var key = PerformanceStats.BackendKey(r.BackendId);
+            if (!groups.TryGetValue(key, out var list))
+            {
+                list = new List<InferenceResult>();
+                groups[key] = list;
+                keys.Add(key);
+            }
+            list.Add(r);
+        }
+        return (keys, groups);
     }
 
     public void Reset() { lock (_gate) _completed.Clear(); }
