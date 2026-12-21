@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -134,6 +134,108 @@ public static class Strings
         ["diag.backend.group"] = new() { [UiLanguage.German] = new("Backend"), [UiLanguage.English] = "Backend" },
         ["diag.backend.findings"] = new() { [UiLanguage.German] = new("Backend-Befunde (pro Backend getrennt)"), [UiLanguage.English] = "Backend findings (kept per backend)" },
         ["diag.backend.none"] = new() { [UiLanguage.German] = new("kein Backend beobachtet – Befunde bleiben N"), [UiLanguage.English] = "no backend observed – findings stay N" },
+        ["Temperature"] = new() { [UiLanguage.German] = new("Temperatur"), [UiLanguage.English] = "Temperature" },
+        ["Power limit"] = new() { [UiLanguage.German] = new("Leistungslimit"), [UiLanguage.English] = "Power limit" },
+        ["Settings saved"] = new() { [UiLanguage.German] = new("Einstellungen gespeichert"), [UiLanguage.English] = "Settings saved" },
+        ["Endpoint required"] = new() { [UiLanguage.German] = new("Endpunkt erforderlich"), [UiLanguage.English] = "Endpoint required" },
+        ["Currency required"] = new() { [UiLanguage.German] = new("Währung erforderlich"), [UiLanguage.English] = "Currency required" },
+        ["Price must be a non-negative number"] = new() { [UiLanguage.German] = new("Preis muss eine nicht-negative Zahl sein"), [UiLanguage.English] = "Price must be a non-negative number" },
+        ["Update interval must be 250-60000 ms"] = new() { [UiLanguage.German] = new("Aktualisierungsintervall muss 250-60000 ms sein"), [UiLanguage.English] = "Update interval must be 250-60000 ms" },
+        ["Background interval must be 500-120000 ms"] = new() { [UiLanguage.German] = new("Hintergrundintervall muss 500-120000 ms sein"), [UiLanguage.English] = "Background interval must be 500-120000 ms" },
+        ["Energy history retention must be 0-36500 days"] = new() { [UiLanguage.German] = new("Energiehistorie-Aufbewahrung muss 0-36500 Tage sein"), [UiLanguage.English] = "Energy history retention must be 0-36500 days" },
+        ["Connection ok"] = new() { [UiLanguage.German] = new("Verbindung ok"), [UiLanguage.English] = "Connection ok" },
+        ["Connection failed"] = new() { [UiLanguage.German] = new("Verbindung fehlgeschlagen"), [UiLanguage.English] = "Connection failed" },
+        ["Testing connection..."] = new() { [UiLanguage.German] = new("Verbindung wird getestet..."), [UiLanguage.English] = "Testing connection..." },
+        ["context basis: n/a - Ollama delivered no context[] for this request"] = new() { [UiLanguage.German] = new("Kontextbasis: n/a - Ollama hat fuer diese Anfrage keine context[] geliefert"), [UiLanguage.English] = "context basis: n/a - Ollama delivered no context[] for this request" },
+        ["context basis: measured context[] tokens vs. configured window"] = new() { [UiLanguage.German] = new("Kontextbasis: gemessene context[]-Tokens vs. konfiguriertes Fenster"), [UiLanguage.English] = "context basis: measured context[] tokens vs. configured window" },
+        ["context basis: measured context[] tokens, window unknown (model not loaded)"] = new() { [UiLanguage.German] = new("Kontextbasis: gemessene context[]-Tokens, Fenster unbekannt (Modell nicht geladen)"), [UiLanguage.English] = "context basis: measured context[] tokens, window unknown (model not loaded)" },
+        ["Settings"] = new() { [UiLanguage.German] = new("Einstellungen"), [UiLanguage.English] = "Settings" },
+        ["Overview"] = new() { [UiLanguage.German] = new("Übersicht"), [UiLanguage.English] = "Overview" },
+        ["Backends"] = new() { [UiLanguage.German] = new("Backends"), [UiLanguage.English] = "Backends" },
+        ["Analytics"] = new() { [UiLanguage.German] = new("Analyse"), [UiLanguage.English] = "Analytics" },
+        ["Diagnostics"] = new() { [UiLanguage.German] = new("Diagnose"), [UiLanguage.English] = "Diagnostics" },
+        ["Exit"] = new() { [UiLanguage.German] = new("Beenden"), [UiLanguage.English] = "Exit" },
+        ["Refresh"] = new() { [UiLanguage.German] = new("Aktualisieren"), [UiLanguage.English] = "Refresh" },
+        ["Models"] = new() { [UiLanguage.German] = new("Modelle"), [UiLanguage.English] = "Models" },
+        ["Live history"] = new() { [UiLanguage.German] = new("Live-Verlauf"), [UiLanguage.English] = "Live history" },
+        ["Client connections (Windows TCP table)"] = new() { [UiLanguage.German] = new("Client-Verbindungen (Windows-TCP-Tabelle)"), [UiLanguage.English] = "Client connections (Windows TCP table)" },
+        ["Analytics (own requests only)"] = new() { [UiLanguage.German] = new("Analyse (nur eigene Anfragen)"), [UiLanguage.English] = "Analytics (own requests only)" },
+        ["Energy (GPU telemetry only)"] = new() { [UiLanguage.German] = new("Energie (nur GPU-Telemetrie)"), [UiLanguage.English] = "Energy (GPU telemetry only)" },
+        ["Energy & Costs"] = new() { [UiLanguage.German] = new("Energie & Kosten"), [UiLanguage.English] = "Energy & Costs" },
+        ["Model"] = new() { [UiLanguage.German] = new("Modell"), [UiLanguage.English] = "Model" },
+        ["State"] = new() { [UiLanguage.German] = new("Status"), [UiLanguage.English] = "State" },
+        ["Size"] = new() { [UiLanguage.German] = new("Größe"), [UiLanguage.English] = "Size" },
+        ["VRAM"] = new() { [UiLanguage.German] = new("VRAM"), [UiLanguage.English] = "VRAM" },
+        ["Quant"] = new() { [UiLanguage.German] = new("Quantisierung"), [UiLanguage.English] = "Quant" },
+        ["Params"] = new() { [UiLanguage.German] = new("Parameter"), [UiLanguage.English] = "Params" },
+        ["Context"] = new() { [UiLanguage.German] = new("Kontext"), [UiLanguage.English] = "Context" },
+        ["Expires"] = new() { [UiLanguage.German] = new("läuft ab"), [UiLanguage.English] = "Expires" },
+        ["Modified"] = new() { [UiLanguage.German] = new("geändert"), [UiLanguage.English] = "Modified" },
+        ["Scope"] = new() { [UiLanguage.German] = new("Bereich"), [UiLanguage.English] = "Scope" },
+        ["Local"] = new() { [UiLanguage.German] = new("lokal"), [UiLanguage.English] = "Local" },
+        ["Remote"] = new() { [UiLanguage.German] = new("remot"), [UiLanguage.English] = "Remote" },
+        ["Process"] = new() { [UiLanguage.German] = new("Prozess"), [UiLanguage.English] = "Process" },
+        ["Note"] = new() { [UiLanguage.German] = new("Hinweis"), [UiLanguage.English] = "Note" },
+        ["Result"] = new() { [UiLanguage.German] = new("Ergebnis"), [UiLanguage.English] = "Result" },
+        ["Ctx used"] = new() { [UiLanguage.German] = new("gen. Kontext"), [UiLanguage.English] = "Ctx used" },
+        ["Ctx window"] = new() { [UiLanguage.German] = new("Kontextfenster"), [UiLanguage.English] = "Ctx window" },
+        ["Ctx util"] = new() { [UiLanguage.German] = new("Kontextauslastung"), [UiLanguage.English] = "Ctx util" },
+        ["done_reason"] = new() { [UiLanguage.German] = new("done_reason"), [UiLanguage.English] = "done_reason" },
+        ["Outcome"] = new() { [UiLanguage.German] = new("Ergebnis"), [UiLanguage.English] = "Outcome" },
+        ["Prompt t/s"] = new() { [UiLanguage.German] = new("Prompt t/s"), [UiLanguage.English] = "Prompt t/s" },
+        ["Gen t/s"] = new() { [UiLanguage.German] = new("Gen. t/s"), [UiLanguage.English] = "Gen t/s" },
+        ["TTFT"] = new() { [UiLanguage.German] = new("TTFT"), [UiLanguage.English] = "TTFT" },
+        ["Load"] = new() { [UiLanguage.German] = new("Laden"), [UiLanguage.English] = "Load" },
+        ["Total"] = new() { [UiLanguage.German] = new("Gesamt"), [UiLanguage.English] = "Total" },
+        ["Rule"] = new() { [UiLanguage.German] = new("Regel"), [UiLanguage.English] = "Rule" },
+        ["Target"] = new() { [UiLanguage.German] = new("Ziel"), [UiLanguage.English] = "Target" },
+        ["Finding"] = new() { [UiLanguage.German] = new("Befund"), [UiLanguage.English] = "Finding" },
+        ["Samples"] = new() { [UiLanguage.German] = new("Stichproben"), [UiLanguage.English] = "Samples" },
+        ["Configured backends"] = new() { [UiLanguage.German] = new("Konfigurierte Backends"), [UiLanguage.English] = "Configured backends" },
+        ["Name"] = new() { [UiLanguage.German] = new("Name"), [UiLanguage.English] = "Name" },
+        ["Type"] = new() { [UiLanguage.German] = new("Typ"), [UiLanguage.English] = "Type" },
+        ["Endpoint"] = new() { [UiLanguage.German] = new("Endpunkt"), [UiLanguage.English] = "Endpoint" },
+        ["Remove"] = new() { [UiLanguage.German] = new("Entfernen"), [UiLanguage.English] = "Remove" },
+        ["Test connection"] = new() { [UiLanguage.German] = new("Verbindung testen"), [UiLanguage.English] = "Test connection" },
+        ["Default keep-alive (e.g. 5m, 30s, 1h)"] = new() { [UiLanguage.German] = new("Standard-Keep-Alive (z.B. 5m, 30s, 1h)"), [UiLanguage.English] = "Default keep-alive (e.g. 5m, 30s, 1h)" },
+        ["Update intervals"] = new() { [UiLanguage.German] = new("Aktualisierungsintervalle"), [UiLanguage.English] = "Update intervals" },
+        ["Update interval (ms)"] = new() { [UiLanguage.German] = new("Aktualisierungsintervall (ms)"), [UiLanguage.English] = "Update interval (ms)" },
+        ["Background update interval (ms)"] = new() { [UiLanguage.German] = new("Hintergrund-Intervall (ms)"), [UiLanguage.English] = "Background update interval (ms)" },
+        ["Default chart window (minutes)"] = new() { [UiLanguage.German] = new("Standard-Chartfenster (Minuten)"), [UiLanguage.English] = "Default chart window (minutes)" },
+        ["Client connections"] = new() { [UiLanguage.German] = new("Client-Verbindungen"), [UiLanguage.English] = "Client connections" },
+        ["Show own connections"] = new() { [UiLanguage.German] = new("Eigene Verbindungen anzeigen"), [UiLanguage.English] = "Show own connections" },
+        ["Show non-established connections"] = new() { [UiLanguage.German] = new("Nicht etablierte Verbindungen anzeigen"), [UiLanguage.English] = "Show non-established connections" },
+        ["Connection filter preset"] = new() { [UiLanguage.German] = new("Verbindungsfilter-Voreinstellung"), [UiLanguage.English] = "Connection filter preset" },
+        ["Appearance"] = new() { [UiLanguage.German] = new("Erscheinungsbild"), [UiLanguage.English] = "Appearance" },
+        ["Colour scheme"] = new() { [UiLanguage.German] = new("Farbschema"), [UiLanguage.English] = "Colour scheme" },
+        ["Tray display"] = new() { [UiLanguage.German] = new("Tray-Anzeige"), [UiLanguage.English] = "Tray display" },
+        ["Windows autostart"] = new() { [UiLanguage.German] = new("Windows-Autostart"), [UiLanguage.English] = "Windows autostart" },
+        ["Start-up"] = new() { [UiLanguage.German] = new("Startverhalten"), [UiLanguage.English] = "Start-up" },
+        ["Start minimized"] = new() { [UiLanguage.German] = new("Minimiert starten"), [UiLanguage.English] = "Start minimized" },
+        ["Minimize to tray"] = new() { [UiLanguage.German] = new("In Tray minimieren"), [UiLanguage.English] = "Minimize to tray" },
+        ["Energy"] = new() { [UiLanguage.German] = new("Energie"), [UiLanguage.English] = "Energy" },
+        ["Price per kWh"] = new() { [UiLanguage.German] = new("Preis pro kWh"), [UiLanguage.English] = "Price per kWh" },
+        ["Currency"] = new() { [UiLanguage.German] = new("Währung"), [UiLanguage.English] = "Currency" },
+        ["Keep energy history"] = new() { [UiLanguage.German] = new("Energiehistorie speichern"), [UiLanguage.English] = "Keep energy history" },
+        ["Energy history retention (days)"] = new() { [UiLanguage.German] = new("Aufbewahrung der Energiehistorie (Tage)"), [UiLanguage.English] = "Energy history retention (days)" },
+        ["Cancel"] = new() { [UiLanguage.German] = new("Abbrechen"), [UiLanguage.English] = "Cancel" },
+        ["Save"] = new() { [UiLanguage.German] = new("Speichern"), [UiLanguage.English] = "Save" },
+        ["Probe (streaming)"] = new() { [UiLanguage.German] = new("Probe (Streaming)"), [UiLanguage.English] = "Probe (streaming)" },
+        ["Probe generation"] = new() { [UiLanguage.German] = new("Probe-Generierung"), [UiLanguage.English] = "Probe generation" },
+        ["Run model benchmark"] = new() { [UiLanguage.German] = new("Modell-Benchmark starten"), [UiLanguage.English] = "Run model benchmark" },
+        ["Abort"] = new() { [UiLanguage.German] = new("Abbrechen"), [UiLanguage.English] = "Abort" },
+        ["Export CSV"] = new() { [UiLanguage.German] = new("CSV exportieren"), [UiLanguage.English] = "Export CSV" },
+        ["Export CSV (comma)"] = new() { [UiLanguage.German] = new("CSV exportieren (Komma)"), [UiLanguage.English] = "Export CSV (comma)" },
+        ["Back"] = new() { [UiLanguage.German] = new("Zurück"), [UiLanguage.English] = "Back" },
+        ["Reset session"] = new() { [UiLanguage.German] = new("Sitzung zurücksetzen"), [UiLanguage.English] = "Reset session" },
+        ["Unload"] = new() { [UiLanguage.German] = new("Entladen"), [UiLanguage.English] = "Unload" },
+        ["Unload all loaded models"] = new() { [UiLanguage.German] = new("Alle geladenen Modelle entladen"), [UiLanguage.English] = "Unload all loaded models" },
+        ["Language"] = new() { [UiLanguage.German] = new("Sprache"), [UiLanguage.English] = "Language" },
+        ["An unsupported backend type is reported as N; it is never mapped onto Ollama. Values keep their backend source."] = new() { [UiLanguage.German] = new("Ein nicht unterstützter Backend-Typ wird als N gemeldet; er wird nie auf Ollama abgebildet. Werte behalten ihre Backend-Quelle."), [UiLanguage.English] = "An unsupported backend type is reported as N; it is never mapped onto Ollama. Values keep their backend source." },
+        ["Count to 20 using short words."] = new() { [UiLanguage.German] = new("Zähle bis 20 mit kurzen Wörtern."), [UiLanguage.English] = "Count to 20 using short words." },
+        ["Derived from NVML GPU power only - it is not the whole-system power draw. CPU, display and other devices are excluded. Whole-PC energy is not available from NVML (see docs/DATA-SOURCES.md). Charts show only observed periods; a dashed marker marks a period that was never observed (never interpolated)."] = new() { [UiLanguage.German] = new("Nur aus der NVML-GPU-Leistung abgeleitet - nicht die Gesamtleistung des Systems. CPU, Anzeige und andere Geräte sind ausgenommen. Die Gesamtleistung des PCs ist über NVML nicht verfügbar (siehe docs/DATA-SOURCES.md). Diagramme zeigen nur beobachtete Zeiträume; ein gestrichelter Markierer kennzeichnet einen nie beobachteten Zeitraum (wird nie interpoliert)."), [UiLanguage.English] = "Derived from NVML GPU power only - it is not the whole-system power draw. CPU, display and other devices are excluded. Whole-PC energy is not available from NVML (see docs/DATA-SOURCES.md). Charts show only observed periods; a dashed marker marks a period that was never observed (never interpolated)." },
+        ["Only requests issued by LLM-PILOT are measured; client traffic to Ollama is not intercepted (see docs/DATA-SOURCES.md)."] = new() { [UiLanguage.German] = new("Es werden nur Anfragen gemessen, die LLM-PILOT selbst stellt; Client-Verkehr zu Ollama wird nicht abgefangen (siehe docs/DATA-SOURCES.md)."), [UiLanguage.English] = "Only requests issued by LLM-PILOT are measured; client traffic to Ollama is not intercepted (see docs/DATA-SOURCES.md)." },
+        ["Start behaviour (start minimized, minimize to tray, autostart) is applied from the next start of LLM-PILOT."] = new() { [UiLanguage.German] = new("Das Startverhalten (minimiert starten, in Tray minimieren, Autostart) gilt ab dem nächsten Start von LLM-PILOT."), [UiLanguage.English] = "Start behaviour (start minimized, minimize to tray, autostart) is applied from the next start of LLM-PILOT." },
         ["diag.backend.count"] = new() { [UiLanguage.German] = new("Backends mit Befunden"), [UiLanguage.English] = "backends with findings" },
     };
 
@@ -151,7 +253,16 @@ public static class Strings
         return target == UiLanguage.German ? "de" : "en";
     }
 
-    public static void Set(UiLanguage language) => Current = language;
+    /// <summary>
+    /// ST01: switching the UI language also switches the culture used by every rendered number, so
+    /// the language and the number format have a single source.
+    /// </summary>
+    public static void Set(UiLanguage language)
+    {
+        Current = language;
+        LLM_Pilot.Core.Formatting.Format.SetLanguage(language == UiLanguage.German ? "de" : "en");
+        LLM_Pilot.Core.Formatting.Format.OffText = () => language == UiLanguage.German ? "aus" : "off";
+    }
 
     /// <summary>Ersetzt bekannte statische Texte im sichtbaren Baum (GroupBox-Header, Button-Inhalt).</summary>
     public static void Apply(DependencyObject root)
@@ -174,6 +285,21 @@ public static class Strings
                 // UX01: section titles are plain TextBlocks now (GroupBox frames were removed).
                 case System.Windows.Controls.TextBlock text when text.Text is string caption && Table.ContainsKey(caption):
                     text.Text = Get(caption);
+                    break;
+                // ST01: CheckBox captions come from the XAML and are not part of the Button/TextBlock
+                // cases above, so they are translated explicitly.
+                case System.Windows.Controls.CheckBox check when check.Content is string checkText && Table.ContainsKey(checkText):
+                    check.Content = Get(checkText);
+                    break;
+                // ST01: DataGrid columns are not visual children, they are reachable only through the
+                // grid's Columns collection; their headers are static XAML strings and were never
+                // translated before.
+                case System.Windows.Controls.DataGrid grid:
+                    foreach (var column in grid.Columns)
+                    {
+                        if (column.Header is string columnHeader && Table.ContainsKey(columnHeader))
+                            column.Header = Get(columnHeader);
+                    }
                     break;
             }
         }

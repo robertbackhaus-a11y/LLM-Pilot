@@ -15,7 +15,12 @@ public static class ConfigStore
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        // Robust deserialization of files written by another (older or newer) version:
+        // property names match case-insensitively, numbers may arrive as strings, and an enum
+        // value this version does not know falls back to its default instead of throwing.
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
+        Converters = { new LenientEnumConverterFactory() },
     };
 
     public static string DefaultPath => Path.Combine(
@@ -29,9 +34,10 @@ public static class ConfigStore
             var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Options);
             return config is null ? null : Sanitize(config);
         }
-        catch (JsonException)
+        catch (Exception)
         {
-            // Keep the broken file instead of silently overwriting user data.
+            // Any unreadable/foreign file (malformed JSON, wrong root type, locked file) keeps a copy
+            // instead of silently overwriting user data; the caller then starts with defaults.
             try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
             return null;
         }
@@ -156,4 +162,48 @@ public static class ConfigStore
         File.WriteAllText(tmp, JsonSerializer.Serialize(config, Options));
         File.Move(tmp, path, overwrite: true);
     }
+}
+
+/// <summary>
+/// Reads any enum value without throwing: a name this version does not know (for example a setting written by
+/// a newer version) resolves to the enum's default instead of failing the whole configuration load, and a numeric
+/// value is accepted as well. Writing always uses the declared name, so an older version can still read the file
+/// (System.Text.Json ignores members it does not know).
+/// </summary>
+public sealed class LenientEnumConverterFactory : JsonConverterFactory
+{
+    public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;
+
+    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+        (JsonConverter)Activator.CreateInstance(typeof(LenientEnumConverter<>).MakeGenericType(typeToConvert))!;
+}
+
+internal sealed class LenientEnumConverter<T> : JsonConverter<T> where T : struct, Enum
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            var text = reader.GetString();
+            return !string.IsNullOrWhiteSpace(text) && Enum.TryParse<T>(text, ignoreCase: true, out var parsed) ? parsed : default;
+        }
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            try
+            {
+                var number = reader.GetInt64();
+                foreach (var defined in Enum.GetValues<T>())
+                    if (Convert.ToInt64(defined) == number) return defined;
+            }
+            catch (Exception) { }
+        }
+        else if (reader.TokenType != JsonTokenType.Null)
+        {
+            using var _ = JsonDocument.ParseValue(ref reader);   // consume an unexpected shape, keep loading
+        }
+        return default;
+    }
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
 }

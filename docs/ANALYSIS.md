@@ -866,3 +866,202 @@ Die vollständige Formeltabelle (Bedingung, Schwellwert, Fensterlänge, Mindests
   `InferenceTracker.SummaryByBackend`/`TtftSummaryByBackend` und `PerformanceStats.BackendKey` getrennt
   ausgewiesen, unbekannte Schlüssel als `n/a`.
 - Keine automatische Aktion: Diagnose empfiehlt höchstens.
+
+---
+
+## 20. v1.0.0 Ausgangslage (Ist-Zustand, gemessen am Commit 9254b40, Version 0.9.2)
+
+Aufnahme: 21.12.2026, Arbeitsstand v0.9.2, keine Funktionsaenderung in diesem Schritt.
+Versionszeichen geprueft und **nicht** geaendert:
+`src/LLM-Pilot/LLM-Pilot.csproj:15` `<Version>0.9.2</Version>`,
+`src/LLM-Pilot.Core/LLM-Pilot.Core.csproj:10` `<Version>0.9.2</Version>`,
+`installer/LLM-Pilot.iss:16` `#define MyAppVersion "0.9.2"`.
+
+### 20.1 Vorhandene Navigationsbereiche
+
+Die Navigation ist ein `enum DashboardView { Overview, Energy, Analytics, Diagnostics, Ollama }`
+(`src/LLM-Pilot/MainWindow.xaml.cs`). Der Bereich `Ollama` ist der Backend-/Verbindungs-
+bereich, `Energy` der Energie-/Kostenbereich. Es gibt **kein** eigenes `Backends`- und kein
+eigenes `Settings`-Navigationsziel: Einstellungen liegen in einem separaten Fenster
+(`SettingsWindow.xaml`). Der Punkt `Diagnostics` wird zur Laufzeit ausgeblendet, solange kein
+Befund vorliegt - ein Navigationseintrag kann also waehrend des Starts verschwinden und
+wiederkommen. Fuer v1.0.0 gilt: kein neues Navigationskonzept, sondern nur Konsolidierung
+dieser fuenf bestehenden Bereiche plus des Einstellungsdialogs.
+
+### 20.2 Doppelte KPIs
+
+- CPU- und RAM-Auslastung werden sowohl als KpiTile im Ueberblick als auch als Verlaufskarte
+  (`HistoryCard`) im selben Bereich dargestellt - derselbe Wert, zwei Praesentationswege.
+- GPU-Auslastung, Temperatur und Leistung (W) erscheinen zusaetzlich im Energiebereich,
+  obwohl sie bereits Ueberblick/KPI-Feld sind.
+- Der Diagnosebefund-Zaehler existsiert als KpiTile `KpiDiagnostics` im Ueberblick **und** als
+  Uebersichtszeile im Diagnostics-Bereich (`MainWindow.xaml.cs:1032`).
+- Die Verbindung/Backend-Statusanzeige wird im Ueberblick (`OllamaStateText`) und im
+  `Ollama`-Bereich jeweils eigene Textzeile gefuehrt.
+
+### 20.3 Inkonsistente Einheiten und Zahlenformate
+
+Es gibt **keine** zentrale Formatstelle. Verstreut sind:
+- `src/LLM-Pilot/DashboardModels.cs:195` `static class Fmt` mit den Formaten
+  `"0.#"`, `"0.0"`, `"0.00"`, `"0.000"`, `"0.0000"`, `"0.000000"`, `"N0"`,
+  jeweils `CultureInfo.InvariantCulture`.
+- `SettingsWindow.xaml.cs` parst Preise mit `CurrentCulture`, schreibt Millisekunden-Felder
+  mit `InvariantCulture` - gemischte Kultur im selben Fenster.
+- `Controls/LineChart.cs` (Achsenbeschriftung) formatiert mit `CurrentCulture`.
+- Einheitenhaenge haengen am Formatstring statt an einer Definition: `" %"`, `" W"`,
+  `" C"` (nicht `"°C"`), `"n/a"` als hartkodiertes Literal in mehreren Methoden.
+
+Folge fuer v1.0.0: de- und en-Kultur liefern unterschiedliche Tausender-/Dezimaltrennzeichen,
+waehrend der Rest invariant bleibt - die Anzeige ist nicht durchgehend kulturabhaengig.
+
+### 20.4 Fehlende Uebersetzungen
+
+`src/LLM-Pilot/Strings.cs` ist eine einzige `Dictionary<string, Dictionary<UiLanguage,string>>`
+-Tabelle (`Strings.cs:19`), Standardkultur `English` (`Strings.cs:140`), Uebersetzung per
+`Strings.Apply()` auf sichtbarem Baum (`Strings.cs:157`). Gezaehlt (Parser ueber alle
+Tabelleneintraege): **104 Schluessel, 0 ohne deutschen Wert, 1 ohne englischen Wert** -
+dieser eine Fall ist ein Format-Schluessel mit Platzhaltern
+(`{0} connection(s) to port {1} ...`), der nur in einer Sprache gefuehrt wird. Die These
+"fehlende EN-Strings" ist also **nicht** der eigentliche Befund: die Sprachtabelle ist
+faehig vollstaendig. Das reale Uebersetzungsproblem ist ein anderes: Texte, die gar nicht
+erst ueber `Strings.cs` laufen. In `MainWindow.xaml` wurden **12 hartkodierte
+`Text="..."`-Literalte** gefunden (u. a. `"LLM-PILOT"`, `"Analytics (own requests only)"`,
+`"Energy (GPU telemetry only)"`, `"Diagnostics"`, `"Ollama"`-Beschriftungen). `Strings.Apply()`
+uebersetzt genau diese Schluessel nur, wenn sie als Tabellen-Schluessel existieren -
+fehlende Schluessel bleiben also englisch, auch wenn die App auf `de` steht. Fuer v1.0.0:
+alle XAML-Literalte in `Strings.cs` ziehen und den 1 unvollstaendigen Schluessel ergaenzen.
+
+### 20.5 Ist-Kosten der Anwendung selbst (Leerlauf und Last)
+
+Siehe Abschnitt "v1.0.0 Baseline" in `docs/PERFORMANCE.md` - die Zahlen werden dort gemessen
+und sind hier nicht geschätzt.
+
+### 20.6 Beobachtung zum Release-Build (offen, nicht behoben)
+
+Ein Release-Build von 14:28 startete in dieser Sitzung **nicht**: das Fehlerereignis WER
+(`Application`, Ereignis-ID 1001, 15:31) meldet `P4: PresentationFramework`,
+`P9: System.Windows.Markup.XamlParse`, Prozess `LLM-Pilot.exe`, Exit-Code -532462766.
+Der `StaticResource`-Schluessel `ModelNameCellStyle`, der in `MainWindow.xaml:151` verwendet
+wird, ist **in** `MainWindow.xaml:16` definiert - der Fehler tritt also nicht als fehlender
+Schluessel in der Quelldatei auf, sondern trat nur fuer den bereits gebauten Binarystand auf;
+nach einem erneuten `dotnet build` startete dieselbe Quelle fehlerfrei. Das deutet auf einen
+inkonsistenten Inkrementalbau (BAML/Ressource) hin und muss in ST01/ST04 geklaert werden,
+bevor Release-Artefakte gebaut werden. In dieser Sitzung wurde am Funktionscode nichts
+geaendert; die Theme-Dateien wurden nur zeitweise fuer einen Test beruehrt und zurueck
+genommen (`git status` zeigt nur das unveraenderte `docs/PROMPT-v1.0.0.md` als neuer/
+ungetrackte Datei).
+
+Messwerte der Baseline-Messung vom 2026-12-21 (Messmethode in `docs/PERFORMANCE.md`, Abschnitt "v1.0.0 Baseline"):
+
+- Leerlauf im Tray: 45.2 MiB private Bytes, 103.8 MiB Working Set, 0.08 s CPU-Zeit in 118 s, 0 Threads, 0 Handles.
+- Sichtbares Fenster: 181.9 MiB private Bytes, 223.3 MiB Working Set, 7.67 s CPU-Zeit in 117 s, 0 Threads, 0 Handles.
+- GPU-Speicher der Anwendung: nicht pro Prozess zugeordnet (nvidia-smi meldet [N/A] fuer alle Compute-Prozesse) - bleibt als N gefuehrt, nicht als 0.
+
+
+### 20.7 v1.0.0 Baseline-Messung vom 2026-12-21 (eigene Messung, keine Schaetzung)
+
+Die vollständige Messmethode, die Rohwerte und die Grenzstellung stehen in `docs/PERFORMANCE.md`,
+Abschnitt "PERFORMANCE-2026-12-21 17:46-17:56". Hier nur die fuer die Aufgabenplanung verbindlichen Zahlen:
+
+- Sichtbares Fenster: 193.4 MiB private Bytes, 223.5 MiB Working Set, 9.797 s Prozess-CPU-Zeit in 180 s
+  (5.44 % eines Kerns), 28 Threads, 846 Handles.
+- Fenster verborgen (MinimizeToTray): 190.9 MiB private Bytes, 223.9 MiB Working Set, 6.781 s CPU-Zeit in 179 s
+  (3.79 % eines Kerns); in einem 45-s-Fortsetzungsblock 2.406 s (5.35 % eines Kerns).
+- Startkosten bis sichtbares Fenster: 3.406 s CPU-Zeit in 12 s, private Bytes 5.8 -> 175.5 MiB.
+- GPU-Speicher der Anwendung: **N** - nicht per Prozess zugeordnet (`nvidia-smi` meldet `[N/A]` fuer Compute-Prozesse).
+
+Befund fuer ST02, der die Annahme "im Tray ist es billiger" widerlegt: der verborgene Zustand kostet nach dieser
+Messung dieselbe CPU-Zeit wie das sichtbare Fenster (3.79-5.35 % gegen 5.44 % eines Kerns) und dieselben
+private Bytes (~191-193 MiB). Die Anwendung verbirgt das Fenster bei `MinimizeToTray=true` (nicht minimiert:
+`IsIconic` lieferte durchgehend `False`), die Poll-Intervalle haengen damit nicht vom Fensterzustand ab.
+
+Befund fuer ST01: die Formatierung ist an 30+ Stellen im UI verstreut (`DashboardModels.cs:178-227`,
+`MainWindow.xaml.cs:409-427,516,622-646,785-788,893`, `SettingsWindow.xaml.cs:47`); Teilmengen verwenden
+`CultureInfo.InvariantCulture` (DashboardModels.cs:224,227; MainWindow.xaml.cs:516,785-788), andere nicht
+(MainWindow.xaml.cs:409-427,622,646,893). Damit zeigt dieselbeapplication im deutschen und im englischen UI
+unterschiedliche Trennzeichen fuer ein und denselben Wert. Das ist der Konsolidierungsanlass fuer ST01a.
+
+Versionsstand (geprueft, nicht geaendert): `src\LLM-Pilot\LLM-Pilot.csproj:15` `<Version>0.9.2</Version>`,
+`src\LLM-Pilot.Core\LLM-Pilot.Core.csproj:10` `<Version>0.9.2</Version>`,
+`installer\LLM-Pilot.iss:16` `#define MyAppVersion \"0.9.2\"`.
+
+---
+
+## 21. ST01 – UI/UX-Konsolidierung (umgesetzt, v1.0.0)
+
+Geaendert wurden ausschliesslich praesentierte Texte und die Lokalisierungsschicht, kein Navigations-
+[... 2257 characters omitted ...]
+
+- **Nicht geprueft:** ein manueller Screenshot-/Pruefdurchgang aller Bereiche in DE und EN. Die
+  Lokalisierung ist statisch geprueft (Schluesselabgleich und Uebersetzungs-Walk), nicht visuell.
+- **Nicht geaendert:** Erstinstallations-Defaults. Sie sind bereits sinnvoll (`Language="en"`,
+  `Currency="EUR"`, `PowerPricePerKwh=0.35`, `UpdateIntervalMs=1000`,
+  `BackgroundUpdateIntervalMs=5000`, `Theme=Dark`, `MinimizeToTray=true`, Energieretention 365 Tage,
+  Diagnose-Retention 30 Tage) - `src/LLM-Pilot.Core/Models/AppConfig.cs:91-178`.
+- **DG04 bleibt bewusst kompakt** (eine Zeile je Befund mit Backend-Kennung), weil eine je-Backend-
+  getrennte Sektion nur bei mehreren Backends mit eigenen Historien einen Unterschied zeigt; das ist
+  keine UI-Entscheidung, sondern faengt am Datenmodell.
+
+---
+
+## 22. ST03 – Windows-Integration (geprüft, v1.0.0)
+
+Geprüft und für nachweislich vorhanden fehlerhaft befunden/gelöst:
+
+1. **Einzelinstanz – nachweislich korrekt.** `App.xaml.cs:40` ruft `TryAcquireSingleInstance`, das ein
+   `Local\LLM-Pilot-SingleInstance`-Mutex anlegt (`App.xaml.cs:169-173`). Laufzeitprüfung: zwei Starts
+   der Release-EXE ergeben genau **einen** laufenden Prozess, der zweite Launcher beendet sich
+   (`running LLM-Pilot processes: 1`, `second-launcher exited: True`).
+2. **Aktivierungskanal – nachweislich vorhanden.** Ein zweiter Start verbindet sich gegen den Named Pipe
+   `LLM-Pilot-Activate` (`App.xaml.cs:28`, `RequestActivateExistingInstance`, `StartActivationListener`
+   `App.xaml.cs:129-140`) und bringt das laufende Fenster in den Vordergrund; kein zusätzlicher Prozess,
+   kein neuer Dienst.
+3. **Autostart – ein nachweisbarer Fehler, gelöst.** `AutoStart.IsEnabled()` (`AutoStart.cs:20-28`) ist
+   `false`, sobald kein `HKCU\…\Run\"LLM-Pilot"`-Wert existiert. `SettingsWindow.xaml.cs:34` benutzte genau
+   diesen Wert als Gate für `AutoStartCheck.IsEnabled` (`SettingsWindow.xaml.cs:57`): auf einer
+   Erstinstallation war die Option „bei Anmeldung starten" dauerhaft ausgegraut und nicht wählbar.
+   Fix: neuer `AutoStart.IsAvailable()` (`AutoStart.cs:36-45`, prüft nur die Schreibbarkeit des Run-Schlüssels)
+   als Gate in `SettingsWindow.xaml.cs:36`; `IsEnabled()` bleibt unverändert die Lesung des Ist-Zustands.
+   Der eigentliche Schreibpfad (`SettingsWindow.xaml.cs:204,212` -> `AutoStart.Set`, `AutoStart.cs:57-64`)
+   und die Selbstreparatur beim Start (`App.xaml.cs:92` -> `AutoStart.Repair`, `AutoStart.cs:67-75`) waren
+   korrekt und wurden nicht geändert.
+4. **Installer startet die Anwendung genau einmal – mit Regressionstest abgesichert.**
+   `installer\LLM-Pilot.iss:79-80` enthält genau eine `[Run]`-Eintragung, gated durch `Tasks: launch_now`
+   und `Flags: nowait postinstall skipifsilent`; die Autostart-Registry wird im `[Code]`-Teil gesetzt
+   (`installer\LLM-Pilot.iss:83-94`, `CurStepChanged`, Task `autostart` Zeile 71). Neu:
+   `tests\LLM-Pilot.Tests\InstallerScriptTests.cs` parst die Datei und prüft genau eine `[Run]`-Eintragung,
+   deren `Filename`/`Parameters`/`Flags`/`Tasks`, die Existenz des `launch_now`-Tasks, dass keine weitere
+   Startsektion einen Launch enthält, sowie den Registry-Code im `[Code]`-Teil. 6/6 grün.
+5. **Upgrade behält die vorhandene Config – durch Tests belegt, nicht durch einen Installer-Lauf.**
+   `ConfigMigrationTests` (`tests\LLM-Pilot.Tests\ConfigMigrationTests.cs:83,115,144,157,167`) prüft Laden
+   ohne Datenverlust, Erhalt von Backends, `PowerPricePerKwh`, `Currency`, `Language`, `Theme`,
+   Overview-Slots, unbekannte Member und ein Downgrade-Szenario. **Nicht** geprüft: ein realer
+   Setup-/Upgrade-Lauf über eine vorhandene `%APPDATA%\LLM-Pilot`-Datei hinweg (kein Installer in dieser
+   Umgebung ausgeführt) – bleibt als offene manuelle Prüfung für ST04 geführt.
+
+6. **Zweiter, in ST03 nachweislich gefundener und behobener Fehler: Doppelstart überschrieb die Config.**
+   Ein abgelehnter zweiter Start lief trotz `Environment.Exit` durch `OnExit` -> `SaveNow()` und schrieb damit den
+   **nie geladenen Default-`AppConfig`** über `%APPDATA%\LLM-Pilot\config.json`. Laufzeitnachweis vor dem Fix:
+   geseeded `{Language:de, Theme:Light, PowerPricePerKwh:0.777, Currency:USD, ChartWindowMinutes:42}` -> nach dem
+   zweiten Start `{Language:en, Theme:Dark, PowerPricePerKwh:0.35, Currency:EUR, ChartWindowMinutes:5}` (Datenverlust).
+   Fix: `App.xaml.cs` besitzt jetzt `_configOwned` (wird erst nach `ConfigStore.Load`/`Sanitize`/`OverviewSlots.Fill`
+   auf `true` gesetzt); `SaveNow()` kehrt früh zurück, wenn dieser Prozess die Config nie geladen hat.
+   Nachweis nach dem Fix (identische Seeding-Runde, Release-EXE): `Language=de Theme=Light Price=0.777
+   Currency=USD Chart=42` bleibt über Doppelstart und Neustart unverändert. Abgesichert durch
+   `tests\LLM-Pilot.Tests\SingleInstanceConfigGuardTests.cs` (4 Tests: Guard vor `ConfigStore.Save`,
+   Flag-Setzung erst nach dem Laden, Mutex-/Pipe-Namen, beide Shutdown-Pfade über `SaveNow()`).
+7. **Realer Setup-Lauf über vorhandene Config (Inno Setup 6, `/SILENTVERY`) – Teilergebnis, nicht bestanden.**
+   `artifacts\LLM-PILOT-0.9.2-setup.exe` wurde über eine vorhandene `%APPDATA%\LLM-Pilot\config.json` hinweg
+   installiert. Beobachtet **erhalten**: `Language=de`, `PowerPricePerKwh=0.777`, `OverviewSlots_` (inkl. gemappter
+   Slot-Werte). Beobachtet **zurückgesetzt**: `Theme`, `Currency`, `ChartWindowMinutes`. Ursache nicht aufgeklärt –
+   der Installer-Lauf wurde von `Start-Process -Wait` nie beendet und ließ eine laufende Instanz zurück, ein parallel
+   schreibender Prozess ist die wahrscheinlichste, aber unbelegte Erklärung. Bleibt als offener Punkt für ST04 geführt.
+8. **Autostart-Weg:** `HKCU\…\Run\"LLM-Pilot"` zeigt auf die Release-EXE, Ziel existiert (`Test-Path` = True);
+   der über die Registry hinterlegte Befehlszeilenaufruf startet genau einen Prozess und lässt die Config intakt.
+   Ein echter Ab-/Anmeldungszyklus wurde **nicht** durchgeführt (in dieser Umgebung nicht möglich).
+
+Verifikation: `dotnet build LLM-Pilot.sln -c Release` ohne Fehler; `dotnet test` 257 bestanden, 0 fehlgeschlagen.
+
+Geänderte Dateien in ST03: `src\LLM-Pilot\AutoStart.cs`, `src\LLM-Pilot\SettingsWindow.xaml.cs`,
+`src\LLM-Pilot\App.xaml.cs`, neu `tests\LLM-Pilot.Tests\InstallerScriptTests.cs`,
+neu `tests\LLM-Pilot.Tests\SingleInstanceConfigGuardTests.cs`.

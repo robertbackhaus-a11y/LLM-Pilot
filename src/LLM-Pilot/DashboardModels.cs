@@ -17,7 +17,7 @@ public sealed class InstalledModelRow
     public string QuantText => _m.Details?.QuantizationLevel ?? "-";
     public string ParamText => _m.Details?.ParameterSize ?? "-";
     public string ContextText => Fmt.Count(_m.Details?.ContextLength);
-    public string ModifiedText => _m.ModifiedAt is DateTimeOffset d ? d.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "-";
+    public string ModifiedText => Fmt.Modified(_m.ModifiedAt);
 }
 
 /// <summary>Display wrapper for a loaded model row (/api/ps).</summary>
@@ -67,7 +67,7 @@ public sealed class ModelRow
     public string QuantText => (_loaded?.Details ?? _installed?.Details)?.QuantizationLevel ?? "-";
     public string ParamText => (_loaded?.Details ?? _installed?.Details)?.ParameterSize ?? "-";
     public string ContextText => Fmt.Count(_loaded?.ContextLength ?? _installed?.Details?.ContextLength);
-    public string ModifiedText => _installed?.ModifiedAt is DateTimeOffset d ? d.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "-";
+    public string ModifiedText => Fmt.Modified(_installed?.ModifiedAt);
     public string ExpiresText => _loaded?.SecondsUntilExpiry is double s ? Fmt.Duration(s) : "-";
 
     /// <summary>Row actions are only meaningful for the current state.</summary>
@@ -123,7 +123,7 @@ public sealed class DiagnosticFindingRow
         ? Strings.Get(_f.MessageKey)
         : Strings.Get("diag.state.n") + ": " + _f.NotDetermineableReason;
 
-    public string SampleText => _f.SampleCount <= 0 ? "n/a" : _f.SampleCount.ToString();
+    public string SampleText => _f.SampleCount <= 0 ? LLM_Pilot.Core.Formatting.Format.Na : Fmt.Count(_f.SampleCount);
 }
 
 /// <summary>Display wrapper for one completed request LLM-PILOT issued itself (F05).</summary>
@@ -147,7 +147,7 @@ public sealed class InferenceRow
     public string StatusText => _r.Success ? "ok" : "error: " + (_r.Error ?? "unknown");
 
     /// <summary>IA04: raw done_reason as reported by Ollama; "n/a" when the field is missing.</summary>
-    public string DoneReasonText => string.IsNullOrWhiteSpace(_r.DoneReason) ? "n/a" : _r.DoneReason;
+    public string DoneReasonText => string.IsNullOrWhiteSpace(_r.DoneReason) ? LLM_Pilot.Core.Formatting.Format.Na : _r.DoneReason;
 
     /// <summary>IA04: the four-state classification; unknown stays "n/a", never "normal".</summary>
     public string OutcomeText => InferenceOutcome.Label(_r.Outcome, Strings.Current.ToString());
@@ -175,54 +175,57 @@ public sealed class InferenceRow
             : Strings.Get("context basis: measured context[] tokens, window unknown (model not loaded)");
     public string PromptTokensText => Fmt.Count(_r.PromptEvalCount);
     public string CompletionTokensText => Fmt.Count(_r.EvalCount);
-    public string GenTokensPerSecText => _r.GenerationTokensPerSecond is double g ? g.ToString("0.#") : "n/a";
-    public string PromptTokensPerSecText => _r.PromptTokensPerSecond is double p ? p.ToString("0.#") : "n/a";
+    public string GenTokensPerSecText => Fmt.Tps(_r.GenerationTokensPerSecond);
+    public string PromptTokensPerSecText => Fmt.Tps(_r.PromptTokensPerSecond);
     /// <summary>
     /// IA06: time to first content chunk; "n/a" for non-streaming requests, which never deliver a first chunk.
     /// It is shown separately from the load and total durations.
     /// </summary>
-    public string TtftText => _r.FirstTokenMs is double ms ? ms.ToString("0.#") + " ms" : "n/a";
+    public string TtftText => Fmt.Ms(_r.FirstTokenMs);
 
-    public string TotalText => _r.TotalSeconds is double t ? t.ToString("0.00") + " s" : "n/a";
-    public string LoadText => _r.LoadSeconds is double l ? l.ToString("0.00") + " s" : "n/a";
-    public string WhenText => DateTime.Now.ToString("HH:mm:ss");
+    public string TotalText => Fmt.Seconds(_r.TotalSeconds);
+    public string LoadText => Fmt.Seconds(_r.LoadSeconds);
+    public string WhenText => LLM_Pilot.Core.Formatting.Format.Time(DateTime.Now);
 
     /// <summary>IA06: "streamed" / "non-streaming" marker so the TTFT column is not read as missing data.</summary>
     public string StreamText => _r.Streamed ? "stream" : "no stream";
 }
 
-/// <summary>Formatting helpers shared by the dashboard rows; unknown values stay "n/a".</summary>
+/// <summary>
+/// ST01: thin facade over <see cref="LLM_Pilot.Core.Formatting.Format"/>, kept so that the existing call sites in
+/// the UI layer do not change. Every unit and number format is defined once, in Core.Formatting.Format;
+/// this class only forwards. Missing values stay "n/a" and are never rendered as 0.
+/// </summary>
 public static class Fmt
 {
-    public static string Bytes(long? bytes) => bytes is long b
-        ? b >= 1073741824 ? (b / 1073741824.0).ToString("0.0") + " GiB"
-        : (b / 1048576.0).ToString("0") + " MiB"
-        : "n/a";
+    public static string Bytes(long? bytes) => LLM_Pilot.Core.Formatting.Format.Bytes(bytes);
 
-    public static string Count(long? n) => n is long v ? v.ToString("N0") : "n/a";
+    public static string Count(long? n) => LLM_Pilot.Core.Formatting.Format.Count(n);
+
+    public static string Count(int? n) => LLM_Pilot.Core.Formatting.Format.Count(n);
 
     /// <summary>IA04: a rate as percentage; "n/a" when there is no sample (never 0 for "no data").</summary>
-    public static string Rate(double? value) => value is double v ? $"{v * 100.0:0.0}%" : "n/a";
+    public static string Rate(double? value) => LLM_Pilot.Core.Formatting.Format.Rate(value);
 
-    public static string Duration(double seconds)
-    {
-        if (seconds <= 0) return "off";
-        if (seconds < 60) return seconds.ToString("0") + " s";
-        if (seconds < 3600) return (seconds / 60).ToString("0.#") + " min";
-        return (seconds / 3600).ToString("0.#") + " h";
-    }
+    public static string Duration(double? seconds) => LLM_Pilot.Core.Formatting.Format.Duration(seconds);
 
-    public static string Pct(double? value) => value is double v ? v.ToString("0.#") + " %" : "n/a";
+    public static string Pct(double? value) => LLM_Pilot.Core.Formatting.Format.Pct(value);
 
-    public static string Watts(double? value) => value is double v ? v.ToString("0.0") + " W" : "n/a";
+    public static string Watts(double? value) => LLM_Pilot.Core.Formatting.Format.Watts(value);
 
-    public static string Temp(double? value) => value is double v ? v.ToString("0") + " C" : "n/a";
+    public static string Temp(double? value) => LLM_Pilot.Core.Formatting.Format.Temp(value);
 
-    public static string Mhz(int? value) => value is int v ? v.ToString("N0") + " MHz" : "n/a";
+    public static string Mhz(int? value) => LLM_Pilot.Core.Formatting.Format.Mhz(value);
 
     /// <summary>v0.9.0: throughput value; "n/a" when there is no sample (never 0 for "no data").</summary>
-    public static string Tps(double? value) => value is double v ? v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : "n/a";
+    public static string Tps(double? value) => LLM_Pilot.Core.Formatting.Format.Tps(value);
 
     /// <summary>v0.9.0: duration in milliseconds; "n/a" when there is no sample (never 0 for "no data").</summary>
-    public static string Ms(double? value) => value is double v ? v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : "n/a";
+    public static string Ms(double? value) => LLM_Pilot.Core.Formatting.Format.Ms(value);
+
+    public static string Seconds(double? value) => LLM_Pilot.Core.Formatting.Format.Seconds(value);
+
+    public static string Price(double? value, string? currency) => LLM_Pilot.Core.Formatting.Format.Price(value, currency);
+
+    public static string Modified(DateTimeOffset? value) => LLM_Pilot.Core.Formatting.Format.Modified(value);
 }

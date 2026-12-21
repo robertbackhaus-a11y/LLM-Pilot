@@ -3,6 +3,33 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [1.0.0] - 2026-12-21
+
+### Added
+- **ST01 UI/UX consolidation**: shared presentation helpers in `src/LLM-Pilot.Core/Formatting/Format.cs`
+  (one place for number formats, units, currency and culture), a single navigation source for the
+  section titles, and the previously dead resource keys are now used; DE/EN strings completed
+  (`src/LLM-Pilot/Strings.cs`).
+- **ST02 resource efficiency**: `src/LLM-Pilot.Core/Metrics/PollingCadence.cs` decides the UI and
+  background cadence as a pure function of the window state, so a hidden/minimized window polls less;
+  persisted histories are bounded by the configured retention settings.
+- **Configuration compatibility**: `AppConfig` and `BackendEndpointConfig` capture unknown JSON members
+  (`JsonExtensionData`) and write them back unchanged, so saving never discards data stored by a newer
+  version and a downgrade still reads the file it understands (`tests/LLM-Pilot.Tests/ConfigMigrationTests.cs`).
+- **Regression tests**: `FormatTests`, `NavigationNamingTests`, `RetentionAndCadenceTests`,
+  `SingleInstanceConfigGuardTests`, `InstallerScriptTests` (pins the single `[Run]` launch entry).
+- **Documentation**: `docs/ST01-UIUX-CONSOLIDATION.md`, `docs/PROMPT-v1.0.0.md`, new sections in
+  `docs/ANALYSIS.md`, `docs/DATA-SOURCES.md`, `docs/PERFORMANCE.md`.
+
+### Fixed
+- **Autostart option was permanently disabled on a first install**: the settings dialog gated the
+  checkbox on `AutoStart.IsEnabled()`; it is now gated on `AutoStart.IsAvailable()`.
+
+### Changed
+- Version set to 1.0.0 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj`,
+  `installer/LLM-Pilot.iss`, `build.cmd` and the README version line. ROADMAP: DG04/DG05 wired into the
+  UI, ST03 verified end-to-end.
+
 ## [0.9.2] - 2026-12-22
 
 ### Fixed

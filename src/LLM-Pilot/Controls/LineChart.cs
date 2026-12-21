@@ -267,7 +267,8 @@ public class LineChart : FrameworkElement
     {
         var a = Math.Abs(value);
         string format = a >= 100 ? "0" : a >= 10 ? "0.#" : "0.##";
-        return value.ToString(format, CultureInfo.CurrentCulture);
+        // ST01: axis labels follow the UI culture, not the OS culture, via the central Format.
+        return LLM_Pilot.Core.Formatting.Format.Number(value, format);
     }
 
     private Brush? TryBrush(string key)

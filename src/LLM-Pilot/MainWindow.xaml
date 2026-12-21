@@ -46,9 +46,10 @@
                 <TextBlock DockPanel.Dock="Left" Text="LLM-PILOT" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
                 <TextBlock x:Name="SubtitleText" DockPanel.Dock="Left" Margin="12,4,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
-                <!-- UX05/IA01: the navigation area is always visible - all four tabs stay on screen in the
-                     fixed order "Übersicht -> Energie & Kosten -> Analytics -> Ollama"; the active tab is
-                     highlighted instead of being swapped for a "back" button. -->
+                <!-- UX05/IA01: the navigation area is always visible - all tabs stay on screen in the
+                     fixed order "Overview -> Energy & Costs -> Diagnostics -> Analytics -> Backends -> Settings";
+                     the active tab is highlighted instead of being swapped for a "back" button.
+                     ST01/N1: the area is named "Backends" everywhere (button, handler, view enum). -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="OverviewButton" Content="Overview" Click="OverviewView_Click"
                             ToolTip="Show the hardware overview: KPIs, live history and client connections"/>
@@ -61,7 +62,7 @@
                             ToolTip="Runtime diagnostics: confirmed state, suspected cause or not determineable (N)"/>
                     <Button x:Name="AnalyticsButton" Content="Analytics" Click="AnalyticsView_Click"
                             ToolTip="Show the analytics view: own inference requests, sample size, n/a rules"/>
-                    <Button x:Name="OllamaButton" Content="Backends" Click="OllamaView_Click"
+                    <Button x:Name="BackendsButton" Content="Backends" Click="BackendsView_Click"
                             ToolTip="Show the Ollama connection status and the model tables"/>
                     <Button x:Name="SettingsButton" Style="{StaticResource PrimaryButtonStyle}" Content="Settings" Click="Settings_Click"
                             ToolTip="Endpoint, intervals, language, theme, tray, autostart, energy and filters"/>

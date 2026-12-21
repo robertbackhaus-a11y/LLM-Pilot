@@ -27,6 +27,22 @@ internal static class AutoStart
         catch (Exception) { return false; }
     }
 
+    /// <summary>
+    /// True when the HKCU Run key can be written on this machine. This is the condition for the
+    /// settings dialog to offer the autostart option at all: <see cref="IsEnabled"/> is false on a
+    /// first run (no entry yet), and using it to gate the checkbox would make autostart
+    /// unreachable for every user who never had an entry.
+    /// </summary>
+    public static bool IsAvailable()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
+            return key is not null;
+        }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>Executable path the Run entry points at, or null when no entry exists.</summary>
     public static string? RegisteredPath()
     {

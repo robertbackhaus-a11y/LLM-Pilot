@@ -747,3 +747,69 @@ sondern bleibt **N** mit Grund (`NotDetermineableReason`).
    `LLM-Pilot.Core` implementiert und getestet (`tests/LLM-Pilot.Tests/RuntimeDiagnosticsTests.cs`), aber
    noch nicht in der UI verdrahtet - als offener Punkt in `ROADMAP.md` gepflegt, nicht als sichtbare Funktion
    beworben.
+
+## 13. v1.0.0 – Config-Migration, Unbekannte Felder und Downgrade-Garantie (verbindlich)
+
+Die Konfiguration liegt als eine JSON-Datei unter `%APPDATA%\LLM-Pilot\config.json`
+(`ConfigStore.DefaultPath`, `src/LLM-Pilot.Core/Config/ConfigStore.cs:26-27`). Die folgenden Regeln sind
+bindend und durch Tests belegt (`tests/LLM-Pilot.Tests/ConfigMigrationTests.cs`, 5 Tests; zusätzlich
+`ConfigStoreTests.cs`, `BackendConfigMigrationTests.cs).
+
+### 13.1 Lesbare History (v0.8.0 -> v0.9.x -> v1.0.0)
+
+| Feldgruppe | eingefuehrt in | Verhalten beim Laden einer aelteren Datei |
+|---|---|---|
+| `OllamaEndpoint`, `BackendKind`, `UpdateIntervalMs`, `PowerPricePerKwh`, `Currency`, `Language`, `Theme`, `TrayDisplay`, `OverviewSlots_` | v0.8.0 | unveraendert uebernommen; `Sanitize` begrenzt nur nachweislich unsinnige Werte (`ConfigStore.cs:47`) |
+| `Backends[]` (Id/Name/Kind/Endpoint/Active) | v0.9.0 | fehlt der Member (v0.8.0-Datei), wird er aus `OllamaEndpoint` erzeugt und als aktives Backend gefuehrt (`MigrateBackends`, `ConfigStore.cs:76`) - idempotent: ein zweiter Aufruf aendert nichts |
+| `Diagnostic*`-Schwellwerte | v0.9.0 | fehlen sie, gelten die Defaulte der Klasse; vorhandene Werte werden **nie** ueberschrieben |
+
+Eine v0.9.x-Datei (inkl. v0.8.0-Herkunft) wird damit ohne Exception gelesen; keine Instanz-Einstellung
+(Endpunkt, Intervalle, Preise, Währung, Sprache, Theme, Overview-Slots) wird beim Upgrade verworfen.
+
+### 13.2 Unbekannte Felder: erhalten, nicht abgebrochen
+
+1. **Unbekannte JSON-Member der Anwendung** landen in `AppConfig.ExtensionData` (`AppConfig.cs:186`, `[JsonExtensionData]`)
+   und in `BackendEndpointConfig.ExtensionData` (`AppConfig.cs:60`) und werden von `ConfigStore.Save`
+   (`ConfigStore.cs:158`) unveraendert zurueck geschrieben. Ein Feld, das eine neuere Version geschrieben hat,
+   ueberlebt also einen Lauf mit dieser Version - und ein Downgrade auf v0.9.2 findet weiterhin jeden Member,
+   den diese Version kennt (System.Text.Json ignoriert unbekannte Member beim Lesen).
+2. **Unbekannte Enum-Werte** (z. B. ein kuenftiges `TrayDisplay`- oder `Theme`-Token) fuehren nicht mehr zum
+   Abbruch des Ladens: `LenientEnumConverterFactory` (`ConfigStore.cs:173-207`) mappt einen nicht auffindbaren
+   Wert auf den Default des Typs, statt eine `JsonException` zu werfen. Der unbekannte Wert selbst bleibt als
+   Member der `ExtensionData`-Sammlung erhalten und geht beim Speichern nicht verloren.
+3. **Zahlen als String** (`"UpdateIntervalMs": "2000"`, von einer handbearbeiteten Datei) werden gelesen:
+   `JsonNumberHandling.AllowReadingFromString` (`ConfigStore.cs:22`), Membernamen case-insensitive
+   (`ConfigStore.cs:21`).
+4. **Eine syntaktisch defekte oder fremde Datei** fuehrt zu `null` (`ConfigStore.cs:29-45`); `App.xaml.cs:51`
+   ersetzt sie durch Defaults. Die Datei wird vorher als `config.json.defekt` gesichert
+   (`ConfigStore.cs:41`) - Benutzerdaten werden nie stillschweigend ueberschrieben.
+
+### 13.3 Grenzen dieser Zusage (was hier NICHT garantiert wird)
+
+1. **Halb halbe Feldinhalte werden gegeraet, nicht rekonstruiert.** Wird ein bekannter Member mit einem fuer
+   seinen Typ unpassenden Wert gelesen (z. B. `"PowerPricePerKwh": "abc"`), faellt `Load` auf `null` zurueck
+   und die Anwendung startet mit Defaults; die Originaldatei liegt als `.defekt` vor. Eine Teillektuere
+   (Feld fuer Feld mit Einzel-Rueckfall) ist bewusst nicht implementiert.
+2. **Ein Downgrade auf v0.9.2 verwirft keine *bekannten* Daten, aber unbekannte Member dieser aelteren Version
+   bleiben fuer sie unsichtbar.** v0.9.2 liest die Datei, kennt die neuen Member nicht und schreibt sie beim
+   Speichern nicht zurueck - der Verlust entsteht in der aelteren Version, nicht in v1.0.0. Die Garantie dieser
+   Version lautet: sie erfindet, ignoriert oder ueberschreibt keine Werte, die sie versteht.
+3. **Keine Schema-Versionierung, keine Migration ueber Dateiformate hinweg.** Es gibt keinen `schemaVersion`
+   Member und keine Konvertierung von `config.json` in andere Formate; Migration bedeutet hier ausschliesslich
+   das Nachfuellen fehlender Member (`MigrateBackends`, `Sanitize`).
+4. **Nur `config.json` ist abgedeckt.** `energy-history.json`, `metrics-history.json`,
+   `inference-samples.json`, `benchmarks.json` und `diagnostic-history.json` haben eigene Stores mit eigener
+   Retention (Abschnitte 6.2, 6.3, 9.5, 12.3); die Regeln aus 13.2 gelten fuer sie nicht.
+5. **Nicht live gegen eine v0.8.0-Datei geprueft.** Die Migrationsaussage ist durch die Tests
+   `ConfigMigrationTests.V080HeritageConfig_Loads_And_Migrates_To_Backend_List_Without_Losing_Settings` und
+   `V09xConfig_Loads_WithoutLoss_And_UnknownMembers_Survive_A_ReSave` belegt (Feldinhalte aus dem jeweiligen
+   Release-Stand), nicht durch einen Lauf gegen eine auf einer v0.8.0-Installation erzeugte Datei.
+
+
+## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen
+
+Die folgenden Aussagen sind **nicht** durch einen Lauf in dieser Umgebung belegt und bleiben als offen gefuehrt:
+
+1. **Kein realer Setup-/Upgrade-Lauf.** Dass ein Upgrade die vorhandene Config behaelt, ist nur ueber die Tests `ConfigMigrationTests` (Laden/Speichern einer JSON-Datei) belegt, nicht ueber einen Inno-Setup-Lauf ueber eine existierende `%APPDATA%\LLM-Pilot`-Datei hinweg.
+2. **Kein Abmelde-/Anmelde-Durchgang.** Der Autostart-Weg `HKCU\…\Run\"LLM-Pilot"` (`AutoStart.cs:17-18,57-64`) wurde nur als Registry-Wert geprueft; ein echter Ab-/Anmeldungszyklus ist nicht durchgefuehrt.
+3. **Tray-Text ist kosmetisch.** Der Tray-Tooltip wird alle 1500 ms aus `TrayStatusText()` gesetzt (`App.xaml.cs:76-83`); ein Fehler dort wird verschluckt und erzeugt keinen Befund.

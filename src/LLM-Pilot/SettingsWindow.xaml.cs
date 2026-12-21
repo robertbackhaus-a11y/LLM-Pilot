@@ -31,7 +31,9 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _source = source;
         _working = ConfigStore.Clone(source);
-        try { _autostartAvailable = AutoStart.IsEnabled(); } catch { _autostartAvailable = false; }
+        // Gate on writability of the HKCU Run key, not on "an entry already exists":
+        // IsEnabled() is false on a first run, which used to disable the option for good.
+        try { _autostartAvailable = AutoStart.IsAvailable(); } catch { _autostartAvailable = false; }
         LoadValues();
         Strings.Apply(this);
         SourceInitialized += (_, _) => ApplyTheme(_working.Theme);

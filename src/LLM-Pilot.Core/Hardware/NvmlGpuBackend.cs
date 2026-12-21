@@ -138,8 +138,15 @@ public sealed class NvmlGpuBackend : IHardwareBackend
 
     private GpuSnapshot ReadDevice(IntPtr dev, GpuSnapshot gpu)
     {
-        int? util = Try(out NvmlNative.Utilization u, () => NvmlNative.nvmlDeviceGetUtilizationRates(dev, out u)) ? (int?)u.Gpu : null;
-        int? memUtil = Try(out NvmlNative.Utilization u2, () => NvmlNative.nvmlDeviceGetUtilizationRates(dev, out u2)) ? (int?)u2.Memory : null;
+        // ST02: nvmlDeviceGetUtilizationRates returns both values in one call; the previous code
+        // called it twice per device per tick, which doubled the NVML query count for this metric.
+        int? util = null;
+        int? memUtil = null;
+        if (Try(out NvmlNative.Utilization u, () => NvmlNative.nvmlDeviceGetUtilizationRates(dev, out u)))
+        {
+            util = (int?)u.Gpu;
+            memUtil = (int?)u.Memory;
+        }
 
         ulong? total = null, used = null, free = null;
         if (Try(out NvmlNative.Memory m, () => NvmlNative.nvmlDeviceGetMemoryInfo(dev, out m)))

@@ -25,6 +25,11 @@ public partial class App : Application
     private DispatcherTimer? _saveTimer;
     private DispatcherTimer? _trayTimer;
     private volatile bool _exiting;
+    // True only when this process owns the single-instance mutex and loaded the configuration.
+    // A refused second start must never write the config file: it holds only defaults, and
+    // saving them would silently reset the running instance's settings (theme, language,
+    // energy price, overview slots) on every duplicate start.
+    private volatile bool _configOwned;
     // Cross-instance activation channel: a second start connects to this pipe and asks the
     // running instance to show its dashboard instead of being refused silently.
     private const string ActivatePipeName = "LLM-Pilot-Activate";
@@ -51,6 +56,7 @@ public partial class App : Application
         _config = ConfigStore.Load(ConfigStore.DefaultPath) ?? new AppConfig();
         ConfigStore.Sanitize(_config);
         OverviewSlots.Fill(_config);
+        _configOwned = true;
         SaveNow();
 
         if (e.Args.Contains("--selftest"))
@@ -270,6 +276,7 @@ public partial class App : Application
 
     private void SaveNow()
     {
+        if (!_configOwned) return;
         try { ConfigStore.Save(_config, ConfigStore.DefaultPath); }
         catch { /* surfaced in the UI once a status channel exists */ }
     }

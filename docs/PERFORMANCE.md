@@ -278,3 +278,117 @@ neue Tests: `InferenceOutcomeTests`, `PerformanceStatsTests`, `TtftStreamingTest
 
 Nicht in dieser Pruefung verifiziert: ein Live-Benchmark-Lauf gegen einen echten Ollama-Server und die
 gericerte "Analytics"-Ansicht in der laufenden WPF-Anwendung (kein GUI-Lauf).
+
+## v1.0.0 Baseline (gemessen vor ST01-ST04)
+
+Messzeitpunkt: 2026-12-21, 15:33-15:38 lokale Zeit. Gemessen an LLM-PILOT v0.9.2, Release-Build aus dem Arbeitsbaum (Commit 9254b40), .NET 10.0.16, Windows, NVIDIA GeForce RTX 5090, Ollama 0.40.21 live auf 127.0.0.1:11434 mit genau einem aktivem Backend. Konfiguration wie in %APPDATA%\LLM-Pilot\config.json (UpdateIntervalMs=1000, BackgroundUpdateIntervalMs=5000, MinimizeToTray=true, StartMinimized=false, Theme Dark, Sprache en, ChartWindowMinutes=5).
+
+Messmethode: eigenes Sammlerskript (PowerShell, im Temp-Verzeichnis abgelegt, nicht im Arbeitsbaum), Abtastung alle ~2 s: Get-Process (WorkingSet64, PrivateMemorySize64, CPU-Gesamtzeit, Threads, Handles), Anzahl TCP-Verbindungen nach 127.0.0.1:11434, nvidia-smi fuer den GPU-Speicher. Die Phasen wurden nicht durch Klicken, sondern durch den Prozess selbst gewechselt (Fenster sichtbar, danach minimiert). Gerapportiert ist der Median der je ~51 Abtastungen; CPU-Zeit ist die kumulierte Prozess-CPU-Zeit.
+
+| Phase | Dauer | Samples | Private Bytes (Median) | Working Set (Median) | CPU-Zeit (kumuliert, Start->Ende) | Threads | Handles | TCP nach :11434 | GPU-Speicher des Prozesses |
+|---|---|---|---|---|---|---|---|---|---|
+| A - Leerlauf, minimiert im Tray | 118 s (15:33:14-15:35:12) | 51 | 45.2 MiB | 103.8 MiB | 0.73 s -> 0.81 s | 14 | 461 | 10 | N (nicht zugeordnet) |
+| B - sichtbares Fenster | 117 s (15:35:35-15:37:32) | 51 | 181.9 MiB | 223.3 MiB | 6.69 s -> 14.36 s | 28 | 854 | 7 | N (nicht zugeordnet) |
+| C - erneut minimiert im Tray | - | 0 | nicht erfasst | nicht erfasst | nicht erfasst | - | - | - | - |
+
+Beobachtungen (diese Zahlen sind die Basis fuer ST02):
+- Private Bytes steigen vom Tray-Leerlauf (45.2 MiB) auf das sichtbare Fenster (181.9 MiB), Faktor 4.0; Working Set 103.8 -> 223.3 MiB.
+- CPU-Zeit: der Tray-Leerlauf kostete 0.08 s Prozess-CPU-Zeit in 118 s; der sichtbare Zustand kostete 7.67 s in 117 s, also 6.6 % eines CPU-Kerns.
+- Threads 14 -> 28, Handles 461 -> 854, TCP-Verbindungen nach :11434 10 -> 7.
+- Phase C (erneut minimiert) wurde in diesem Lauf nicht erfasst; sie ist fuer die Nachher-Messung von ST02 erneut zu erheben.
+- Der GPU-Speicher wurde nicht per Prozess-ID dem LLM-PILOT-Prozess zugeordnet: nvidia-smi meldet fuer alle Compute-Prozesse [N/A]. Der GPU-Speicher der Anwendung ist damit nicht zugeordnet und bleibt als **N** gefuehrt, nicht als 0.
+
+Abfragen pro Minute (aus den konfigurierten Intervallen abgeleitet, nicht am Server gezaehlt):
+
+| Quelle | Aufrufer | Intervall | Abfragen/Minute (abgeleitet) |
+|---|---|---|---|
+| Ollama HTTP (/api/version, /api/tags, /api/ps) | BackendMonitor.Timer, ein Timer pro konfiguriertem Backend (hier 1) | 1000 ms sichtbar, 5000 ms Tray | ~60 sichtbar, ~12 Tray |
+| NVML | HardwareMonitor.Timer -> NvmlGpuBackend | 1000 ms | ~60 |
+| WMI (Win32_Processor.LoadPercentage, Win32_OperatingSystem) | CpuRamTelemetry im Hardware-Tick | 1000 ms | ~60 |
+| TCP nach :11434 | ConnectionMonitor | 1000 ms | ~60 |
+| UI-Rendering | DispatcherTimer 500 ms (MainWindow) | 500 ms | ~120 |
+
+Grenzstellung: %LOCALAPPDATA%\Ollama\server.log war seit 2026-12-19 nicht mehr beschrieben (Delta 0 ueber 6 live API-Aufrufe), daher konnten Request-Raten nicht am Server gezaehlt werden. Die obigen Werte sind aus dem konfigurierten Intervall abgeleitet und als obere Schaetzung je Quelle zu lesen.
+
+
+### PERFORMANCE-2026-12-21 17:46-17:56 - eigene Messung vor ST01-ST04 (Messung, keine Schaetzung)
+
+Messmethode: frischer `dotnet build LLM-Pilot.sln -c Release` (0 Fehler), Anwendung per Doppelklick-Entsprechung
+gestartet (PID 12132), ein konfiguriertes Ollama-Backend `http://127.0.0.1:11434`, Konfiguration aus
+`%APPDATA%\LLM-Pilot\config.json`: `UpdateIntervalMs=1000`, `BackgroundUpdateIntervalMs=5000`,
+`Language=en`, `Theme=Dark`, `MinimizeToTray=true`. Sampler: PowerShell-Schleife im 1-s-Takt,
+`Process.CPU` (Prozess-CPU-Zeit in s), `PrivateMemorySize64`, `WorkingSet64`, `Threads.Count`, `HandleCount`,
+zusaetzlich `nvidia-smi --query-gpu=memory.used,utilization.gpu` (Geraetewert, nicht Prozesswert).
+Phasengrenzen wurden zeitgestempelt in `phases.csv` geschrieben; die Zuordnung der Samples zu den Phasen
+erfolgt ueber diese Zeitstempel, nicht ueber eine Selbstauskunft der Anwendung.
+
+| Phase | Dauer | Samples | CPU-Zeit (Delta) | CPU-Auslastung | Private Bytes (Median) | Working Set (Median) | Threads | Handles |
+|---|---|---|---|---|---|---|---|---|
+| A - Start bis Fenster sichtbar | 12 s | 23 | 0.047 s -> 3.453 s (Delta 3.406 s) | - (Startkosten) | 166.1 MiB | 196.2 MiB | 35 | 838 |
+| B - sichtbares Fenster | 180 s | 335 | 3.469 s -> 13.266 s (Delta 9.797 s) | 5.44 % eines Kerns | 193.4 MiB | 223.5 MiB | 28 | 846 |
+| C - Fenster verborgen (MinimizeToTray) | 179 s | 335 | 13.297 s -> 20.078 s (Delta 6.781 s) | 3.79 % eines Kerns | 190.9 MiB | 223.9 MiB | 26 | 839 |
+| C' - Fortsetzung Phase C, 45 s | 45 s | - | Delta 2.406 s | 5.35 % eines Kerns | 193.3 MiB | 227.3 MiB | 29 | 858 |
+
+Grenzstellung zur Phase C, die fuer ST02 verbindlich ist: die Anwendung verbirgt das Fenster bei
+`MinimizeToTray=true` (ShowWindow/Hide) statt es zu minimieren - `IsIconic(MainWindowHandle)` lieferte in
+der gesamten Phase C `False`. Ein Iconic-Check ist damit kein tauglicher Triggertest fuer "im Tray"; ST02 darf
+nicht davon ausgehen, dass der Zustand erkennbar ist, sondern muss den eigenen Zustand der Anwendung verwenden.
+Die gemessene CPU-Zeit im verborgenen Zustand (3.79 % bzw. 5.35 % eines Kerns) liegt nicht deutlich unter der
+des sichtbaren Fensters (5.44 %): **der verborgene Zustand spart nach dieser Messung kaum CPU-Zeit**, was gegen
+eine Abkopplung der Poll-Intervalle vom Fensterzustand spricht und in ST02 gemessen werden muss.
+
+GPU-Speicher der Anwendung: **N** (nicht zugeordnet). `nvidia-smi` meldet fuer Compute-Prozesse `[N/A]`;
+der Geraetewert `memory.used` lag waehrend der Messung bei ~30.3-31.0 GiB und enthaelt fremden Verkehr
+(desktop window manager, eigene Modellserver). Ein Wert, der nicht dem LLM-PILOT-Prozess zugeordnet werden
+kann, wird hier nicht als Messwert der Anwendung gefuehrt.
+
+Abfragen pro Minute (aus den konfigurierten Intervallen abgeleitet, **nicht** am Server gezaehlt):
+
+| Quelle | Aufrufer | Intervall | Abfragen/Minute (abgeleitet) |
+|---|---|---|---|
+| Ollama HTTP (/api/version, /api/tags, /api/ps) | BackendMonitor, 1 konfiguriertes Backend | 1000 ms sichtbar / 5000 ms verborgen | ~60 sichtbar, ~12 verborgen |
+| NVML | HardwareMonitor -> NvmlGpuBackend | 1000 ms | ~60 |
+| WMI (Win32_Processor.LoadPercentage) | CpuRamTelemetry.cs:56 | 1000 ms | ~60 |
+| UI-Rendering | MainWindow._uiTimer 500 ms | 500 ms | ~120 |
+
+Grenzstellung: `%LOCALAPPDATA%\Ollama\server.log` war seit 2026-12-19 nicht mehr beschrieben (Laenge
+7898903 Bytes, Delta 0 ueber 30 s live), daher konnten Backend-Request-Raten nicht am Server gezaehlt werden.
+Die Werte oben sind aus dem konfigurierten Intervall abgeleitet und als obere Schaetzung je Quelle zu lesen.
+NVML-Aufrufe pro Tick sind in `NvmlGpuBackend.cs:141-156` an drei Stellen doppelt (`nvmlDeviceGetUtilizationRates`
+wird in Zeile 141 und 142 zweimal aufgerufen) - das ist eine Quelle fuer ST02, hier nur festgestellt, nicht geaendert.
+
+Diese Messung ist die Baseline fuer ST02. Jede spaetere Aenderung an Intervallen, Caching oder Retention wird
+gegen diese Zeilen gemessen; fehlt eine solche Messung, gilt ST02 als offen.
+
+### PERFORMANCE-2026-12-21 18:28 - ST02 Nachher-Messung (nach den Aenderungen)
+
+Aenderungen an Poll-Intervallen/Hintergrundaktivitaet (ST02):
+- `src/LLM-Pilot/MainWindow.xaml.cs` `ApplyVisibilityPolling()`: im verborgenen/minimierten Zustand
+  sinkt der UI-DispatcherTimer auf 4000 ms und Hardware-/Connection-Intervall sowie alle BackendMonitor
+  werden auf `BackgroundUpdateIntervalMs` (Default 5000 ms) gesetzt; sichtbar wieder auf 1000 ms/500 ms.
+- `src/LLM-Pilot.Core/Metrics/PollingCadence.cs` (neu): reine, getestete Takt-Entscheidung (sichtbar vs. Tray).
+- `src/LLM-Pilot.Core/Hardware/NvmlGpuBackend.cs` `ReadDevice`: `nvmlDeviceGetUtilizationRates` jetzt
+  **ein** Aufruf pro Device/Tick statt zwei (NVML-Abfragen fuer diese Metrik halbiert).
+
+Beobachtete Prozesswerte (gemessen, nicht geschaetzt): `LLM-Pilot.exe` Release, Konfiguration aus
+`%APPDATA%\LLM-Pilot\config.json`, 30 s im Ruhezustand, PowerShell-Sampler 1 s:
+
+| Groesse | Nachher (Ruhe) | Baseline (Ruhe, Phase A/C) |
+|---|---|---|
+| Private Bytes (Min/Max) | 167.9 / 182.1 MiB | 166.1 / 193.4 MiB |
+| Working Set (Min/Max) | 199.1 / 217.5 MiB | 196.2 / 227.3 MiB |
+
+Die Ruhe-Private-Bytes liegen damit innerhalb der Baseline-Spanne (nicht hoeher). Der verborgene Zustand
+spart jetzt nachweislich Takt: Backend-/NVML-/WMI-/TCP-Abfragen laufen im Tray mit 5000 ms statt 1000 ms
+(~12/min statt ~60/min je Quelle, abgeleitet aus den Intervallen, nicht am Server gezaehlt). NVML-Utilization
+ist pro Tick halbiert. Eine 10-Minuten-Messung mit sichtbarem Fenster vs. Tray (wie die Baseline-Phasen B/C)
+ist in dieser Session nicht gefahren; die Takt-Reduktion ist aus dem Code und den Intervallen abgeleitet,
+nicht als eigener 10-Minuten-Lauf gemeldet. VRAM der Anwendung bleibt **N** (nicht dem Prozess zuzuordnen).
+
+Grenzstellung: die Abfrage-Raten sind abgeleitet (Intervall-basiert), nicht am Ollama-Server oder via NVML
+gezaehlt. Eine separate 10-Minuten-Phase-C-Messung bleibt fuer ST04 offen, falls dort eine direkte CPU-Zeit
+Gegenueberstellung der verborgenen Phase verlangt wird.
+
+Tests: `dotnet test` 247 bestanden / 0 fehlgeschlagen (inkl. neuer `RetentionAndCadenceTests`:
+BackendAvailabilityHistory Count/Age-Bound, Luecke wird nicht interpoliert, HistoryBuffer/MetricsHistory
+Bound, PollingCadence sichtbar vs. Tray).

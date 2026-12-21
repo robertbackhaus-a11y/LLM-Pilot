@@ -28,6 +28,14 @@ public partial class MainWindow : Window
     private readonly HardwareMonitor _hardware;
     private readonly OllamaMonitor _ollama;
     private readonly DispatcherTimer _uiTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    /// <summary>
+    /// ST02: the UI refresh interval while the window is visible, and the reduced one used while it is
+    /// hidden or minimized. A hidden window still renders the same figures the tray shows, so the
+    /// 500 ms repaint is redundant work rather than information.
+    /// </summary>
+    private const int UiIntervalMs = 500;
+    private const int UiIntervalMsHidden = 4000;
+    private int _pollingActive = 1;
     /// <summary>UX01: one row per model name, covering installed and loaded state.</summary>
     private readonly ObservableCollection<ModelRow> _models = new();
     private readonly ObservableCollection<ConnectionRow> _connections = new();
@@ -79,7 +87,7 @@ public partial class MainWindow : Window
             : "Ollama offline";
         return _config.TrayDisplay switch
         {
-            TrayDisplayMode.GpuUtilization => gpu is null ? ollamaText : $"GPU {(gpu.UtilizationPercent ?? 0)} %",
+            TrayDisplayMode.GpuUtilization => gpu is null ? ollamaText : $"GPU {Fmt.Pct(gpu.UtilizationPercent)}",
             TrayDisplayMode.Vram => gpu is null ? ollamaText : $"VRAM {gpu.DescribeVram()}",
             TrayDisplayMode.GpuTemperature => gpu is null ? ollamaText : $"GPU {Fmt.Temp(gpu.TemperatureCelsius)}",
             TrayDisplayMode.GpuPower => gpu is null ? ollamaText : $"GPU {Fmt.Watts(gpu.PowerDrawWatts)}",
@@ -107,6 +115,7 @@ public partial class MainWindow : Window
         ModelGrid.ItemsSource = _models;
         ConnectionGrid.ItemsSource = _connections;
         Strings.Parse(config.Language);
+        LLM_Pilot.Core.Formatting.Format.SetLanguage(config.Language);
         Title = "LLM-PILOT";
         ApplyTheme(config.Theme);
         // Lokalisierung der statischen XAML-Texte, sobald der visuelle Baum existiert.
@@ -150,6 +159,9 @@ public partial class MainWindow : Window
         RenderSampleStats();
 
         _uiTimer.Tick += (_, _) => Render();
+        // ST02: polling follows visibility - a hidden or minimized window runs on the reduced cadence.
+        StateChanged += (_, _) => ApplyVisibilityPolling();
+        IsVisibleChanged += (_, _) => ApplyVisibilityPolling();
         Loaded += (_, _) =>
         {
             _hardware.Start();
@@ -187,6 +199,30 @@ public partial class MainWindow : Window
             StartBackendMonitors();
             _ollama.SetReducedPolling(false);
         }
+    }
+
+    /// <summary>
+    /// ST02: one place that decides how fast the background work runs. Visible window: the configured
+    /// cadence. Hidden or minimized window: the reduced cadence for the UI timer and the configured
+    /// background interval for hardware, connections and every backend probe, so a tray-only session
+    /// issues fewer queries per minute instead of the same ones.
+    /// </summary>
+    private void ApplyVisibilityPolling()
+    {
+        bool active = IsVisible && WindowState != WindowState.Minimized;
+        if (System.Threading.Interlocked.Exchange(ref _pollingActive, active ? 1 : 0) == (active ? 1 : 0)) return;
+        try
+        {
+            bool visible = IsVisible && WindowState != WindowState.Minimized;
+            bool minimized = WindowState == WindowState.Minimized;
+            _uiTimer.Interval = TimeSpan.FromMilliseconds(PollingCadence.UiIntervalMs(visible, minimized, UiIntervalMs, UiIntervalMsHidden));
+            int background = PollingCadence.BackgroundIntervalMs(visible, minimized, _config.UpdateIntervalMs, _config.BackgroundUpdateIntervalMs);
+            _hardware.IntervalMs = background;
+            if (_net is not null) _net.IntervalMs = background;
+            _ollama.SetReducedPolling(!active);
+            foreach (var monitor in _backendMonitors) monitor.SetReducedPolling(!active);
+        }
+        catch { /* cadence is an optimization; monitoring must keep running */ }
     }
 
     /// <summary>Opens the settings window from the tray context menu (UX02).</summary>
@@ -279,7 +315,7 @@ public partial class MainWindow : Window
         var max = _history.Buffer(id).Max(window);
         chart.ValueLabel = samples.Count == 0
             ? "no data yet"
-            : $"n={samples.Count} · avg {(avg is double a ? a.ToString(format) : "n/a")} {unit} · max {(max is double m ? m.ToString(format) : "n/a")} {unit}";
+            : $"n={samples.Count} · avg {LLM_Pilot.Core.Formatting.Format.Number(avg, format)} {unit} · max {LLM_Pilot.Core.Formatting.Format.Number(max, format)} {unit}";
         chart.InvalidateVisual();
     }
 
@@ -406,8 +442,8 @@ public partial class MainWindow : Window
         var cur = _energy.CurrentWatts;
         var avg = _energy.AverageWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
         var max = _energy.MaxWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
-        EnergyText.Text = $"GPU power now {(cur is double w ? w.ToString("0.0") : "n/a")} W · avg {(avg is double a ? a.ToString("0.0") : "n/a")} W · " +
-                          $"max {(max is double m ? m.ToString("0.0") : "n/a")} W · session {EnergyMonitor.FormatEnergy(session)} = {_energy.FormatCost(session)}";
+        EnergyText.Text = $"GPU power now {Fmt.Watts(cur)} · avg {Fmt.Watts(avg)} · " +
+                          $"max {Fmt.Watts(max)} · session {EnergyMonitor.FormatEnergy(session)} = {_energy.FormatCost(session)}";
         // EC01: the overview keeps exactly two compact energy KPIs (today Wh, today cost).
         var todayWh = _energy.TodayWh;
         if (KpiEnergyToday is not null)
@@ -420,11 +456,11 @@ public partial class MainWindow : Window
         {
             KpiCostToday.Label = Strings.Get("Cost today");
             KpiCostToday.Value = _energy.FormatCost(todayWh);
-            KpiCostToday.Detail = $"current price {_config.PowerPricePerKwh.ToString("0.0000")} {_config.Currency}/kWh";
+            KpiCostToday.Detail = $"current price {Fmt.Price(_config.PowerPricePerKwh, _config.Currency)}/kWh";
         }
         EnergyDetailText.Text = $"today {EnergyMonitor.FormatEnergy(todayWh)} = {_energy.FormatCost(todayWh)} · " +
                           $"since start {EnergyMonitor.FormatEnergy(_energy.SinceStartWh)} · " +
-                          $"price {_config.PowerPricePerKwh.ToString("0.0000")} {_config.Currency}/kWh · " +
+                          $"price {Fmt.Price(_config.PowerPricePerKwh, _config.Currency)}/kWh · " +
                           $"persisted history {EnergyMonitor.FormatEnergy(EnergyCostAggregator.TotalWh(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day)))} = {EnergyCostAggregator.FormatCost(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day))} ({EnergyCostAggregator.DescribePrice(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day))}) · " +
                           $"{_energy.FormatTokensPerKwh(_inference.TotalEvalCount)} · " +
                           $"{_energy.FormatWhPerInference(_inference.CompletedCount, session)}";
@@ -513,7 +549,7 @@ public partial class MainWindow : Window
         => costs.Count == 0
             ? "n/a"
             : string.Join(" · ", costs.OrderBy(kv => kv.Key, StringComparer.Ordinal)
-                .Select(kv => $"{kv.Value.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture)} {kv.Key}"));
+                .Select(kv => $"{LLM_Pilot.Core.Formatting.Format.Number(kv.Value, "0.000000")} {kv.Key}"));
 
     /// <summary>EC06: one-line summary of the persisted history, including how many periods are missing.</summary>
     private string DescribePeriodHistory()
@@ -619,7 +655,7 @@ public partial class MainWindow : Window
         RecordSample(result);
         ProbeButton.IsEnabled = true;
         FooterText.Text = result.Success
-            ? $"Probe on {model}: {result.EvalCount} tokens in {(result.TotalSeconds ?? 0).ToString("0.00")} s"
+            ? $"Probe on {model}: {Fmt.Count(result.EvalCount)} tokens in {Fmt.Seconds(result.TotalSeconds)}"
             : $"Probe on {model} failed: {result.Error}";
         _ollama.RefreshAsync();
     }
@@ -643,7 +679,7 @@ public partial class MainWindow : Window
         RecordSample(result);
         ProbeStreamButton.IsEnabled = true;
         FooterText.Text = result.Success
-            ? $"Streaming probe on {model}: TTFT {(result.FirstTokenMs is double ms ? ms.ToString("0.#") + " ms" : "n/a")} · total {(result.TotalSeconds is double t ? t.ToString("0.00") + " s" : "n/a")}"
+            ? $"Streaming probe on {model}: TTFT {Fmt.Ms(result.FirstTokenMs)} · total {Fmt.Seconds(result.TotalSeconds)}"
             : $"Streaming probe on {model} failed: {result.Error}";
         _ollama.RefreshAsync();
     }
@@ -782,10 +818,10 @@ public partial class MainWindow : Window
                 $" · total {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TotalSeconds, "s")}" +
                 $" · TTFT {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.Ttft, "s")}" +
                 $" · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TokensPerSecond, "t/s")}" +
-                $" · free VRAM {(model.MedianFreeVramGiB() is double v ? v.ToString("0.0", CultureInfo.InvariantCulture) : "n/a")} GiB" +
-                $" · t/s per GiB {(model.TokensPerGiBFreeVram is double per ? per.ToString("0.00", CultureInfo.InvariantCulture) : "n/a")}" +
-                $" · energy {(model.EnergyWh is double wh ? wh.ToString("0.000", CultureInfo.InvariantCulture) : "n/a")} Wh" +
-                $" · cost {(model.Cost is double c ? c.ToString("0.0000", CultureInfo.InvariantCulture) + " " + model.Currency : "n/a")}";
+                $" · free VRAM {LLM_Pilot.Core.Formatting.Format.Number(model.MedianFreeVramGiB(), "0.0")} GiB" +
+                $" · t/s per GiB {LLM_Pilot.Core.Formatting.Format.Number(model.TokensPerGiBFreeVram, "0.00")}" +
+                $" · energy {LLM_Pilot.Core.Formatting.Format.Number(model.EnergyWh, "0.000")} Wh" +
+                $" · cost {Fmt.Price(model.Cost, model.Currency)}";
             lines.Add($"[{comparable}] {stats}");
             foreach (var caveat in model.Caveats) lines.Add($"    caveat: {caveat}");
         }
@@ -876,7 +912,7 @@ public partial class MainWindow : Window
 
         var cpu = snap.CpuRam;
         KpiCpu.Value = Fmt.Pct(cpu.CpuUtilizationPercent);
-        KpiCpu.Detail = $"{cpu.LogicalProcessorCount ?? 0} logical cores";
+        KpiCpu.Detail = $"{Fmt.Count(cpu.LogicalProcessorCount)} logical cores";
         KpiRam.Value = Fmt.Pct(cpu.RamUsedPercent);
         KpiRam.Detail = cpu.DescribeRam();
     }
@@ -890,7 +926,7 @@ public partial class MainWindow : Window
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("OkBrush");
             // The endpoint itself is configured in Settings and is not repeated on the dashboard.
             OllamaDetailText.Text = $"{status.Loaded.Count} loaded · {status.Installed.Count} installed · " +
-                                     $"{(status.LatencyMs is double l ? l.ToString("0") + " ms" : "n/a")}";
+                                     $"{Fmt.Ms(status.LatencyMs)}";
             SubtitleText.Text = $"Ollama online – {status.Loaded.Count} loaded model(s)";
         }
         else
@@ -948,11 +984,12 @@ public partial class MainWindow : Window
     /// the KPI tiles (including the two compact energy KPIs), the live-history charts and the client
     /// connections - and nothing else, so no value is shown twice; the energy view (EC01) shows the energy
     /// and cost card; the analytics view (IA01) shows the self-triggered inference list and the probe
-    /// controls; the Ollama view shows the model table. Exactly one view is visible at a time, but all
+    /// controls; the Backends view shows the model table. Exactly one view is visible at a time, but all
     /// navigation buttons stay on screen: the header always shows the tabs in the fixed order
-    /// "Übersicht -&gt; Energie &amp; Kosten -&gt; Analytics -&gt; Ollama" and marks the active one.
+    /// "Overview -&gt; Energy &amp; Costs -&gt; Diagnostics -&gt; Analytics -&gt; Backends -&gt; Settings" and marks the
+    /// active one. ST01/N1: the area is named "Backends" in XAML, handler and enum alike.
     /// </summary>
-    private enum DashboardView { Overview, Energy, Analytics, Diagnostics, Ollama }
+    private enum DashboardView { Overview, Energy, Analytics, Diagnostics, Backends }
 
     private DashboardView _view = DashboardView.Overview;
     private LLM_Pilot.Core.Diagnostics.DiagnosticEngine _diagnostics = null!;
@@ -964,9 +1001,9 @@ public partial class MainWindow : Window
     private void OverviewView_Click(object sender, RoutedEventArgs e)
         => SetView(DashboardView.Overview);
 
-    /// <summary>Selects the Ollama view (connection status, models, inference).</summary>
-    private void OllamaView_Click(object sender, RoutedEventArgs e)
-        => SetView(DashboardView.Ollama);
+    /// <summary>ST01/N1: selects the "Backends" view (connection status, models, inference).</summary>
+    private void BackendsView_Click(object sender, RoutedEventArgs e)
+        => SetView(DashboardView.Backends);
 
     /// <summary>EC01: selects the "Energy &amp; Costs" view.</summary>
     private void EnergyView_Click(object sender, RoutedEventArgs e)
@@ -989,7 +1026,7 @@ public partial class MainWindow : Window
         if (ConnectionsCard is not null) ConnectionsCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         // EC01: the energy card is no longer part of the overview - it is the energy view's content.
         if (EnergyCard is not null) EnergyCard.Visibility = view == DashboardView.Energy ? Visibility.Visible : Visibility.Collapsed;
-        if (ModelsCard is not null) ModelsCard.Visibility = view == DashboardView.Ollama ? Visibility.Visible : Visibility.Collapsed;
+        if (ModelsCard is not null) ModelsCard.Visibility = view == DashboardView.Backends ? Visibility.Visible : Visibility.Collapsed;
         // IA01: the inference/self-test card is the content of the "Analytics" view, not of the Ollama view.
         if (InferenceCard is not null) InferenceCard.Visibility = view == DashboardView.Analytics ? Visibility.Visible : Visibility.Collapsed;
         // UX05: the labels never change any more; only the active tab is emphasised.
@@ -998,7 +1035,7 @@ public partial class MainWindow : Window
         MarkActiveTab(AnalyticsButton, view == DashboardView.Analytics);
         MarkActiveTab(DiagnosticsButton, view == DashboardView.Diagnostics);
         if (DiagnosticsCard is not null) DiagnosticsCard.Visibility = view == DashboardView.Diagnostics ? Visibility.Visible : Visibility.Collapsed;
-        MarkActiveTab(OllamaButton, view == DashboardView.Ollama);
+        MarkActiveTab(BackendsButton, view == DashboardView.Backends);
         if (RootScroll is not null) RootScroll.ScrollToHome();
     }
 
@@ -1245,8 +1282,8 @@ public partial class MainWindow : Window
             return client.UnloadAllAsync().GetAwaiter().GetResult();
         });
         UnloadAllButton.IsEnabled = true;
-        var unloaded = unloadAll.UnloadedCount is long u ? u.ToString() : "n/a";
-        var failed = unloadAll.FailedCount is long f ? f.ToString() : "n/a";
+        var unloaded = Fmt.Count(unloadAll.UnloadedCount);
+        var failed = Fmt.Count(unloadAll.FailedCount);
         FooterText.Text = $"Unloaded {unloaded}, failed {failed}: {unloadAll.Message}" + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
     }

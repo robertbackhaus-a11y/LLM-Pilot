@@ -1,4 +1,7 @@
-﻿namespace LLM_Pilot.Core.Models;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace LLM_Pilot.Core.Models;
 
 /// <summary>What the tray tooltip and the compact window headline show.</summary>
 public enum TrayDisplayMode
@@ -49,6 +52,13 @@ public sealed class BackendEndpointConfig
 
     /// <summary>True when this endpoint is the one the dashboard/analytics currently use.</summary>
     public bool Active { get; set; }
+
+    /// <summary>
+    /// Unknown members of this entry (written by another version) are captured and written back unchanged,
+    /// so saving this version never discards data a newer version stored.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
     public BackendEndpointConfig Clone() => new()
     {
@@ -166,4 +176,13 @@ public sealed class AppConfig
     public int DiagnosticHistoryRetentionDays { get; set; } = 30;
     /// <summary>DG06: upper bound of kept transitions (oldest closed ones are dropped first); 0 = unlimited.</summary>
     public int DiagnosticHistoryMaxTransitions { get; set; } = 2000;
+
+    /// <summary>
+    /// Forward/backward compatibility: every JSON member this version does not know (a setting added by a newer
+    /// version, or a field of a v0.8.0/v0.9.x file) is captured here and written back unchanged by
+    /// <see cref="LLM_Pilot.Core.Config.ConfigStore.Save"/>. Unknown members never abort the load and are never
+    /// silently dropped, so a downgrade to an older version keeps reading the file it still understands.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
