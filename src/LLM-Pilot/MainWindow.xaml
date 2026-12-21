@@ -57,7 +57,7 @@
                          and the inference table live here, the overview keeps only compact KPIs. -->
                     <Button x:Name="AnalyticsButton" Content="Analytics" Click="AnalyticsView_Click"
                             ToolTip="Show the analytics view: own inference requests, sample size, n/a rules"/>
-                    <Button x:Name="OllamaButton" Content="Ollama" Click="OllamaView_Click"
+                    <Button x:Name="OllamaButton" Content="Backends" Click="OllamaView_Click"
                             ToolTip="Show the Ollama connection status and the model tables"/>
                     <Button x:Name="SettingsButton" Style="{StaticResource PrimaryButtonStyle}" Content="Settings" Click="Settings_Click"
                             ToolTip="Endpoint, intervals, language, theme, tray, autostart, energy and filters"/>
@@ -76,6 +76,9 @@
                         <TextBlock x:Name="OllamaStateText" Style="{StaticResource SectionTitleStyle}" Text="Ollama"/>
                         <TextBlock x:Name="StatusText" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         <TextBlock x:Name="OllamaDetailText" Margin="0,2,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                        <!-- MB03: names the backend every value below comes from (source badge). -->
+                        <TextBlock x:Name="BackendSourceText" Margin="0,2,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedBrush}"/>
                     </StackPanel>
                     <Button Grid.Column="1" Content="Refresh" VerticalAlignment="Top" Margin="{StaticResource CardGapTight}" Click="Refresh_Click"/>

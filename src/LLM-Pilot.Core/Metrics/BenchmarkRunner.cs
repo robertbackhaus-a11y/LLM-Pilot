@@ -125,6 +125,12 @@ public sealed class BenchmarkModelResult
 {
     public string Model { get; set; } = "";
 
+    /// <summary>
+    /// v0.8.0: stable identifier of the backend that served this model's samples (host:port[/path]); empty
+    /// means unknown ("n/a"). Samples of different backends are never merged into one summary.
+    /// </summary>
+    public string BackendId { get; set; } = "";
+
     /// <summary>Fingerprint of the parameters this model actually ran with.</summary>
     public string ParameterFingerprint { get; set; } = "";
 
@@ -186,6 +192,9 @@ public sealed class BenchmarkRun
     public DateTimeOffset End { get; set; }
     public string ParameterFingerprint { get; set; } = "";
     public string Endpoint { get; set; } = "";
+
+    /// <summary>v0.8.0: backend identifier of this run (empty = unknown, shown as "n/a").</summary>
+    public string BackendId { get; set; } = "";
     public List<BenchmarkModelResult> Models { get; set; } = new();
 
     /// <summary>Models that ran under the same conditions and may therefore be compared with each other.</summary>
@@ -280,7 +289,7 @@ public static class BenchmarkCsvExporter
     /// <summary>Column headers of the export, each carrying its unit where it has one.</summary>
     public static IReadOnlyList<string> Headers { get; } = new[]
     {
-        "run_id", "start", "end", "model", "prompt_id", "prompt_name", "request_index", "warmup",
+        "run_id", "start", "end", "model", "backend_id", "prompt_id", "prompt_name", "request_index", "warmup",
         "total_seconds", "load_seconds", "ttft_seconds", "tokens_per_second", "free_vram_gib",
         "outcome", "error", "comparable", "caveats",
     };
@@ -301,6 +310,9 @@ public static class BenchmarkCsvExporter
             run is null ? "" : run.Start.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             run is null ? "" : run.End.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             model?.Model ?? "",
+            string.IsNullOrWhiteSpace(model?.BackendId) && string.IsNullOrWhiteSpace(run?.BackendId)
+                ? "n/a"
+                : (string.IsNullOrWhiteSpace(model?.BackendId) ? run!.BackendId : model!.BackendId),
             sample.PromptId,
             sample.PromptName,
             sample.RequestIndex.ToString(CultureInfo.InvariantCulture),
@@ -421,6 +433,7 @@ public sealed class BenchmarkRunner
             Id = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture),
             Start = DateTimeOffset.Now,
             Endpoint = Endpoint,
+            BackendId = InferenceResult.BackendIdOf(Endpoint),
             ParameterFingerprint = Parameters.Fingerprint,
         };
 
@@ -439,7 +452,13 @@ public sealed class BenchmarkRunner
 
     private async Task<BenchmarkModelResult> RunModelAsync(string model, int rotation, CancellationToken ct)
     {
-        var result = new BenchmarkModelResult { Model = model, Start = DateTimeOffset.Now, ParameterFingerprint = Parameters.Fingerprint };
+        var result = new BenchmarkModelResult
+        {
+            Model = model,
+            BackendId = InferenceResult.BackendIdOf(Endpoint),
+            Start = DateTimeOffset.Now,
+            ParameterFingerprint = Parameters.Fingerprint,
+        };
         using var client = new OllamaClient(Endpoint, Timeout);
 
         foreach (var prompt in BenchmarkPromptSet.Rotated(rotation))

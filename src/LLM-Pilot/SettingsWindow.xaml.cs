@@ -39,7 +39,8 @@ public partial class SettingsWindow : Window
 
     private void LoadValues()
     {
-        EndpointBox.Text = _working.OllamaEndpoint;
+        ConfigStore.MigrateBackends(_working);   // MB03: idempotent migration of the legacy endpoint
+        BackendsGrid.ItemsSource = new System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig>(_working.Backends.Select(b => b.Clone()));
         KeepAliveBox.Text = FormatKeepAlive(_working.DefaultKeepAliveSeconds);
         UpdateIntervalBox.Text = _working.UpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
@@ -98,9 +99,51 @@ public partial class SettingsWindow : Window
         catch { return AppTheme.Dark; }
     }
 
+    /// <summary>MB03: endpoint of the row marked active, or of the first row when none is.</summary>
+    private string SelectedBackendEndpoint()
+    {
+        if (BackendsGrid.ItemsSource is not System.Collections.IEnumerable rows) return "";
+        BackendEndpointConfig? first = null;
+        foreach (var item in rows) if (item is BackendEndpointConfig b) { first ??= b; if (b.Active) return b.Endpoint.Trim(); }
+        return first?.Endpoint.Trim() ?? "";
+    }
+
+    /// <summary>MB03: write the grid back into the working configuration, keeping exactly one active entry.</summary>
+    private void CollectBackends()
+    {
+        if (BackendsGrid.ItemsSource is not System.Collections.IEnumerable rows) return;
+        var list = new System.Collections.Generic.List<BackendEndpointConfig>();
+        foreach (var item in rows) if (item is BackendEndpointConfig b) list.Add(b);
+        _working.Backends = list;
+        ConfigStore.MigrateBackends(_working);   // drops empty/duplicate endpoints, guarantees one active entry
+    }
+
+    private void AddBackend_Click(object sender, RoutedEventArgs e)
+    {
+        if (BackendsGrid.ItemsSource is not System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig> rows) return;
+        var entry = new BackendEndpointConfig { Id = "", Name = "", Kind = LLM_Pilot.Core.Backends.BackendKinds.OllamaId, Endpoint = "", Active = rows.Count == 0 };
+        rows.Add(entry);
+        BackendsGrid.SelectedItem = entry;
+    }
+
+    private void RemoveBackend_Click(object sender, RoutedEventArgs e)
+    {
+        if (BackendsGrid.ItemsSource is not System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig> rows) return;
+        var selected = BackendsGrid.SelectedItem as BackendEndpointConfig;
+        if (selected is null) { ConnectionTestText.Text = Strings.Get("Endpoint required"); return; }
+        var wasActive = selected.Active;
+        var index = rows.IndexOf(selected);
+        rows.Remove(selected);
+        if (rows.Count > 0 && wasActive) rows[Math.Clamp(index, 0, rows.Count - 1)].Active = true;
+        if (rows.Count > 0 && !rows.Any(r => r.Active)) rows[0].Active = true;
+    }
+
+    private void BackendsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        => TestConnection_Click(sender, e);
+
     private async void TestConnection_Click(object sender, RoutedEventArgs e)
     {
-        var endpoint = EndpointBox.Text.Trim();
+        var endpoint = SelectedBackendEndpoint();
         if (endpoint.Length == 0) { ConnectionTestText.Text = Strings.Get("Endpoint required"); return; }
         TestButton.IsEnabled = false;
         ConnectionTestText.Text = Strings.Get("Testing connection...");
@@ -137,7 +180,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _working.OllamaEndpoint = EndpointBox.Text.Trim();
+        CollectBackends();
         _working.DefaultKeepAliveSeconds = ParseKeepAliveSeconds(KeepAliveBox.Text);
         _working.UpdateIntervalMs = int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) ? ui : _working.UpdateIntervalMs;
         _working.BackgroundUpdateIntervalMs = int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) ? bg : _working.BackgroundUpdateIntervalMs;
@@ -148,6 +191,8 @@ public partial class SettingsWindow : Window
         _working.Language = LanguageBox.SelectedItem as string ?? _working.Language;
         _working.Theme = ThemeBox.SelectedItem is AppTheme theme ? theme : _working.Theme;
         _working.TrayDisplay = TrayDisplayBox.SelectedItem is TrayDisplayMode tray ? tray : _working.TrayDisplay;
+        // EC05: the price is a user-editable setting; it must be written back, not only validated.
+        _working.PowerPricePerKwh = ParsePrice(PriceBox.Text, _working.PowerPricePerKwh);
         _working.Currency = (CurrencyBox.Text ?? "").Trim();
         _working.EnergyHistoryEnabled = EnergyHistoryEnabledCheck.IsChecked == true;
         if (int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention))
@@ -175,18 +220,32 @@ public partial class SettingsWindow : Window
     private System.Collections.Generic.List<string> Validate()
     {
         var errors = new System.Collections.Generic.List<string>();
-        if (EndpointBox.Text.Trim().Length == 0) errors.Add(Strings.Get("Endpoint required"));
+        CollectBackends();
+        if (_working.Backends.Count == 0 || _working.Backends.All(b => b.Endpoint.Trim().Length == 0))
+            errors.Add(Strings.Get("Endpoint required"));
         if (!int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) || ui < 250 || ui > 60000)
             errors.Add(Strings.Get("Update interval must be 250-60000 ms"));
         if (!int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) || bg < 500 || bg > 120000)
             errors.Add(Strings.Get("Background interval must be 500-120000 ms"));
-        if (!double.TryParse(PriceBox.Text.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var price) || price < 0)
+        if (!TryParsePrice(PriceBox.Text, out var price) || price < 0)
             errors.Add(Strings.Get("Price must be a non-negative number"));
         if ((CurrencyBox.Text ?? "").Trim().Length == 0) errors.Add(Strings.Get("Currency required"));
         if (!int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention) || retention < 0 || retention > 36500)
             errors.Add(Strings.Get("Energy history retention must be 0-36500 days"));
         return errors;
     }
+
+    /// <summary>
+    /// EC05: parses the price field tolerating both the invariant and the current culture decimal
+    /// separator ("0.35" and "0,35"), so a German user's input is not silently rejected.
+    /// </summary>
+    private static bool TryParsePrice(string? text, out double price)
+        => double.TryParse((text ?? "").Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out price)
+           || double.TryParse((text ?? "").Trim(), NumberStyles.Any, CultureInfo.CurrentCulture, out price);
+
+    /// <summary>EC05: the parsed price, or <paramref name="fallback"/> when the field holds no valid value.</summary>
+    private static double ParsePrice(string? text, double fallback)
+        => TryParsePrice(text, out var price) && price >= 0 ? price : fallback;
 
     private static string FormatKeepAlive(int seconds)
     {

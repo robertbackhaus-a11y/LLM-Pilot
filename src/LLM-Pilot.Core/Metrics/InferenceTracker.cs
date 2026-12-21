@@ -75,10 +75,22 @@ public sealed record InferenceResult
     /// <summary>IA04: the four-state classification; Unknown means "n/a", never "normal".</summary>
     public InferenceOutcomeKind Outcome => InferenceOutcome.Classify(DoneReason, Success, Failure);
 
+    /// <summary>
+    /// MB03/v0.8.0: stable identifier of the backend that served this request (host:port[/path], see
+    /// <see cref="Backends.BackendIds.FromEndpoint"/>). Empty ("n/a") when the source is unknown - it is
+    /// never assumed to be Ollama, so values of different backends stay separable.
+    /// </summary>
+    public string BackendId { get; init; } = "";
+
+    /// <summary>Derive the backend identifier of an endpoint; empty stays empty ("n/a"), never "Ollama".</summary>
+    public static string BackendIdOf(string? endpoint)
+        => string.IsNullOrWhiteSpace(endpoint) ? "" : Backends.BackendIds.FromEndpoint(endpoint);
+
     /// <summary>Map the raw Ollama response fields onto this record (no value is invented).</summary>
-    public static InferenceResult From(string model, Ollama.OllamaGenerateResult r) => new()
+    public static InferenceResult From(string model, Ollama.OllamaGenerateResult r, string? backendId = null) => new()
     {
         Model = model,
+        BackendId = BackendIdOf(backendId),
         Success = r.Success,
         Error = r.Error,
         DoneReason = r.DoneReason,
@@ -149,13 +161,19 @@ public sealed class InferenceTracker
         {
             using var client = new Ollama.OllamaClient(endpoint, timeout);
             var result = await client.GenerateAsync(model, prompt, maxTokens, ct).ConfigureAwait(false);
-            var recorded = InferenceResult.From(model, result);
+            var recorded = InferenceResult.From(model, result, endpoint);
             End(recorded);
             return recorded;
         }
         catch (Exception ex)
         {
-            var failed = new InferenceResult { Model = model, Success = false, Error = Ollama.OllamaClient.Describe(ex) };
+            var failed = new InferenceResult
+            {
+                Model = model,
+                Success = false,
+                Error = Ollama.OllamaClient.Describe(ex),
+                BackendId = InferenceResult.BackendIdOf(endpoint),
+            };
             End(failed);
             return failed;
         }
@@ -175,7 +193,7 @@ public sealed class InferenceTracker
         {
             using var client = new Ollama.OllamaClient(endpoint, timeout);
             var result = await client.GenerateStreamAsync(model, prompt, maxTokens, ct).ConfigureAwait(false);
-            var recorded = InferenceResult.From(model, result);
+            var recorded = InferenceResult.From(model, result, endpoint);
             End(recorded);
             return recorded;
         }
@@ -186,6 +204,7 @@ public sealed class InferenceTracker
                 Model = model,
                 Success = false,
                 Error = Ollama.OllamaClient.Describe(ex),
+                BackendId = InferenceResult.BackendIdOf(endpoint),
                 Streamed = true,
                 FirstTokenMs = null, // no first chunk arrived - TTFT stays "n/a", never 0
             };

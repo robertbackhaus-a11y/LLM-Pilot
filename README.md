@@ -6,11 +6,11 @@ LLM-PILOT brings Ollama monitoring, NVIDIA GPU telemetry, model management and e
 
 Designed for local AI workstations, it provides visibility into resource usage and gives users direct control over loaded models without requiring a browser dashboard or changes to their existing AI stack.
 
-![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4)
+![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Multi](https://img.shields.io/badge/backends-multi--backend-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4)
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
-**Version:** v0.7.0 — inference analytics ("Analytics" section: inference outcomes, time to first token, p50/p95 performance statistics, context utilisation, reproducible model benchmarking with CSV export) on top of the energy and cost monitoring of v0.6.0; monitoring, model management and connection detection implemented.
+**Version:** v0.8.0 — multi-backend support (backend abstraction `IBackendClient`, configurable backend endpoint list with per-backend status, per-value backend source labelling, hardware telemetry polled once globally) on top of the inference analytics of v0.7.0; Ollama remains the only fully supported reference backend, further backends are shown as supported only where their server verifiably provides the value (everything else **N**). Previous: v0.7.0 — inference analytics ("Analytics" section: inference outcomes, time to first token, p50/p95 performance statistics, context utilisation, reproducible model benchmarking with CSV export) on top of the energy and cost monitoring of v0.6.0; monitoring, model management and connection detection implemented.
 
 ## Why LLM-PILOT?
 

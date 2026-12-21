@@ -115,6 +115,38 @@ public static class PerformanceStats
         };
     }
 
+    /// <summary>
+    /// v0.8.0: normalises the backend identifier of a sample for grouping: an empty/whitespace identifier is
+    /// "n/a" (backend not reported), never an empty key that would silently merge with a real backend.
+    /// </summary>
+    public static string BackendKey(string? backendId)
+        => string.IsNullOrWhiteSpace(backendId) ? "n/a" : backendId.Trim();
+
+    /// <summary>
+    /// v0.8.0: groups samples by their backend identifier so that values from different backends are never
+    /// merged into one sample/population. Order of first appearance is preserved.
+    /// </summary>
+    public static IEnumerable<IGrouping<string, InferenceSample>> ByBackend(IEnumerable<InferenceSample> samples)
+        => (samples ?? Enumerable.Empty<InferenceSample>())
+            .Where(s => s is not null)
+            .GroupBy(s => BackendKey(s.BackendId));
+
+    /// <summary>
+    /// v0.8.0: cold/warm duration and tokens/s summaries computed per backend, i.e. one summary set per
+    /// backend instead of one merged population. A backend without data yields N = 0 summaries, never 0 values.
+    /// </summary>
+    public static Dictionary<string, (PerformanceSummary TotalSeconds, PerformanceSummary TokensPerSecond)>
+        ForPhasePerBackend(IEnumerable<InferenceSample> samples)
+    {
+        var result = new Dictionary<string, (PerformanceSummary, PerformanceSummary)>();
+        foreach (var group in ByBackend(samples))
+        {
+            var (cold, warm, _) = SplitByPhase(group);
+            result[group.Key] = (ForPhase(cold).TotalSeconds, ForPhase(warm).TokensPerSecond);
+        }
+        return result;
+    }
+
     /// <summary>Splits samples into cold, warm and unknown-phase lists (order preserved).</summary>
     public static (List<InferenceSample> Cold, List<InferenceSample> Warm, List<InferenceSample> Unknown) SplitByPhase(IEnumerable<InferenceSample> samples)
     {

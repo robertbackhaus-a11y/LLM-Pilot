@@ -3,6 +3,72 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [0.8.0] - 2026-12-21
+
+### Added
+- **MB01 – Backend abstraction:** `IBackendClient` (reachability, installed models, loaded models, generate,
+  stream, unload) with `BackendKinds`/`BackendFactory` and `BackendErrorKind`/`BackendErrors`. The existing
+  `OllamaClient` is now the Ollama implementation behind that interface; only `"ollama"` resolves, every other
+  backend kind raises `BackendNotSupportedException` instead of silently falling back to Ollama. Errors stay
+  per-backend: an unreachable backend is not reported as an error of another one.
+- **MB03 – Multi-backend UI:** the Ollama-only view becomes "Backends". `AppConfig.BackendEndpointConfig` holds a
+  configurable endpoint list (add / change / delete, active backend per view) in the Settings window; the status
+  card names backend type and endpoint as the source of every value, so the origin of each figure is unambiguous.
+  Hardware telemetry (NVML/`NvmlGpuBackend`, `CpuRamTelemetry`) is still collected once globally and is never
+  duplicated per backend; a backend has no influence on GPU measurement.
+- **Migration:** `ConfigStore.MigrateBackends` converts the existing `OllamaEndpoint` (`http://127.0.0.1:11434`
+  default) into the backend list on first start. It is idempotent, keeps all other settings (energy prices,
+  retention, overview slots, theme, language) and ignores unknown fields without throwing, so an existing v0.7.0
+  config file never becomes invalid. `AppConfig.OllamaEndpoint` keeps working.
+- **Analytics provenance:** `InferenceTracker`, `InferenceSampleStore`, `PerformanceStats` and `BenchmarkRunner`
+  attribute inference and benchmark values to their backend; samples from different backends are never merged into
+  one sample set (`PerformanceStats.ByBackend`), and benchmark comparisons across backends are labelled where the
+  conditions are not documented to be identical. Fields a backend does not supply (for example
+  `prompt_eval_cached_count`, `context_length`) stay **N**.
+- **MB02 – LM Studio [EVAL]:** documented in `docs/ANALYSIS.md` §15. No LM Studio server is installed or reachable
+  on this machine, therefore the evaluation is marked **not verifiable**; no value is guessed from documentation
+  and the backend stays functionally disabled (no navigation entry, no empty area).
+- **MB04 – llama.cpp server [EVAL]:** documented in `docs/ANALYSIS.md` §17 and `docs/DATA-SOURCES.md` §11. A
+  `llama-server.exe` is running on this machine, but only as Ollama's internal runner (`--offline`, port 51502),
+  so it is not an independent data source. Verified endpoints: `/health`, `/v1/models`, `/props`, `/slots`,
+  `POST /completion`; `/metrics`, `/api/tags`, `/api/version`, `/v1/chat/completions` are not available. Decision:
+  **not scheduled** for this version.
+- **Tests:** `BackendAbstractionTests`, `BackendAnalyticsTests`, `BackendConfigMigrationTests` cover the fake
+  backend (unreachable, error, unexpected payload), migration of a v0.7.0 config without data loss, per-value
+  backend labelling, avoidance of mixed samples across backends and unknown backend kinds -> **N**.
+
+### Changed
+- Version raised to 0.8.0 in `src/LLM-Pilot/LLM-Pilot.csproj`, `src/LLM-Pilot.Core/LLM-Pilot.Core.csproj` and
+  `installer/LLM-Pilot.iss`; README version line and backend badge updated.
+- `docs/DATA-SOURCES.md` §11 documents backend sources, the Ollama <-> LM Studio <-> llama.cpp field mapping,
+  formulas and limits; unsupported fields are listed as **N** with proof.
+
+### Fixed
+- **EC05 – Strompreis war fix auf 0.35:** `SettingsWindow.Save_Click` hat den Preis nur validiert, aber nie in die
+  Konfiguration zurückgeschrieben (`_working.PowerPricePerKwh` wurde nie gesetzt). Jeder Eingabewert wurde damit
+  verworfen und der Standardwert `0.35` aus `AppConfig` blieb dauerhaft stehen. Der Preis wird jetzt übernommen;
+  die Eingabe wird tolerant gegen das aktuelle Kulturformat (`0,35` und `0.35`) geparst.
+- **EC05 – Hochrechnung/energiehistorie:** `MainWindow.RecordEnergyHistory` übergab ein bereits Differenz gebildetes
+  Delta an `EnergyHistoryRecorder.Record`, das die Differenz selbst aus dem kumulierten Wert berechnet
+  (`delta = v - _lastWh`). Die doppelte Subtraktion machte die persistierte Energie zu einer Differenz von
+  Differenzen (meist `<= 0`), also wurde nichts aufgezeichnet und die Kostenhochrechnung blieb leer. Übergeben wird
+  jetzt der kumulative `SessionWh`-Wert des Monitors.
+
+### Known limits
+- Ollama remains the only fully supported reference backend. Backend-specific semantics are not smoothed into a
+  "average" value; incompatible fields stay separate or **N**.
+- Third-party client traffic stays **N** (no traffic interception). GPU performance is never reported as system
+  performance.
+- No second real backend was available for manual acceptance on this machine; the multi-backend UI and a second
+  backend's own status/model list still need operator acceptance.
+
+### Open points (carried over)
+- MB02: LM Studio field mapping stays **N** until a server is live-probed.
+- MB04: llama.cpp as its own backend is not scheduled; re-evaluate only with a user-started server on a stable
+  port with `--metrics`. Streaming, unload, multi-model and auth are not verified.
+- MB03: aggregation across backends into one combined view stays open until a second real backend exists.
+- Backend credentials beyond the existing config measure (no secret store); no cloud/remote backend hosting.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

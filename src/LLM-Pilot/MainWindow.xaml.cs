@@ -95,7 +95,7 @@ public partial class MainWindow : Window
 
         _hardware = new HardwareMonitor(intervalMs: config.UpdateIntervalMs);
         _ollama = new OllamaMonitor(
-            endpoint => new OllamaClient(endpoint, TimeSpan.FromSeconds(5)),
+            endpoint => new LLM_Pilot.Core.Ollama.OllamaClient(endpoint, TimeSpan.FromSeconds(5)), // MB01: monitoring keeps the proven Ollama path; write operations go through IBackendClient.
             config.OllamaEndpoint,
             config.UpdateIntervalMs,
             config.BackgroundUpdateIntervalMs);
@@ -542,9 +542,11 @@ public partial class MainWindow : Window
             var sessionWh = _energy.SessionWh;
             if (sessionWh is double v)
             {
-                var delta = double.IsNaN(_lastEnergyWh) ? v : Math.Max(0, v - _lastEnergyWh);
+                // EC05: EnergyHistoryRecorder.Record expects the CUMULATIVE integrated Wh and derives the
+                // increase itself. Passing an already-subtracted delta made it subtract twice, so the
+                // persisted energy became a difference of differences (often <= 0) and nothing was recorded.
                 _lastEnergyWh = v;
-                _energyHistory.Record(now, delta);
+                _energyHistory.Record(now, v);
             }
         }
         catch { /* persistence must never break the dashboard */ }
@@ -844,6 +846,7 @@ public partial class MainWindow : Window
     {
         if (status.State == OllamaState.Online)
         {
+            BackendSourceText.Text = Strings.Get("Backend source") + ": " + LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind)) + " – " + _config.OllamaEndpoint;
             OllamaStateText.Text = $"Online – Ollama {status.Version ?? "?"}";
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("OkBrush");
             // The endpoint itself is configured in Settings and is not repeated on the dashboard.
@@ -853,6 +856,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            BackendSourceText.Text = Strings.Get("Backend source") + ": " + LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind)) + " – " + _config.OllamaEndpoint;
             OllamaStateText.Text = status.State == OllamaState.Unknown ? Strings.Get("Offline / not probed yet") : Strings.Get("OFFLINE");
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("WarnBrush");
             OllamaDetailText.Text = status.Error is string e ? e : "no probe yet";
@@ -1042,7 +1046,7 @@ public partial class MainWindow : Window
         button.IsEnabled = false;
         var result = await Task.Run(() =>
         {
-            using var client = new OllamaClient(_config.OllamaEndpoint, TimeSpan.FromSeconds(60));
+            using var client = NewBackend(TimeSpan.FromSeconds(60));
             return client.UnloadModelAsync(tag).GetAwaiter().GetResult();
         });
         button.IsEnabled = true;
@@ -1058,7 +1062,7 @@ public partial class MainWindow : Window
         button.IsEnabled = false;
         var result = await Task.Run(() =>
         {
-            using var client = new OllamaClient(_config.OllamaEndpoint, TimeSpan.FromMinutes(10));
+            using var client = NewBackend(TimeSpan.FromMinutes(10));
             return client.LoadModelAsync(tag, keepAlive).GetAwaiter().GetResult();
         });
         button.IsEnabled = true;
@@ -1070,15 +1074,21 @@ public partial class MainWindow : Window
     {
         UnloadAllButton.IsEnabled = false;
         var before = VramUsed();
-        var (unloaded, failed, message) = await Task.Run(() =>
+        var unloadAll = await Task.Run(() =>
         {
-            using var client = new OllamaClient(_config.OllamaEndpoint, TimeSpan.FromMinutes(10));
+            using var client = NewBackend(TimeSpan.FromMinutes(10));
             return client.UnloadAllAsync().GetAwaiter().GetResult();
         });
         UnloadAllButton.IsEnabled = true;
-        FooterText.Text = $"Unloaded {unloaded}, failed {failed}: {message}" + await DescribeVramDeltaAsync(before);
+        var unloaded = unloadAll.UnloadedCount is long u ? u.ToString() : "n/a";
+        var failed = unloadAll.FailedCount is long f ? f.ToString() : "n/a";
+        FooterText.Text = $"Unloaded {unloaded}, failed {failed}: {unloadAll.Message}" + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
     }
+
+    /// <summary>MB01: single place where this window obtains a backend client; an unknown backend type raises BackendNotSupportedException and the value stays N.</summary>
+    private LLM_Pilot.Core.Backends.IBackendClient NewBackend(TimeSpan timeout)
+        => LLM_Pilot.Core.Backends.BackendFactory.Create(_config.BackendKind, _config.OllamaEndpoint, timeout);
 
     private ulong? VramUsed()
     {

@@ -562,3 +562,105 @@ Version 1, max. 50 Laeufe, atomarer Schreibvorgang, defekte Datei wird als `.def
 CSV-Export ueber `BenchmarkCsvExporter`: UTF-8 mit BOM, Trennzeichen wie bei
 `EnergyCsvExporter` (`CharFor` wiederverwendet), eine Zeile pro Anfrage-Sample inklusive
 Warmup-Markierung, fehlende Werte als `n/a`.
+
+
+## 10. v0.8.0 – Backend-Zuordnung in Inferenz-, Performance- und Benchmark-Werten
+
+### 10.1 Herkunftskennung (Backend-Id)
+
+Jeder Inferenz-Sample und jedes Benchmark-Ergebnis trägt eine Backend-Kennung:
+`LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(endpoint)` = `scheme://host:port[/pfad]`,
+Normalisierung: leer/whitespace → leere Id (wird in Aggregationen als `n/a` geführt, nie einem echten
+Backend zugewiesen). Einzige Quelle ist `InferenceResult.BackendIdOf(endpoint)`; die UI/Tracker geben die
+Id nicht selbst her, sondern übernehmen sie vom Ergebnis. Persistenz: `backend_id` als Feld in
+`%APPDATA%\LLM-Pilot\inference-samples.json` (Schema +1, unbekannte/fehlende Felder werden toleriert),
+konsistent zu `energy-history.json`.
+
+### 10.2 Aggregation/Perzentile werden nicht über Backends hinweg vereinigt
+
+`PerformanceStats.ByBackend(samples)` gruppiert vor der Perzentil-/Mittelwertbildung nach Backend-Id;
+`PerformanceStats.ForPhasePerBackend(samples)` liefert je Backend getrennt cold/warm/unknown. Ein
+`PerformanceSummary` gilt damit immer für genau ein Backend (oder für `n/a`). Es gibt keine
+Mischaggregation über Backends; ein Vergleich zweier Backends ist eine bewusste, dokumentierte
+Gegenüberstellung zweier getrennter Stichproben, nicht eine gemeinsame Stichprobe.
+
+Kontextauslastung (`ContextUsage.Fraction = UsedTokens / WindowTokens`) wird pro Sample aus den Feldern
+dieses Samples und dieses Backends berechnet; `WindowTokens` fehlt → `null` → Anzeige **N** (nie 0).
+
+### 10.3 Benchmark-Vergleichbarkeit
+
+`BenchmarkRun.BackendId` + `BenchmarkModelResult.BackendId` machen die Herkunft jedes Ergebnisreihes
+explizit. Die bestehende Vergleichbarkeitsregel (Abschnitt 9.3) gilt weiterhin: verglichen wird nur bei
+gleichem Prompt-Fingerprint, gleichem `max_tokens`, gleichem Backend-Typ/-Id und gleicher Phase;
+Abweichungen werden als `comparable=false` + Grund gekennzeichnet und im CSV ausgegeben. Ein
+Backend-Wechsel ist damit immer ein Vergleichbarkeitsbruch und wird sichtbar, nie stillschweigend
+ausgeglichen.
+
+### 10.4 Feldzuordnung und Grenzen je Backend
+
+| Feld (intern) | Ollama (Referenz, belegt) | LM Studio | llama.cpp server | LLM-PILOT-Verhalten wenn nicht geliefert |
+|---|---|---|---|---|
+| Backend-Id | aus Endpoint abgeleitet | dito | dito | `n/a` |
+| `eval_count` / `prompt_eval_count` | `/api/generate` NDJSON (belegt, §2.5) | nicht live verifiziert (MB02) | nicht live verifiziert (MB04) | **N**, nie 0 |
+| `prompt_eval_cached_count` | bei Ollama vorhanden, aber nicht garantiert | nicht verifiziert | nicht verifiziert | Cache-Effizienz → **N** |
+| `context_length` / Fenstergröße | nicht Teil jedes Antwortpfads | nicht verifiziert | nicht verifiziert | `ContextUsage.Fraction` → **N** |
+| TTFT | aus Stream-Zeitstempeln berechnet (gemessen) | dito, sofern Streaming belegt | dito | **N** ohne Stream |
+
+Grenze: LLM-PILOT behauptet keine Backend-Fähigkeit, die es nicht live geprüft hat. Nicht verifizierte
+Felder sind **N** mit Nachweis in §15 (MB02) bzw. der MB04-Notiz in `docs/ANALYSIS.md`, nicht 0 und nicht
+aus Fremd-Doku abgeleitet.
+
+
+## 11. v0.8.0 – Backend-Quellen, Feldzuordnung Ollama ↔ LM Studio ↔ llama.cpp
+
+Verbindliche Datenqualitätsregeln für diesen Abschnitt (unverändert aus §6.6/§10):
+fehlende Messwerte sind **n/a**, nie `0`; gemessen / berechnet / abgeleitet wird getrennt;
+Werte eines Backends werden nicht als eigene Messung bezeichnet; Third-Party-Verkehr bleibt **N**
+(kein Traffic-Mitschnitt); GPU-Leistung ist nie Systemleistung.
+
+### 11.1 Quelleninventar (Backend-Seite)
+
+| Quelle | Status auf diesem Rechner (2026-12-21) | Beleg |
+|---|---|---|
+| Ollama `http://127.0.0.1:11434` | **erreichbar, Referenz-Backend** – `ollama version: 0.40.21` | `GET /api/version` → 200 |
+| LM Studio (Port 1234) | **nicht installiert / nicht erreichbar** | Verbindung verweigert, kein Prozess, kein Registry-Eintrag (`docs/ANALYSIS.md` §15.1) |
+| llama.cpp server | **läuft nur als interner Ollama-Runner** (`...\Ollama\lib\ollama\llama-server.exe`, Port 51502, `--offline`) – kein eigenständiges Backend | `docs/ANALYSIS.md` §17.1 |
+| NVML (`NvmlGpuBackend`) | einmalig global, nicht pro Backend | §3 |
+| `CpuRamTelemetry` | einmalig global, nicht pro Backend | §5 |
+
+### 11.2 Feldzuordnung (nur live geprüft = belegt; sonst **N**)
+
+| intern | Ollama (belegt) | LM Studio | llama.cpp server (belegt) | Verhalten in LLM-PILOT wenn nicht geliefert |
+|---|---|---|---|---|
+| Backend-Id | abgeleitet aus Endpoint (`BackendIds.FromEndpoint`) | dito | dito | `n/a` (nie einem Backend zugewiesen) |
+| Server-Version | `GET /api/version` → Text | **N** – kein Live-Nachweis | `GET /props` → `build_info` = `b1-59b716523` (keine semantische Versionsangabe) | **N**, nie geraten |
+| Erreichbarkeit | `GET /api/version` 200 | **N** | `GET /health` → `{"status":"ok"}` | Fehler eines Backends ändert keine Werte eines anderen |
+| installierte Modelle | `GET /api/tags`: name, size, digest, family, quantization_level | **N** | `GET /v1/models`: `name` = Blob-Dateipfad, `format=gguf`, `size`/`digest`/`parameter_size`/`quantization_level` **leer** | fehlende Felder = **N** (leere Strings werden nicht als 0/„0 Bytes“ gelesen) |
+| geladene Modelle | `GET /api/ps` | **N** | `GET /slots`: `id`, `n_ctx`, `n_prompt_tokens`, `is_processing` | andere Semantik (Slot ≠ Modellinstanz), wird nicht verschmolzen |
+| Prompt-Tokens | `prompt_eval_count` (gemessen) | **N** | `timings.prompt_n` (gemessen) | **N** ohne Feld |
+| Generierungs-Tokens | `eval_count` (gemessen) | **N** | `tokens_predicted` (gemessen) | **N** |
+| Prompt-Cache | `prompt_eval_cached_count` (vorhanden, nicht garantiert) | **N** | `timings.cache_n` bzw. `tokens_cached` (nur dieser Server-Konfiguration) | Cache-Effizienz → **N**, wenn Feld fehlt |
+| Kontextfenster | nicht in jedem Antwortpfad | **N** | `/props` → `default_generation_settings.n_ctx` = 65536, `/slots` → `n_ctx` | `ContextUsage.Fraction` → **N** (nie 0) |
+| TTFT | aus Stream-Zeitstempeln (berechnet) | **N** | **nicht verifiziert** (Streaming nicht live geprüft) | **N** ohne Stream |
+| Entladen eines Modells | unterstützt | **N** | **nicht verifiziert** | keine Aktion ohne Freigabe |
+| Prometheus-Metriken | – | **N** | `GET /metrics` → **501 Not Implemented** | **N** |
+| Ollama-Vertrag auf fremdem Port | – | – | `/api/tags`, `/api/version` → **404** | Backend-Art wird aus Konfiguration bestimmt, nicht aus Probieren |
+
+### 11.3 Formeln (backendneutral, aber nie über Backends hinweg)
+
+- `ContextUsage.Fraction = UsedTokens / WindowTokens`; `WindowTokens` fehlt → `null` → Anzeige **N**.
+- `tokens/s = Tokens / (gemessene ms / 1000)` – gemessen je Backend, nicht gemittelt über Backends.
+- Energie/Kosten (Wh/Request, Kosten je 1k Token) bleiben backendneutral berechnet, aber jedes Ergebnis trägt
+  die Backend-Id; Perzentile und Mittelwerte werden über `PerformanceStats.ByBackend` / `ForPhasePerBackend`
+  **pro Backend** gebildet (§10.2).
+- GPU-Auslastung/VRAM stammt ausschließlich aus NVML und wird **nicht** einem Backend zugerechnet.
+
+### 11.4 Grenzen
+
+1. LM Studio: alle Zeilen sind **N**, weil kein Server live geprüft werden konnte (Nachweis §15.1 ANALYSIS).
+2. llama.cpp: nur die in §11.2 belegten Felder gelten; Streaming, Entladen, Multi-Model und Auth sind
+   **nicht verifiziert** und werden nicht beworben.
+3. Der auf diesem Rechner laufende llama.cpp-Server ist Ollama-intern: zwei Backend-Ids für dieselbe
+   Modellinstanz wären herkunftstechnisch irreführend, daher wird er nicht als eigenes Backend geführt.
+4. Backend-spezifische Semantik wird nicht geglättet (Slot ≠ Modellinstanz, Blob-Pfad ≠ Modellname).
+5. Third-Party-Verkehr (was ein Backend an andere Clients sendet) bleibt **N** – kein Mitschnitt.

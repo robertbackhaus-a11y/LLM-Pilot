@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LLM_Pilot.Core.Backends;
 using LLM_Pilot.Core.Models;
 
 namespace LLM_Pilot.Core.Config;
@@ -49,12 +50,64 @@ public static class ConfigStore
         c.Language = (c.Language ?? "").Trim().ToLowerInvariant().StartsWith("de") ? "de" : "en";
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";
         if (string.IsNullOrWhiteSpace(c.Currency)) c.Currency = "EUR";
+        MigrateBackends(c);
         c.OverviewSlots_ ??= new();
         c.WindowWidth = LimitNullable(c.WindowWidth, 200, 4096);
         c.WindowHeight = LimitNullable(c.WindowHeight, 150, 4096);
         c.WindowLeft = LimitNullable(c.WindowLeft, -10000, 10000);
         c.WindowTop = LimitNullable(c.WindowTop, -10000, 10000);
         return c;
+    }
+
+    /// <summary>
+    /// MB03: MB03 migration of the single-endpoint configuration into the backend list. Idempotent: running it
+    /// twice on the same configuration yields the same list. A v0.7.0 file (no <c>Backends</c> field, or an empty
+    /// one) is filled from <see cref="AppConfig.OllamaEndpoint"/> so nothing is lost; entries with an empty or
+    /// duplicate endpoint are dropped, an entry with an unknown backend type is kept but resolves to "N".
+    /// <see cref="AppConfig.OllamaEndpoint"/> always mirrors the active entry, so the old field keeps working.
+    /// </summary>
+    public static void MigrateBackends(AppConfig c)
+    {
+        c.Backends ??= new List<BackendEndpointConfig>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kept = new List<BackendEndpointConfig>();
+        foreach (var entry in c.Backends)
+        {
+            if (entry is null) continue;
+            entry.Endpoint = (entry.Endpoint ?? "").Trim().TrimEnd('/');
+            if (entry.Endpoint.Length == 0) continue;              // nothing usable -> dropped, not invented
+            if (!seen.Add(entry.Endpoint)) continue;                // duplicate endpoint -> dropped
+            entry.Id = string.IsNullOrWhiteSpace(entry.Id) ? BackendIds.FromEndpoint(entry.Endpoint) : entry.Id.Trim();
+            entry.Name = entry.Name ?? "";
+            entry.Kind = entry.Kind ?? "";
+            kept.Add(entry);
+        }
+        if (kept.Count == 0)
+        {
+            // Migration path from v0.7.0: the legacy endpoint becomes the single active backend.
+            var endpoint = string.IsNullOrWhiteSpace(c.OllamaEndpoint) ? "http://127.0.0.1:11434" : c.OllamaEndpoint.Trim().TrimEnd('/');
+            kept.Add(new BackendEndpointConfig
+            {
+                Id = BackendIds.FromEndpoint(endpoint),
+                Name = "",
+                Kind = LLM_Pilot.Core.Backends.BackendKinds.OllamaId,
+                Endpoint = endpoint,
+                Active = true,
+            });
+        }
+        if (!kept.Any(b => b.Active)) kept[0].Active = true;
+        // Exactly one active backend: activating another one deactivates the previous one.
+        var active = false;
+        foreach (var entry in kept)
+        {
+            if (!entry.Active) continue;
+            if (active) { entry.Active = false; continue; }
+            active = true;
+        }
+        c.Backends = kept;
+        var current = kept.First(b => b.Active);
+        c.OllamaEndpoint = current.Endpoint;
+        c.BackendKind = current.Kind;
     }
 
     private static double Limit(double value, double min, double max, double fallback) =>

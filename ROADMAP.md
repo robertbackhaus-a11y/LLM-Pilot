@@ -138,10 +138,32 @@ window and without foreign GPU load; a live benchmark run against a real Ollama 
 
 | ID | Task | Marker | Source | Acceptance | Depends on |
 |---|---|---|---|---|---|
-| MB01 | Backend abstraction | [IMPL] | existing `OllamaClient` | only the interface scope actually needed; all existing Ollama behaviour unchanged (regression check with the current test suite) | v0.7.0 |
-| MB02 | LM Studio | [EVAL] | LM Studio local REST API | documented which status, model and metric endpoints really exist on the installed version; only supported values are shown, the rest as **N** | MB01 |
-| MB03 | Multi-backend UI | [IMPL] | MB01/MB02 | "Ollama" becomes "Backends", several configurable endpoints, per-backend status, shared hardware telemetry polled once | MB02 |
-| MB04 | llama.cpp server and further backends | [EVAL] | vendor APIs | evaluation note only; a backend is scheduled solely with concrete benefit and sufficient API support | MB01 |
+| MB01 | Backend abstraction | [IMPL] – **done, v0.8.0** | existing `OllamaClient` | only the interface scope actually needed; all existing Ollama behaviour unchanged (regression check with the current test suite) | v0.7.0 |
+| MB02 | LM Studio | [EVAL] – **done, v0.8.0 (not verifiable: no server installed)** | LM Studio local REST API | documented which status, model and metric endpoints really exist on the installed version; only supported values are shown, the rest as **N** | MB01 |
+| MB03 | Multi-backend UI | [IMPL] – **done, v0.8.0** | MB01/MB02 | "Ollama" becomes "Backends", several configurable endpoints, per-backend status, shared hardware telemetry polled once | MB02 |
+| MB04 | llama.cpp server and further backends | [EVAL] – **done, v0.8.0 (not scheduled)** | vendor APIs | evaluation note only; a backend is scheduled solely with concrete benefit and sufficient API support | MB01 |
+
+**Status v0.8.0: MB01–MB04 are closed (MB02 and MB04 as evaluations, not as implementations).**
+MB01 (`IBackendClient` behind the existing `OllamaClient`; `BackendKinds`/`BackendFactory` resolve only
+`"ollama"`, every other type is **N** and raises `BackendNotSupportedException` instead of silently falling
+back to Ollama; per-backend errors stay per-backend), MB03 (`AppConfig.BackendEndpointConfig` with
+`ConfigStore.MigrateBackends` – idempotent migration of `OllamaEndpoint`, unknown fields ignored without
+exception; Settings endpoint list add/change/delete with active backend; the status card names backend type
+and endpoint as the source of every value; hardware telemetry stays polled once globally), MB02 (**[EVAL]** –
+no LM Studio server is installed or reachable on this machine, therefore nothing is shown for it and the
+backend stays functionally disabled; see `docs/ANALYSIS.md` §15) and MB04 (**[EVAL]** – a llama.cpp server
+*is* running here, but only as Ollama's internal runner (`...\Ollama\lib\ollama\llama-server.exe`,
+port 51502, `--offline`), so it is not an independent source; the verified endpoints are documented in
+`docs/ANALYSIS.md` §17 and `docs/DATA-SOURCES.md` §11, and the backend is **not scheduled**).
+
+**Carried over from v0.8.0 (open, unscheduled):**
+- MB02: LM Studio field mapping stays **N** until a server is live-probed (endpoints, version, metrics).
+- MB04: llama.cpp as its own backend is not scheduled; re-evaluate only with a user-started server on a
+  stable port with `--metrics`. Streaming, unload, multi-model and auth are **not verified**.
+- MB03: aggregation across backends (single combined view) stays open until a second *real* backend exists;
+  today values are grouped per backend and never merged (`PerformanceStats.ByBackend`).
+- Manual acceptance: a second real backend showing its own status and model list, and the rendered
+  multi-backend UI, still need operator acceptance (no second backend available on this machine).
 
 ---
 

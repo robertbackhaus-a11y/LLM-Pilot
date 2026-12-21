@@ -30,6 +30,13 @@ public sealed class InferenceSample
 {
     public string Model { get; set; } = "";
 
+    /// <summary>
+    /// v0.8.0: stable identifier of the backend that served the request (host:port[/path]). Empty means
+    /// unknown - samples of different backends are never merged into one statistic; the empty value is
+    /// shown as "n/a", never as a backend name.
+    /// </summary>
+    public string BackendId { get; set; } = "";
+
     /// <summary>When the request completed (local time); the retention clock runs on this value.</summary>
     public DateTimeOffset Timestamp { get; set; }
 
@@ -171,6 +178,7 @@ public static class InferenceSampleStore
         return new InferenceSample
         {
             Model = r.Model,
+            BackendId = r.BackendId ?? "",
             Timestamp = r.Timestamp,
             TotalSeconds = r.TotalSeconds,
             LoadSeconds = r.LoadSeconds,

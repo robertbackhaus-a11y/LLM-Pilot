@@ -518,3 +518,251 @@ behauptet, sondern als Caveat ausgewiesen.
 **Verifikation:** `dotnet test` gruen (139 Tests), darunter neue BenchmarkTests: Prompt-Satz
 deterministisch, Rotation deckt jeden Prompt genau einmal ab, nicht vergleichbare Bedingungen
 werden gekennzeichnet, fehlendes VRAM bleibt n/a, CSV-Inhalt entspricht dem Store.
+
+
+---
+
+## 14. v0.8.0 Ausgangslage (MB01 – Backend-Abstraktion)
+
+### 14.1 Wo Ollama heute direkt verankert ist
+
+| Stelle | Verankerung | Abstraktion nötig? |
+|---|---|---|
+| `AppConfig.OllamaEndpoint` (Standard `http://127.0.0.1:11434`) | einziger Endpunkt der App | ja – MB03 wird daraus eine Backend-Liste; `BackendKind` ist der Migrationspfad |
+| `OllamaClient` (ProbeAsync, GetVersionAsync, GetTagsAsync, GetPsAsync, GenerateAsync, GenerateStreamAsync, LoadModelAsync, UnloadModelAsync, UnloadAllAsync) | HTTP-Vertrag `/api/*` direkt | ja – gekapselt in `OllamaBackend` hinter `IBackendClient` |
+| `OllamaMonitor` (Polling-Thread, `OllamaStatus`) | Typ `Func<string,OllamaClient>` | ja – `BackendMonitor` existiert als backendneutraler Gegenpart; der bestehende Monitoring-Pfad bleibt bewusst unverändert, damit das beobachtete Verhalten (FailureCount, ReducedPolling, Latenz) identisch bleibt |
+| `MainWindow.xaml.cs` (Modell laden/entladen/alle entladen) | `new OllamaClient(...)` an drei Stellen | erledigt: eine Stelle `NewBackend(timeout)` → `BackendFactory.Create(_config.BackendKind, ...)` |
+| `Strings.cs`, XAML-Labels/Tooltips, Tray-Tooltip (`App.xaml.cs`) | Wortlaut „Ollama“ | MB03 („Ollama“ wird „Backends“) |
+| `ConnectionMonitor`, `InferenceTracker`, `BenchmarkRunner` | Werte ohne Backend-Herkunft | Schritt 6 des Auftrags (Task „Analytics auf Backend-Herkunft“) |
+
+### 14.2 Entscheidung MB01
+
+- Neues Verzeichnis `src/LLM-Pilot.Core/Backends/`: `BackendModels.cs` (`IBackendClient`, `BackendStatus`,
+  `BackendGenerationResult`, `BackendActionResult`, `BackendModelInfo`, `BackendFailure`,
+  `BackendErrorKind`, `BackendKind`, `BackendKinds`, `BackendErrors`), `OllamaBackend.cs`,
+  `BackendFactory.cs`, `BackendMonitor.cs`.
+- Das Interface enthält nur das, was die UI heute braucht: Probe, Generieren, Streaming,
+  Laden/Entladen eines Modells, Entladen aller. Kein „geplant für später“-Surface.
+- Fehlerbilder bleiben unterscheidbar (`BackendErrorKind`: Unreachable / Timeout / UnexpectedPayload /
+  BackendReported) und tragen immer `BackendId` + `Kind`; ein Fehler eines Backends ist kein Fehler eines anderen.
+- Unbekannter Backend-Typ: `BackendKinds.Resolve` → `BackendKind.Unknown` (N),
+  `BackendFactory.Create` wirft `BackendNotSupportedException` statt auf Ollama zurückzufallen.
+- `AppConfig.BackendKind` (Standard `"ollama"`): eine v0.7.0-Config ohne dieses Feld bleibt gültig
+  (JSON-Unbekanntes wird ignoriert, fehlendes Feld nimmt den Standard an) – Migration, kein Datenverlust.
+
+### 14.3 Verifikation MB01
+
+`dotnet build LLM-Pilot.sln -c Release` ohne Fehler; `dotnet test` vollständig grün:
+149 bestanden, 0 Fehler (139 bestehend unverändert + 10 neue in `tests/LLM-Pilot.Tests/BackendAbstractionTests.cs`
+– Fake-Backend für nicht erreichbar, Timeout, HTTP-Fehler, unerwartetes Payload, unbekannte Backend-Art → N,
+Herkunft des Backends je Wert, ein defektes Backend ändert nichts an einem gesunden, Monitoring über BackendMonitor).
+Nicht geprüft (kein GUI-Lauf): die gerenderte Anwendung mit zweitem Backend – das ist Aufgabe MB03.
+
+
+## 15. MB02 – LM Studio als Backend [EVAL]
+
+**Status: NICHT VERIFIZIERT – Backend funktional deaktiviert.**
+
+### 15.1 Live-Prüfung auf diesem Rechner (Beleg)
+
+Prüfung am 2026-12-21 (Ortszeit +01:00, `Get-Date -Format o` = `2026-12-21T12:24:53+01:00`),
+Arbeitsrechner `C:\tools\src\LLM-Pilot`, Branch `main` @ `abb7105`.
+
+| Prüfschritt | Methode | Ergebnis (wörtlich) |
+|---|---|---|
+| HTTP-Endpunkt `/v1/models` | `Invoke-RestMethod http://127.0.0.1:1234/v1/models -TimeoutSec 5` | `ERR 1234 : Es konnte keine Verbindung hergestellt werden, da der Zielcomputer die Verbindung verweigerte. (127.0.0.1:1234)` |
+| Lauschende Ports 1234/11434/8080/5000 | `Get-NetTCPConnection -State Listen` | nur `127.0.0.1:11434` (Ollama); **kein** Listener auf 1234 |
+| Prozess LM Studio | `Get-Process \| Where ProcessName -match 'lm.?studio'` | keine Treffer |
+| Verzeichnisse | `%LOCALAPPDATA%\LM Studio`, `%APPDATA%\LM Studio`, `%LOCALAPPDATA%\Programs\LM Studio`, `%USERPROFILE%\.lmstudio`, `%USERPROFILE%\.cache\lm-studio` | alle `missing` |
+| `C:\Program Files\LM Studio` | existiert (Attributes `Directory`, LastWriteTime 05.10.2026 15:30) | **inhaltlich leer**: `Get-ChildItem -Recurse -Force \| Measure` = **0** Einträge, keine `.exe`, keine `resources` |
+| Deinstallations-Eintrag | `Get-ItemProperty HKLM/HKLM\WOW6432Node/HKCU\...\Uninstall\*` mit `DisplayName -match 'LM Studio'` | keine Treffer |
+| Startmenü-Verknüpfung | `Get-ChildItem ... -Filter '*LM Studio*'` | keine Treffer |
+| CLI `lms` | `Get-Command lms` | nicht gefunden |
+| Referenz-Backend (Gegenprobe) | `Invoke-RestMethod http://127.0.0.1:11434/api/version` | `ollama version: 0.40.21` – der Prüfweg funktioniert, es liegt also nicht an der Methode oder am Netzwerk-Stack |
+
+**Schlussfolgerung:** Auf diesem Rechner ist **kein LM-Studio-Server installiert und nicht erreichbar**.
+Der einzige Hinweis (`C:\Program Files\LM Studio`) ist ein leeres Verzeichnis ohne Programmdateien,
+Registry-Eintrag, Verknüpfung oder CLI. Es gibt daher **keine Server-Version, keinen Anfrage-/Antwort-Auszug**
+für Status, Modellliste oder Metrik-Endpunkte, den ich belegen könnte.
+
+### 15.2 Bewertung: nicht verifiziert (kein Nachweis aus Doku)
+
+Gemäß Vorgabe wird **nichts** aus offizieller LM-Studio-Dokumentation abgeleitet. Damit gilt für dieses Backend:
+
+| Angebotsfeld (Ollama-Vertrag) | LM-Studio-Feld | Status |
+|---|---|---|
+| Server-Version (`/api/version`) | – | **N** – kein Live-Nachweis (kein Server erreichbar, §15.1) |
+| Modellliste (`/api/tags`) | – | **N** – kein Live-Nachweis |
+| geladene Modelle (`/api/ps`) | – | **N** – kein Live-Nachweis |
+| Generieren/Streaming (`/api/generate`) | – | **N** – kein Live-Nachweis |
+| Entladen (`/api/pull` mit leerem Modell / unload) | – | **N** – kein Live-Nachweis |
+| Token-/Performance-Metriken (`prompt_eval_count`, `prompt_eval_cached_count`, `context_length`) | – | **N** – kein Live-Nachweis; Third-Party-Verkehr bleibt grundsätzlich N |
+
+Die Feldzuordnung Ollama ↔ LM Studio bleibt damit offen, bis ein Server live geprüft werden kann.
+Sie wird **nicht** vorweggenommen (Aufgabe MB04/`docs/DATA-SOURCES.md` führt die N-Zeilen mit Nachweis).
+
+### 15.3 Umsetzung: funktional deaktiviert, kein Navigationspunkt
+
+- **Kein Adapter-Skelett.** Die Live-Prüfung hat keine Werte belegt, daher wurde bewusst **kein**
+  `LmStudioBackend` und **kein** `BackendKind.LmStudio` angelegt (Aufgabe 4 des Auftrags ist damit nicht erfüllt –
+  das ist die vorgesehene Reaktionsregel, kein offener Fehler).
+- **Deaktiviert durch die MB01-Abstraktion:** `BackendKinds.Resolve` kennt nur `"ollama"`; jeder andere Wert
+  (auch `"lm-studio"`) ergibt `BackendKind.Unknown` → Anzeige **N**, und `BackendFactory.Create` wirft
+  `BackendNotSupportedException` statt auf Ollama zurückzufallen. Es gibt keinen UI-Eintrag, der ein
+  LM-Studio-Backend anbietet, und keinen leeren Bereich.
+- **Verankert in der bestehenden Testsuite:** `BackendAbstractionTests.UnknownBackendKind_IsUnknown_AndNeverServedByOllama`
+  prüft genau diesen Fall mit `"lm-studio"` und `http://127.0.0.1:1234`.
+- **Kein Server-Start, keine Installation:** Der Auftrag startet keinen Server und ändert keine Backend-Einstellung.
+
+### 15.4 Reaktivierungsbedingung (carried over)
+
+MB02 wird erst wieder bewertbar, wenn ein LM-Studio-Server tatsächlich läuft. Dann zu prüfen (live, mit Datum und
+Auszug): Basis-Port der installierten Version, `/v1/models` (Modellliste), Health-/Status-Endpunkt, ob überhaupt ein
+Metrik-Endpunkt für Prompt-/Generierungs-Tokens existiert, Version des Servers. Erst belegte Felder werden angezeigt,
+alles andere bleibt **N**.
+
+
+## 16. MB03 – Multi-Backend-UI: aus „Ollama“ wird „Backends“ [IMPL]
+
+### 16.1 Entscheidungsfrage
+
+Soll LLM-PILOT **ein aktives Backend je Ansicht** anzeigen, oder soll **
+[... 2528 characters omitted ...]
+- `AppConfig.BackendEndpointConfig` (`Id/Name/Kind/Endpoint/Active`) mit
+  `ConfigStore.MigrateBackends` (idempotent, in `Sanitize` aufgerufen): leere Endpunkte,
+  doppelte `Id` (`BackendIds.FromEndpoint`) und unbekannte Felder werden verworfen/ignoriert,
+  ohne Exception; `AppConfig.OllamaEndpoint` bleibt Pflichtfeld und spiegelt den aktiven Eintrag.
+- `SettingsWindow`: Endpunktliste mit Hinzufügen/Ändern/Löschen, aktives Backend per
+  RadioButton, Verbindungstest gegen das aktive Backend.
+- `MainWindow`: Statuscard benennt Backend-Art + Endpoint (Quelle jedes Wertes),
+  Fehler eines Backends ändert keine Werte eines anderen (je Backend eigener Status).
+- Hardware-Telemetry bleibt einmalig global (`HardwareMonitor`, `NvmlGpuBackend`,
+  `CpuRamTelemetry`) und ist nicht pro Backend dupliziert.
+- Tests: `tests/LLM-Pilot.Tests/BackendConfigMigrationTests.cs` (Migration v0.7.0 ohne
+  Datenverlust, Idempotenz, unbekannte Felder, unbekannter Backend-Typ → N, Backend-Id je Wert).
+
+### 16.4 Offene Punkte
+
+- Zweites reales Backend nicht auf diesem Rechner verfügbar (siehe §15): die
+  Mehr-Backend-Anzeige ist nur gegen Ollama + nicht erreichbare Endpunkte geprüft.
+- Aggregation über Backends (16.2 Variante B) bleibt offen, bis ein zweites Backend
+  live geprüft wurde; Analytics-Auftrag 6 trennt/hierher.
+
+
+## 17. MB04 – llama.cpp server und weitere Backends [EVAL]
+
+**Entscheidung: NICHT GEPLANT für v0.8.0 (carried over, siehe 17.5).**
+
+### 17.1 Live-Prüfung (Beleg, 2026-12-21T12:52+01:00, Rechner `C:\tools\src\LLM-Pilot`, Branch `main` @ `abb7105`)
+
+Auf diesem Rechner **läuft tatsächlich ein llama.cpp-server** – allerdings nicht als eigenständige
+Installation, sondern als vom Ollama-Runner mitgelieferte Datei:
+
+| Prüfschritt | Methode | Ergebnis (wörtlich) |
+|---|---|---|
+| Prozess | `Get-Process \| Where ProcessName -match 'llama'` | `llama-server 3568` |
+| executable | `Get-Process -Id 3568 .Path` | `C:\Users\okami\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe` |
+| Kommandozeile | `(Get-CimInstance Win32_Process -Filter 'ProcessId=3568').CommandLine` | `--model ...\.ollama\models\blobs\sha256-daea79... --port 51502 --host 127.0.0.1 --no-webui --offline -c 65536 -np 1 --chat-template chatml --mmproj ... --spec-type draft-mtp ...` |
+| Listener | `Get-NetTCPConnection -OwningProcess 3568` | `127.0.0.1:51502 Listen` |
+| Build | `GET /props` → `build_info` | `b1-59b716523` |
+
+**Wichtige Einordnung:** Der laufende Server ist ein **interner Ollama-Runner**, kein vom Benutzer
+gestartetes llama.cpp-Backend. Port, Modell und Template werden von Ollama gesetzt (`--offline`,
+`--no-webui`, `-np 1`), der Port ist flüchtig. Er ist damit **kein unabhängiges Backend**, sondern ein
+Teil des bereits unterstützten Ollama-Pfads.
+
+### 17.2 Verifizierte API-Fähigkeit (nur live geprüft; alles andere = nicht verifiziert)
+
+| Fähigkeit | Endpunkt | Live-Ergebnis | Ollama-Gegenstück | Bewertung |
+|---|---|---|---|---|
+| Erreichbarkeit/Health | `GET /health` | `200` `{"status":"ok"}` | `GET /api/version` → `ollama version: 0.40.21` | belegt, aber **schwächer**: kein Server-Versionstext, nur `build_info` aus `/props` |
+| Modellliste | `GET /v1/models` | `200`, `models[].name` = voller Blob-Pfad, `format=gguf`, `size`/`digest`/`parameter_size`/`quantization_level` **leer** | `GET /api/tags` liefert Name, Größe, Digest, Familie, Quantisierung | belegt, aber **ärmer**; Modell-Identität ist ein Dateipfad, kein Modellname |
+| Geladene Modelle / Slots | `GET /slots` | `200`, `id`, `n_ctx=65536`, `n_prompt_tokens`, `is_processing` | `GET /api/ps` | belegt, **andere Semantik** (Slot statt Modellinstanz, keine RAM-/VRAM-Angabe) |
+| Server-/Lade-Einstellungen | `GET /props` | `200`: `model_ftype=Q4_K - Medium`, `total_slots=1`, `n_ctx=65536`, `modalities.vision=true`, `is_sleeping=false`, `default_generation_settings` | `GET /api/show` | belegt, **nicht 1:1** (andere Feldnamen/Bedeutung) |
+| Generieren (nicht streamend) | `POST /completion` | `200`: `tokens_predicted=8`, `tokens_evaluated=2`, `tokens_cached=9`, `timings{prompt_ms, predicted_ms, prompt_per_second, predicted_per_second, draft_n, draft_n_accepted}`, `stop_type` | `POST /api/generate` NDJSON | belegt; **andere Feldnamen**, keine NDJSON-Streams pro Token mit `done_reason` |
+| Prometheus-Metriken | `GET /metrics` | **`501 Not Implemented`** (Server läuft mit `--offline`/ohne Metrics-Build) | – | **N** – nicht verfügbar |
+| Ollama-Vertrag auf llama.cpp-Port | `GET /api/tags`, `GET /api/version` | **`404 Not Found`** | dito | **N** – der Ollama-Vertrag gilt **nicht** für llama.cpp |
+| OpenAI-Chat | `POST /v1/chat/completions` | **`404 Not Found`** in dieser Konfiguration | – | **N** – nicht verifiziert/verfügbar |
+
+Nicht geprüft und damit ausdrücklich **nicht verifiziert**: Streaming (`stream:true`, NDJSON-Segmente),
+`prompt_eval_cached_count`-Äquivalent, Kontextfenster pro Modell, Entladen eines Modells, Mehrfachmodelle,
+Auth/Token. Diese Felder bleiben in `docs/DATA-SOURCES.md` §11 als **N** mit dem Vermerk „kein Live-Nachweis“
+geführt und werden **nicht** aus Fremd-Dokumentation abgeleitet.
+
+### 17.3 Nutzen gegenüber MB01–MB03
+
+- **Kein Mehrwert für die Zielversion.** MB01–MB03 liefern bereits: Backend-Abstraktion, konfigurierbare
+  Endpunktliste, Status je Backend, unbekannte Backend-Arten → **N**, Herkunftskennung jedes Werts.
+  Ein llama.cpp-Adapter würde heute dieselben drei angezeigten Größen (Erreichbarkeit, Modellliste,
+  geladene Modelle) abbilden – und zwar ärmer als Ollama (kein Größen-/Digest-/Quantisierungsfeld).
+- **Doppelte Zählungsgefahr.** Der hier live gefundene Server gehört zu Ollama; würde LLM-PILOT ihn als
+  zweites Backend führen, entstünden zwei Backend-Ids für **dieselbe** inferierende Modellinstanz
+  (Ollama `11434` und llama.cpp `51502`). Inferenz-Samples und Benchmarks wären dann Herkunftstechnisch
+  getrennt, obwohl es eine Maschine ist – genau das, was die Regel „Werte eines Backends nicht als eigene
+  Messung bezeichnen“ vermeiden soll, aber irreführend wirken lassen würde.
+- **Was ein echter Aufwand leisten müsste:** eigener `LlamaCppBackend` (Health/Props/Slots/Completion), eigene
+  Feldzuordnung, eigene Fehlerbilder, eigene UI-Bezeichnung, eigene Tests – für Werte, die ein
+  eigenständiger llama.cpp-Server (nicht der Ollama-Runner) erst liefern müsste und der hier **nicht
+  installiert** ist (`C:\Program Files\llama.cpp`, `%LOCALAPPDATA%\llama.cpp`, CLI `llama-server`: alle
+  nicht vorhanden / nicht im PATH).
+
+### 17.4 Geschätzter Aufwand
+
+| Variante | Aufwand | Bewertung |
+|---|---|---|
+| llama.cpp als **eigenes** Backend (externer Server, feste Ports, `--metrics`) | ca. 2–3 Arbeitstage: Adapter + Feldzuordnung + Tests + Doku + UI-Sprachen (de/en) | **nicht geplant** – kein belegter Nutzen, kein Server vorhanden |
+| llama.cpp-Runner von Ollama als „zweites Backend“ anzeigen | ca. 0.5 Tage | **bewusst verworfen**: wäre eine Schein-Zweitquelle für dasselbe Modell (17.1) |
+| Offener Endpunkt in der Bestandsliste (Nur-Anzeige, keine Metriken) | ca. 0.5 Tage | **bewusst verworfen**: erzeugt Werte ohne Herkunftsqualität (Modell = Dateipfad, keine Quantisierung) |
+
+### 17.5 Entscheidung
+
+**Nicht geplant für v0.8.0.** Begründung: (a) der einzige live erreichbare llama.cpp-Server ist ein
+interner Ollama-Runner und damit keine eigenständige Quelle; (b) ein eigenständiger Server ist auf diesem
+Rechner nicht installiert, daher wäre jede behauptete API-Fähigkeit ohne Live-Beleg nur geraten;
+(c) der belegte Nutzen gegenüber MB01–MB03 ist null bis negativ (ärmere Felder, Doppelzählungsrisiko);
+(d) die Aufgabenvorgabe erlaubt Umsetzung nur, wenn der Nachweis trägt **und** der Aufwand klein ist –
+beides ist hier nicht erfüllt. Die Abstraktion aus MB01 (`BackendKinds.Resolve`, `BackendFactory.Create`,
+`BackendNotSupportedException`) bleibt der Punkt, an dem später ein Adapter ohne UI-Umbau anschließt.
+
+**Carried over (Reaktivierungsbedingung):** ein vom Benutzer gestarteter llama.cpp-server mit stabilem Port
+und `--metrics`. Dann live zu prüfen: `/health`, `/v1/models` (Modellname statt Pfad?), `/props`, `/slots`,
+`/completion` mit `stream:true`, `/metrics`; erst Belegtes anzeigen, Rest bleibt **N**.
+
+
+## 18. Abnahme v0.8.0 – Build, Tests, manuelle Prüfung
+
+**Durchlauf:** 2026-12-21T12:56+01:00, Rechner `C:	ools\src\LLM-Pilot`, Branch `main` @ `abb7105` (Arbeitsstand
+mit uncommitteten Änderungen), .NET SDK 10, Konfiguration `Release`.
+
+### 18.1 Build
+
+| Kommando | Exit-Code | Ergebnis |
+|---|---|---|
+| `dotnet build LLM-Pilot.sln -c Release` | **0** | Build erfolgreich, **0 Fehler**; nur Vorbestands-Warnungen (CS8618/CS8603/CS8600/CS8604/CS0169, MSB4121 Solution-Konfiguration) |
+
+### 18.2 Tests
+
+| Kommando | Exit-Code | Ergebnis |
+|---|---|---|
+| `dotnet test LLM-Pilot.sln -c Release` | **0** | `Bestanden! Fehler: 0, erfolgreich: 161, übersprungen: 0, gesamt: 161` (Dauer 4 s) |
+
+Bestehende Tests unverändert bestanden (Regression MB01). Neue Backend-Tests sind grün:
+`BackendAbstractionTests` (11), `BackendAnalyticsTests` (7), `BackendConfigMigrationTests` (5).
+
+### 18.3 Manuelle Prüfung (live, mit Beleg)
+
+| Prüfpunkt | Methode | Ergebnis | Bewertung |
+|---|---|---|---|
+| Zweites Backend mit eigenem Status und eigener Modellliste | `Test-NetConnection 127.0.0.1:1234`, `Get-Process` nach LM-Studio | Port **nicht erreichbar**, **0** Prozesse | **nicht prüfbar** – kein zweites reales Backend vorhanden; Verhalten gegen einen nicht erreichbaren Endpunkt ist getestet (`BackendAbstractionTests.FailureOfOneBackend_DoesNotChangeValuesOfAnother`, `OllamaBackend_ProbeAgainstUnreachableEndpoint_StaysOffline`). Carried over. |
+| Referenz-Backend erreichbar, eigene Modellliste | `GET /api/version`, `GET /api/tags` auf 11434 | `version=0.40.21`, **8** Modelle | belegt |
+| Nicht erreichbares Backend ändert andere Werte nicht | Tests `FailureOfOneBackend_DoesNotChangeValuesOfAnother`, `BackendMonitor_PublishesStatusOfTheConfiguredBackendOnly`, `UnreachableBackend_IsOffline_AndAttributedToItsOwnBackendId` | grün | belegt (automatisiert) |
+| Hardware-Telemetry wird nicht doppelt gezählt | `MainWindow.xaml.cs`: genau **ein** `HardwareMonitor` (`_hardware = new HardwareMonitor(...)`), `HardwareMonitor.cs` erzeugt genau **ein** `NvmlGpuBackend` + **ein** `CpuRamTelemetry`; keine Backend-Schleife im Telemetry-Pfad | belegt (Code + Tests) |
+| UI benennt die Quelle jedes Backend-Werts | `MainWindow.xaml` `BackendSourceText` + `MainWindow.xaml.cs:847/857`: `Backend-Quelle: <Art> – <Endpoint>`; `Strings.cs` de/en (`Backend source`/`Backend-Quelle`, `Backend type`, `Backend endpoint`, `Backend active`, `Backend not supported (N)`) | belegt |
+| Unbekannter Backend-Typ → **N** | `BackendAbstractionTests.UnknownBackendKind_IsUnknown_AndNeverServedByOllama`, `BackendConfigMigrationTests.UnknownBackendKind_ResolvesToUnknown_NeverServedByOllama` | grün | belegt |
+| Migration v0.7.0 ohne Datenverlust | `BackendConfigMigrationTests.LegacyV070Config_MigratesWithoutLosingSettings`, `Migration_IsIdempotent_AndKeepsExactlyOneActiveBackend`, `UnknownFields_AreIgnoredWithoutException_...` | grün | belegt |
+| Keine gemischten Stichproben über Backends | `BackendAnalyticsTests.MixedBackendSamples_AreGroupedPerBackend_NotMerged`, `PercentilesPerBackend_AreComputedSeparately`, `MissingBackendFields_AreNA_NotZero`, `CsvExport_HasBackendColumn_AndKeepsBackendAttribution` | grün | belegt |
+
+**Nicht manuell geprüft (kein Operator am UI, kein zweites Backend):** gerendertes Mehr-Backend-UI, Tray-Tooltip
+mit Backend-Bezug, Settings-Endpunktliste per Klick, llama.cpp `/metrics`. Diese Punkte bleiben als
+Operator-Abnahme in `ROADMAP.md` „Carried over from v0.8.0“ geführt.
+

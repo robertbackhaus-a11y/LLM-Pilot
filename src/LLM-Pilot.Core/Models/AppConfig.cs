@@ -1,4 +1,4 @@
-namespace LLM_Pilot.Core.Models;
+﻿namespace LLM_Pilot.Core.Models;
 
 /// <summary>What the tray tooltip and the compact window headline show.</summary>
 public enum TrayDisplayMode
@@ -29,10 +29,53 @@ public enum ConnectionFilterPreset
 }
 
 /// <summary>The complete persisted configuration, stored as JSON under %APPDATA%\LLM-Pilot.</summary>
+/// <summary>
+/// MB03: one configurable backend endpoint. Unknown backend types are kept as configured but resolve to
+/// <c>BackendKind.Unknown</c> ("N"); they are never silently mapped onto Ollama.
+/// </summary>
+public sealed class BackendEndpointConfig
+{
+    /// <summary>Stable identifier, unique per list entry; used to attribute every value.</summary>
+    public string Id { get; set; } = "";
+
+    /// <summary>Label shown in the UI; empty falls back to the endpoint.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Backend type string ("ollama", ...). Anything else stays "N".</summary>
+    public string Kind { get; set; } = LLM_Pilot.Core.Backends.BackendKinds.OllamaId;
+
+    /// <summary>Base URL, no trailing slash.</summary>
+    public string Endpoint { get; set; } = "";
+
+    /// <summary>True when this endpoint is the one the dashboard/analytics currently use.</summary>
+    public bool Active { get; set; }
+
+    public BackendEndpointConfig Clone() => new()
+    {
+        Id = Id ?? "",
+        Name = Name ?? "",
+        Kind = Kind ?? "",
+        Endpoint = Endpoint ?? "",
+        Active = Active,
+    };
+}
+
 public sealed class AppConfig
 {
     /// <summary>Ollama REST endpoint, no trailing slash.</summary>
     public string OllamaEndpoint { get; set; } = "http://127.0.0.1:11434";
+
+    /// <summary>MB01: configured backend type. Only "ollama" is supported in this version; an unknown value is
+    /// reported as N (BackendNotSupportedException) instead of being guessed. A v0.7.0 config file without this
+    /// field keeps working - it defaults to "ollama" (migration, not data loss).</summary>
+    public string BackendKind { get; set; } = LLM_Pilot.Core.Backends.BackendKinds.OllamaId;
+
+    /// <summary>
+    /// MB03: configurable list of backend endpoints. A v0.7.0 file has no such field; the list is then
+    /// built from <see cref="OllamaEndpoint"/> on load (see ConfigStore.Sanitize), so an old file stays valid
+    /// and no setting is lost. The list is never empty after sanitisation.
+    /// </summary>
+    public List<BackendEndpointConfig> Backends { get; set; } = new();
 
     /// <summary>Polling interval for hardware and Ollama in milliseconds.</summary>
     public int UpdateIntervalMs { get; set; } = 1000;
