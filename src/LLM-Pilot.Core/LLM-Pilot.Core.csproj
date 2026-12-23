@@ -12,6 +12,9 @@
     <Product>LLM-PILOT</Product>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="LLM-Pilot.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
 </Project>

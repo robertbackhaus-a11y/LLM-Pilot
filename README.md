@@ -32,6 +32,7 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Hardware telemetry | GPU utilization, VRAM, temperature, power, CPU and RAM |
 | Ollama monitoring | Backend status, installed and loaded models, model metadata |
 | Model management | Load, unload, unload all, observed VRAM recovery |
+| Server control | Start and stop the local Ollama server from the Backends view (loopback endpoints only) |
 | Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
 | History | Live charts with bounded history of up to one hour |
 | Inference analytics | Metrics from inference requests issued by LLM-PILOT itself |
@@ -89,6 +90,13 @@ All configuration lives in a separate native settings window, opened by the gear
 LLM-PILOT uses the Ollama API to manage loaded models. Individual models can be loaded or unloaded, and all loaded models can be unloaded when GPU memory is needed for another workload.
 
 The observed change in GPU memory usage is displayed after unloading. This is a device-wide measurement, not an exact attribution of memory to an individual model. Other GPU processes can affect the result.
+
+### Starting and stopping the Ollama server
+
+The Backends view has **Start server** and **Stop server** buttons for an endpoint on this computer (`http://localhost`, `127.0.0.1`).
+
+- Stop ends the process that listens on the configured port, including its model runners. If the Ollama desktop app supervises that server, the app is ended too, because it would restart the server. Requests in progress are aborted, so the action asks for confirmation. Instances on other ports and non-Ollama processes (Docker, WSL) are left alone.
+- Start launches the Ollama desktop app without a window when the endpoint uses Ollama's configured port, otherwise `ollama serve` with `OLLAMA_HOST` set to the endpoint. `ollama serve` does not know settings made in the desktop app, such as the model folder; use `OLLAMA_MODELS` for that.
 
 ## Architecture
 
