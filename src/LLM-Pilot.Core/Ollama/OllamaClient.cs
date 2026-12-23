@@ -305,10 +305,11 @@ public sealed class OllamaClient : IDisposable
         CancellationToken ct = default, LLM_Pilot.Core.Metrics.BenchmarkParameters? benchmark = null)
     {
         // IA07: when fixed benchmark parameters are supplied (temperature/seed/num_ctx), they are sent with
-        // every request so that all benchmarked models run under identical generation settings.
+        // every request so that all benchmarked models run under identical generation settings. Ollama ignores
+        // option names it does not know, and it compares them case-sensitively.
         var options = benchmark is null
             ? (object)new { num_predict = maxTokens <= 0 ? 64 : maxTokens }
-            : new { num_predict = maxTokens <= 0 ? 64 : maxTokens, benchmark.Temperature, benchmark.Seed, num_ctx = benchmark.NumCtx };
+            : new { num_predict = maxTokens <= 0 ? 64 : maxTokens, temperature = benchmark.Temperature, seed = benchmark.Seed, num_ctx = benchmark.NumCtx };
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             model,

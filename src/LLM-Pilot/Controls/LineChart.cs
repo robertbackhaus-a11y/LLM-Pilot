@@ -245,7 +245,7 @@ public class LineChart : FrameworkElement
         var t0 = _points[0].Time;
         var t1 = _points[^1].Time;
         if ((t1 - t0).TotalSeconds <= 0) return new[] { new TimeTick(t1, ChartAxis.Format(t1)) };
-        return ChartAxis.TimeTicks(t0, t1, maxTicks: 4);
+        return ChartAxis.TimeTicks(t0, t1, maxTicks: 4, ChartAxis.FormatFor(t1 - t0));
     }
 
     private static double TimeFraction(DateTimeOffset time, DateTimeOffset first, DateTimeOffset last)

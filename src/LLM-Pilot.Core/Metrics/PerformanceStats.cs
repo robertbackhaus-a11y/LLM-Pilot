@@ -57,14 +57,20 @@ public sealed class PerformanceSummary
 public static class PerformanceStats
 {
     /// <summary>
-    /// Classifies a request by model residency using only the reported load duration: a value &gt; 0 means the
-    /// request paid a load (cold), exactly 0 means the model was already resident (warm), and a missing value
-    /// (null) is Unknown. Nothing is inferred from the total duration.
+    /// Load duration from which a request counts as cold. Ollama reports a few milliseconds of scheduling time
+    /// even when the model is already resident, so "greater than 0" would call every request cold.
+    /// </summary>
+    public const double ColdLoadSeconds = 0.5;
+
+    /// <summary>
+    /// Classifies a request by model residency using only the reported load duration: at least
+    /// <see cref="ColdLoadSeconds"/> means the request paid a load (cold), less means the model was already
+    /// resident (warm), and a missing value (null) is Unknown. Nothing is inferred from the total duration.
     /// </summary>
     public static InferencePhase Classify(double? loadSeconds) => loadSeconds switch
     {
         null => InferencePhase.Unknown,
-        > 0 => InferencePhase.Cold,
+        >= ColdLoadSeconds => InferencePhase.Cold,
         _ => InferencePhase.Warm,
     };
 

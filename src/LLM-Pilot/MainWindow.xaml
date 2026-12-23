@@ -162,6 +162,7 @@
                             <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="110"/>
                             <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="80"/>
                             <DataGridTextColumn Header="VRAM" Binding="{Binding VramText}" Width="80"/>
+                            <DataGridTextColumn Header="On CPU" Binding="{Binding CpuShareText}" Width="80"/>
                             <DataGridTextColumn Header="Quant" Binding="{Binding QuantText}" Width="80"/>
                             <DataGridTextColumn Header="Params" Binding="{Binding ParamText}" Width="70"/>
                             <DataGridTextColumn Header="Context" Binding="{Binding ContextText}" Width="80"/>
@@ -186,10 +187,49 @@
                 </Grid>
             </Border>
 
+            <!-- Detail metrics; shares its row with the models card, only one of them is visible at a time. -->
+            <Border x:Name="DetailCard" Grid.Row="3" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Bottlenecks and details"/>
+                    <Grid Margin="{StaticResource CardGapTight}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <controls:KpiTile x:Name="TileClockLimit" Grid.Row="0" Grid.Column="0"/>
+                        <controls:KpiTile x:Name="TileActivity" Grid.Row="0" Grid.Column="1"/>
+                        <controls:KpiTile x:Name="TileMemoryController" Grid.Row="0" Grid.Column="2"/>
+                        <controls:KpiTile x:Name="TilePcie" Grid.Row="1" Grid.Column="0"/>
+                        <controls:KpiTile x:Name="TileFan" Grid.Row="1" Grid.Column="1"/>
+                        <controls:KpiTile x:Name="TileOllamaMemory" Grid.Row="1" Grid.Column="2"/>
+                        <controls:KpiTile x:Name="TilePageFile" Grid.Row="2" Grid.Column="0"/>
+                        <controls:KpiTile x:Name="TileDrive" Grid.Row="2" Grid.Column="1"/>
+                        <controls:KpiTile x:Name="TileThermalZone" Grid.Row="2" Grid.Column="2"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Live history charts -->
             <Border x:Name="HistoryCard" Grid.Row="4" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Live history"/>
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionTitleStyle}" Text="History"/>
+                        <!-- Tag = days; 0 = live samples, otherwise hourly averages from metric-history.json. -->
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="HistoryLiveButton" Content="Live" Tag="0" Click="HistoryRange_Click"/>
+                            <Button x:Name="HistoryDayButton" Content="24 hours" Tag="1" Click="HistoryRange_Click"/>
+                            <Button x:Name="HistoryWeekButton" Content="7 days" Tag="7" Click="HistoryRange_Click"/>
+                            <Button x:Name="HistoryMonthButton" Content="30 days" Tag="30" Click="HistoryRange_Click"/>
+                            <Button x:Name="HistoryQuarterButton" Content="90 days" Tag="90" Click="HistoryRange_Click"/>
+                            <Button x:Name="HistoryExportButton" Content="Export CSV" Margin="8,0,0,0" Click="ExportHistory_Click"/>
+                        </StackPanel>
+                    </DockPanel>
                     <Grid Margin="{StaticResource CardGapTight}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -199,6 +239,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="110"/>
                             <RowDefinition Height="110"/>
+                            <RowDefinition Height="110"/>
                         </Grid.RowDefinitions>
                         <controls:LineChart x:Name="ChartGpu" Grid.Row="0" Grid.Column="0" Margin="0,0,6,6"/>
                         <controls:LineChart x:Name="ChartVram" Grid.Row="0" Grid.Column="1" Margin="3,0,3,6"/>
@@ -206,6 +247,9 @@
                         <controls:LineChart x:Name="ChartPower" Grid.Row="1" Grid.Column="0" Margin="0,0,6,0"/>
                         <controls:LineChart x:Name="ChartCpu" Grid.Row="1" Grid.Column="1" Margin="3,0,3,0"/>
                         <controls:LineChart x:Name="ChartRam" Grid.Row="1" Grid.Column="2" Margin="0,0,0,0"/>
+                        <controls:LineChart x:Name="ChartBusy" Grid.Row="2" Grid.Column="0" Margin="0,6,6,0"/>
+                        <controls:LineChart x:Name="ChartMemoryController" Grid.Row="2" Grid.Column="1" Margin="3,6,3,0"/>
+                        <controls:LineChart x:Name="ChartPcie" Grid.Row="2" Grid.Column="2" Margin="0,6,0,0"/>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -317,11 +361,13 @@
                     <!-- IA07: model benchmarking. The run starts only on this explicit click; it never runs at
                          start-up or in the background. Fixed prompts and fixed parameters (temperature, seed,
                          num_ctx, equal request count, rotated order, warmup discarded). -->
-                    <StackPanel Grid.Row="8" Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
+                    <WrapPanel Grid.Row="8" Margin="{StaticResource CardGapTight}">
                         <Button x:Name="BenchmarkButton" Style="{StaticResource PrimaryButtonStyle}" Content="Run model benchmark" Click="Benchmark_Click"
                                 ToolTip="Runs the fixed prompt set against the models named below (comma separated) with fixed parameters. Only an explicit click starts a benchmark; nothing runs at start-up or in the background."/>
                         <Button x:Name="PowerLimitButton" Margin="8,0,0,0" Content="Find economical power limit" Click="PowerLimitSweep_Click"
                                 ToolTip="Measures speed and energy of the first model named here at 100, 90, 80, 70 and 60 % of the default power limit and restores the original limit. Needs administrator rights."/>
+                        <Button x:Name="LoadTestButton" Margin="8,0,0,0" Content="Load test" Click="LoadTest_Click"
+                                ToolTip="Measures speed and waiting time of the first model named here with 1, 2 and 4 parallel requests and with growing prompts."/>
                         <Button x:Name="BenchmarkAbortButton" Margin="8,0,0,0" Content="Abort" Click="BenchmarkAbort_Click" IsEnabled="False"
                                 ToolTip="Aborts the running benchmark. Samples collected until then are kept and marked as aborted."/>
                         <TextBox x:Name="BenchmarkModelsBox" Margin="8,0,0,0" Width="260" VerticalContentAlignment="Center"
@@ -330,7 +376,7 @@
                                 ToolTip="Exports the persisted benchmark runs (%APPDATA%\LLM-Pilot\benchmarks.json) as UTF-8 CSV, same separator convention as the energy export."/>
                         <TextBlock x:Name="BenchmarkStatusText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
-                    </StackPanel>
+                    </WrapPanel>
                     <TextBlock x:Name="BenchmarkSummaryText" Grid.Row="9" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                ToolTip="Per model: sample size, p50/p95 for total duration and TTFT, generation tokens/s, tokens/s per GiB free VRAM, energy and cost. Models marked 'not comparable' are listed separately and never compared directly."/>
                 </Grid>

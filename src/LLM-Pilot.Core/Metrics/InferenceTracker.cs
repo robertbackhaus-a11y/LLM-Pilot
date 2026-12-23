@@ -18,7 +18,10 @@ public sealed record InferenceResult
     public long TotalDurationNs { get; init; }
     public long LoadDurationNs { get; init; }
     public long PromptEvalDurationNs { get; init; }
-    public double? GenerationTokensPerSecond => EvalCount > 0 && TotalDurationNs > 0 ? EvalCount / (TotalDurationNs / 1e9) : null;
+    /// <summary>Pure generation time (eval_duration); 0 when Ollama did not report it.</summary>
+    public long EvalDurationNs { get; init; }
+    /// <summary>Generated tokens per second of generation time; loading and prompt processing are not part of it.</summary>
+    public double? GenerationTokensPerSecond => EvalCount > 0 && EvalDurationNs > 0 ? EvalCount / (EvalDurationNs / 1e9) : null;
     public double? PromptTokensPerSecond => PromptEvalCount > 0 && PromptEvalDurationNs > 0 ? PromptEvalCount / (PromptEvalDurationNs / 1e9) : null;
     public double? TotalSeconds => TotalDurationNs > 0 ? TotalDurationNs / 1e9 : null;
     public double? LoadSeconds => LoadDurationNs > 0 ? LoadDurationNs / 1e9 : null;
@@ -110,6 +113,7 @@ public sealed record InferenceResult
         TotalDurationNs = r.TotalDurationNs ?? 0,
         LoadDurationNs = r.LoadDurationNs ?? 0,
         PromptEvalDurationNs = r.PromptEvalDurationNs ?? 0,
+        EvalDurationNs = r.EvalDurationNs ?? 0,
     };
 }
 
@@ -162,9 +166,8 @@ public sealed class InferenceTracker
     {
         var items = Completed;
         if (items.Count == 0) return (null, null, 0);
-        double gen = 0, prompt = 0;
-        foreach (var r in items) { gen += r.GenerationTokensPerSecond ?? 0; prompt += r.PromptTokensPerSecond ?? 0; }
-        return (gen / items.Count, prompt / items.Count, items.Count);
+        // Average over the measured values only: a failed request has no speed, not a speed of 0.
+        return (items.Average(r => r.GenerationTokensPerSecond), items.Average(r => r.PromptTokensPerSecond), items.Count);
     }
 
     /// <summary>
@@ -179,10 +182,8 @@ public sealed class InferenceTracker
         foreach (var key in keys)
         {
             var items = groups[key];
-            double gen = 0, prompt = 0;
-            foreach (var r in items) { gen += r.GenerationTokensPerSecond ?? 0; prompt += r.PromptTokensPerSecond ?? 0; }
-            result.Add(new BackendThroughput(key, items.Count == 0 ? null : gen / items.Count,
-                items.Count == 0 ? null : prompt / items.Count, items.Count));
+            result.Add(new BackendThroughput(key, items.Average(r => r.GenerationTokensPerSecond),
+                items.Average(r => r.PromptTokensPerSecond), items.Count));
         }
         return result;
     }

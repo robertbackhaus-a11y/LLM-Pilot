@@ -20,6 +20,10 @@ public static class ChartAxis
     /// <summary>Time format used for the chart's x axis.</summary>
     public const string TimeFormat = "HH:mm:ss";
 
+    /// <summary>Axis label format for a time span: seconds for live charts, dates for the long-term history.</summary>
+    public static string FormatFor(TimeSpan span) => span.TotalHours <= 2 ? TimeFormat
+        : span.TotalHours <= 36 ? "HH:mm" : span.TotalDays <= 10 ? "dd.MM. HH:mm" : "dd.MM.yy";
+
     /// <summary>
     /// Value range for a series of samples. Rules:
     /// <list type="bullet">

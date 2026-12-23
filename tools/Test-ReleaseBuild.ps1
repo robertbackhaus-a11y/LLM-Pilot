@@ -1,7 +1,8 @@
 # Installs the freshly built setup silently, starts the installed application and opens every view.
 # Meant for a disposable CI machine: it installs LLM-PILOT and ends the process it started.
 # XAML resource errors only show up at runtime, so neither the build nor the unit tests catch them.
-param([Parameter(Mandatory)][string]$Version)
+# With -Screenshots every view is also saved as a PNG file.
+param([Parameter(Mandatory)][string]$Version, [string]$Screenshots)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
@@ -19,6 +20,23 @@ if (-not (Test-Path $dpapi)) { throw 'ProtectedData is neither in the installati
 $actual = (Get-Item (Join-Path $dir 'LLM-Pilot.exe')).VersionInfo.FileVersion
 if ($actual -ne "$Version.0") { throw "Installed version is $actual, expected $Version.0" }
 
+if ($Screenshots) {
+    New-Item -ItemType Directory -Force $Screenshots | Out-Null
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -Namespace Native -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);'
+}
+function Save-Screenshot($element, $name) {
+    if (-not $Screenshots) { return }
+    $size = $element.Current.BoundingRectangle
+    $bitmap = New-Object Drawing.Bitmap ([int]$size.Width), ([int]$size.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $dc = $graphics.GetHdc()
+    [void][Native.Window]::PrintWindow([IntPtr]$element.Current.NativeWindowHandle, $dc, 2)
+    $graphics.ReleaseHdc($dc)
+    $bitmap.Save((Join-Path $Screenshots "$name.png"))
+    $graphics.Dispose(); $bitmap.Dispose()
+}
+
 $app = Start-Process (Join-Path $dir 'LLM-Pilot.exe') -PassThru
 try {
     $byProcess = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
@@ -32,7 +50,7 @@ try {
     if (-not $window) { throw 'No main window after 30 seconds' }
     "Window: $($window.Current.Name)"
 
-    foreach ($id in 'BackendsButton', 'EnergyButton', 'DiagnosticsButton', 'AnalyticsButton', 'OverviewButton', 'SettingsButton') {
+    foreach ($id in 'BackendsButton', 'EnergyButton', 'DiagnosticsButton', 'AnalyticsButton', 'OverviewButton', 'HistoryDayButton', 'SettingsButton') {
         $byId = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), $id
         $button = $window.FindFirst('Descendants', $byId)
         if (-not $button) { throw "$id not found" }
@@ -41,6 +59,7 @@ try {
         $app.Refresh()
         if ($app.HasExited) { throw "Application ended after $id, exit code $($app.ExitCode)" }
         if (-not $app.Responding -and $id -ne 'SettingsButton') { throw "Application does not respond after $id" }
+        if ($id -ne 'SettingsButton') { Save-Screenshot $window $id }
         "${id}: ok"
     }
     $byWindow = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Window)

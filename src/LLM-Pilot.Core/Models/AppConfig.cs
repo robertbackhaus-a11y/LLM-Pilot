@@ -155,6 +155,11 @@ public sealed class AppConfig
     /// <summary>Compact status tiles: slot key -> selected metric id (see Overview.OverviewSlots).</summary>
     public Dictionary<string, string?> OverviewSlots_ { get; set; } = new();
 
+    /// <summary>Keep hourly averages of all charted metrics across restarts (metric-history.json).</summary>
+    public bool MetricHistoryEnabled { get; set; } = true;
+    /// <summary>How many days of hourly averages are kept (1..730).</summary>
+    public int MetricHistoryRetentionDays { get; set; } = 90;
+
     // ---- v0.9.0 runtime diagnostics (DG02/DG03) ----
     /// <summary>Mean GPU utilisation over the window above which compute is called a bottleneck.</summary>
     public double DiagnosticGpuUtilizationHighPercent { get; set; } = 90;

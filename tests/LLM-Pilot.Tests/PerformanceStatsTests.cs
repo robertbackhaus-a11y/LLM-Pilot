@@ -192,8 +192,8 @@ public class PerformanceStatsTests
     [Fact]
     public void ToSample_PhaseFollowsReportedLoadDuration()
     {
-        var cold = InferenceSampleStore.ToSample(new InferenceResult { Model = "m", TotalDurationNs = 10_000_000_000, LoadDurationNs = 2_000_000_000, EvalCount = 100 });
-        var warm = InferenceSampleStore.ToSample(new InferenceResult { Model = "m", TotalDurationNs = 10_000_000_000, LoadDurationNs = 0, EvalCount = 100 });
+        var cold = InferenceSampleStore.ToSample(new InferenceResult { Model = "m", TotalDurationNs = 10_000_000_000, LoadDurationNs = 2_000_000_000, EvalCount = 100, EvalDurationNs = 10_000_000_000 });
+        var warm = InferenceSampleStore.ToSample(new InferenceResult { Model = "m", TotalDurationNs = 10_000_000_000, LoadDurationNs = 0, EvalCount = 100, EvalDurationNs = 10_000_000_000 });
         Assert.Equal(InferencePhase.Cold, cold.Phase);
         Assert.Equal(InferencePhase.Warm, warm.Phase);
         Assert.Equal(2.0, cold.LoadSeconds);

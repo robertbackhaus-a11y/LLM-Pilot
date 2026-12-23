@@ -236,6 +236,14 @@ public partial class App : Application
             Thread.Sleep(100);
         Thread.Sleep(600);
 
+        LLM_Pilot.Core.Hardware.HostSnapshot? host = null;
+        using (var hostMonitor = new LLM_Pilot.Core.Hardware.HostMetricsMonitor(_config.OllamaEndpoint))
+        {
+            hostMonitor.Sampled += s => host = s;
+            hostMonitor.Start();
+            for (int i = 0; i < 50 && host?.DriveReadBytesPerSecond is null; i++) Thread.Sleep(100); // read speed needs two samples
+        }
+
         var snap = hw.Latest;
         outp.AppendLine($"endpoint={_config.OllamaEndpoint}");
         outp.AppendLine($"ollama_state={oll.Latest.State} version={oll.Latest.Version ?? "n/a"} failures={oll.Latest.FailureCount} error={oll.Latest.Error ?? "-"}");
@@ -243,8 +251,9 @@ public partial class App : Application
         foreach (var m in oll.Latest.Loaded)
             outp.AppendLine($"  loaded: {m.DisplayName} size={m.Size} sizeVram={m.SizeVram} ctx={m.ContextLength} expires={m.ExpiresAt:O}");
         foreach (var g in snap.Gpus)
-            outp.AppendLine($"  gpu: {g.Name} avail={g.Availability} util={g.UtilizationPercent} vramUsed={g.VramUsedBytes}B vramTotal={g.VramTotalBytes}B temp={g.TemperatureCelsius}C power={g.PowerDrawWatts}W limit={g.PowerLimitWatts}W");
+            outp.AppendLine($"  gpu: {g.Name} avail={g.Availability} util={g.UtilizationPercent} vramUsed={g.VramUsedBytes}B vramTotal={g.VramTotalBytes}B temp={g.TemperatureCelsius}C power={g.PowerDrawWatts}W limit={g.PowerLimitWatts}W clockLimits={g.ClockLimits} fan={g.FanSpeedPercent}% pcieRx={g.PcieReceiveBytesPerSecond}B/s pcieTx={g.PcieTransmitBytesPerSecond}B/s pcie=Gen{g.PcieGeneration}x{g.PcieWidth}");
         outp.AppendLine($"  cpu={snap.CpuRam.CpuUtilizationPercent}% ram={snap.CpuRam.RamUsedBytes}/{snap.CpuRam.RamTotalBytes}B");
+        outp.AppendLine($"  host: {host}");
         outp.AppendLine($"config: language={_config.Language} theme={_config.Theme} trayDisplay={_config.TrayDisplay} autostart={_config.AutoStartEnabled} minimizeToTray={_config.MinimizeToTray} startMinimized={_config.StartMinimized}");
         outp.AppendLine($"config: updateMs={_config.UpdateIntervalMs} backgroundMs={_config.BackgroundUpdateIntervalMs} chartWindowMinutes={_config.ChartWindowMinutes} keepAliveSeconds={_config.DefaultKeepAliveSeconds}");
         outp.AppendLine($"config: price={_config.PowerPricePerKwh} {_config.Currency} connectionsFilter={_config.ConnectionFilter} showOwn={_config.ShowOwnConnections} showNonEstablished={_config.ShowNonEstablishedConnections}");

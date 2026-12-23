@@ -46,7 +46,7 @@ public sealed class InferenceSample
     /// <summary>Model load duration in seconds; null when the field is absent.</summary>
     public double? LoadSeconds { get; set; }
 
-    /// <summary>Generation throughput (eval tokens / total seconds); null when there is no basis.</summary>
+    /// <summary>Generation throughput (eval tokens / eval_duration); null when there is no basis.</summary>
     public double? TokensPerSecond { get; set; }
 
     /// <summary>Time to first token in seconds; null for non-streaming requests (they have no first chunk).</summary>
@@ -77,7 +77,11 @@ public sealed class InferenceSampleDocument
 /// </summary>
 public static class InferenceSampleStore
 {
-    public const int Version = 1;
+    /// <summary>
+    /// Version 2: tokens/s is based on eval_duration, and a short load_duration counts as warm. Version 1 divided
+    /// by the total duration and called every request with a load_duration above 0 cold.
+    /// </summary>
+    public const int Version = 2;
 
     /// <summary>Default upper bound of kept samples (oldest are dropped first).</summary>
     public const int DefaultMaxSamples = 500;
@@ -109,6 +113,16 @@ public static class InferenceSampleStore
             doc.Samples ??= new List<InferenceSample>();
             doc.Samples.RemoveAll(s => s is null);
             doc.Samples.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
+            if (doc.Version < 2)
+            {
+                foreach (var sample in doc.Samples)
+                {
+                    // The generation time was never stored, so an old speed cannot be corrected - it is dropped.
+                    sample.TokensPerSecond = null;
+                    if (sample.LoadSeconds is double load) sample.Phase = PerformanceStats.Classify(load);
+                }
+                doc.Version = Version;
+            }
             return doc;
         }
         catch (JsonException)
@@ -185,9 +199,9 @@ public static class InferenceSampleStore
             TokensPerSecond = r.GenerationTokensPerSecond,
             TtftSeconds = r.TtftSeconds,
             Streamed = r.Streamed,
-            // IA05: residency comes from the reported load_duration. Ollama reports load_duration for every
-            // request, so a value of 0 is the "model already resident" (warm) signal, not a missing value.
-            Phase = r.LoadDurationNs > 0 ? InferencePhase.Cold : InferencePhase.Warm,
+            // IA05: residency comes from the reported load_duration. Ollama reports it for every request, also
+            // for a resident model, so 0 or a few milliseconds mean "warm".
+            Phase = PerformanceStats.Classify(r.LoadDurationNs / 1e9),
             Outcome = r.Outcome.ToString(),
         };
     }

@@ -88,12 +88,28 @@ public class DiagnosticsRuleEngineTests
     [Fact]
     public void Missing_Source_Rule_Is_Always_N_With_A_Documented_Reason()
     {
-        var samples = Enumerable.Range(0, 200).Select(i => (100.0, i)).ToArray();
-        var findings = Engine(History(samples)).Evaluate();
-        var memory = ByRule(findings, "DG02.memory");
-        Assert.Equal(DiagnosticFindingStatus.NotDetermineable, memory.Status);
-        Assert.Contains("MemoryControllerUtilizationPercent", memory.NotDetermineableReason ?? "");
-        Assert.Equal(DiagnosticFindingStatus.NotDetermineable, ByRule(findings, "DG03.paging").Status);
+        var rule = DiagnosticRules.SourceMissing("X", DiagnosticTarget.Host, Thresholds(), "nothing measures this");
+        var finding = Assert.Single(Engine(new MetricsHistory(), rules: new[] { rule }).Evaluate());
+        Assert.Equal(DiagnosticFindingStatus.NotDetermineable, finding.Status);
+        Assert.Contains("nothing measures this", finding.NotDetermineableReason);
+    }
+
+    [Theory]
+    [InlineData("DG02.memory", MetricSeriesId.MemoryController, 90, 50)]
+    [InlineData("DG02.throttle.power", MetricSeriesId.PowerLimited, 60, 40)]
+    [InlineData("DG02.throttle.thermal", MetricSeriesId.ThermalLimited, 60, 40)]
+    [InlineData("DG03.paging", MetricSeriesId.CommittedMemory, 95, 50)]
+    public void Rules_On_The_Detail_Metrics_Read_Their_Own_Series(string rule, MetricSeriesId series, double high, double low)
+    {
+        DiagnosticFinding With(double value)
+        {
+            var h = new MetricsHistory();
+            for (int i = 0; i < 60; i++) h.Buffer(series).Add(value, T0.AddSeconds(i));
+            return ByRule(Engine(h).Evaluate(), rule);
+        }
+        Assert.Equal(DiagnosticFindingStatus.Confirmed, With(high).Status);
+        Assert.NotEqual("diag.condition.met", With(high).MessageKey);
+        Assert.Equal(DiagnosticFindingStatus.NotDetermineable, With(low).Status);
     }
 
     [Fact]

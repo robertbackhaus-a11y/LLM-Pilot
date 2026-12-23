@@ -308,6 +308,71 @@ public static class Strings
         ["Only requests issued by LLM-PILOT are measured; client traffic to Ollama is not intercepted (see docs/DATA-SOURCES.md)."] = new() { [UiLanguage.German] = new("Es werden nur Anfragen gemessen, die LLM-PILOT selbst stellt; Client-Verkehr zu Ollama wird nicht abgefangen (siehe docs/DATA-SOURCES.md)."), [UiLanguage.English] = "Only requests issued by LLM-PILOT are measured; client traffic to Ollama is not intercepted (see docs/DATA-SOURCES.md)." },
         ["Start behaviour (start minimized, minimize to tray, autostart) is applied from the next start of LLM-PILOT."] = new() { [UiLanguage.German] = new("Das Startverhalten (minimiert starten, in Tray minimieren, Autostart) gilt ab dem nächsten Start von LLM-PILOT."), [UiLanguage.English] = "Start behaviour (start minimized, minimize to tray, autostart) is applied from the next start of LLM-PILOT." },
         ["diag.backend.count"] = new() { [UiLanguage.German] = new("Backends mit Befunden"), [UiLanguage.English] = "backends with findings" },
+        ["Bottlenecks and details"] = new() { [UiLanguage.German] = "Engpässe und Details", [UiLanguage.English] = "Bottlenecks and details" },
+        ["History"] = new() { [UiLanguage.German] = "Verlauf", [UiLanguage.English] = "History" },
+        ["Live"] = new() { [UiLanguage.German] = "Live", [UiLanguage.English] = "Live" },
+        ["24 hours"] = new() { [UiLanguage.German] = "24 Stunden", [UiLanguage.English] = "24 hours" },
+        ["7 days"] = new() { [UiLanguage.German] = "7 Tage", [UiLanguage.English] = "7 days" },
+        ["30 days"] = new() { [UiLanguage.German] = "30 Tage", [UiLanguage.English] = "30 days" },
+        ["90 days"] = new() { [UiLanguage.German] = "90 Tage", [UiLanguage.English] = "90 days" },
+        ["no data yet"] = new() { [UiLanguage.German] = "noch keine Daten", [UiLanguage.English] = "no data yet" },
+        ["On CPU"] = new() { [UiLanguage.German] = "Auf CPU", [UiLanguage.English] = "On CPU" },
+        ["A model runs partly on the CPU and is therefore much slower."] = new() { [UiLanguage.German] = "Ein Modell läuft teilweise auf der CPU und ist deshalb deutlich langsamer.", [UiLanguage.English] = "A model runs partly on the CPU and is therefore much slower." },
+        ["GPU slowed down by"] = new() { [UiLanguage.German] = "GPU gebremst durch", [UiLanguage.English] = "GPU slowed down by" },
+        ["last {0} min: power {1}, temperature {2} of the time"] = new() { [UiLanguage.German] = "letzte {0} min: Power-Limit {1}, Temperatur {2} der Zeit", [UiLanguage.English] = "last {0} min: power {1}, temperature {2} of the time" },
+        ["power limit"] = new() { [UiLanguage.German] = "Power-Limit", [UiLanguage.English] = "power limit" },
+        ["temperature"] = new() { [UiLanguage.German] = "Temperatur", [UiLanguage.English] = "temperature" },
+        ["hardware protection"] = new() { [UiLanguage.German] = "Hardware-Schutz", [UiLanguage.English] = "hardware protection" },
+        ["clock setting"] = new() { [UiLanguage.German] = "Takteinstellung", [UiLanguage.English] = "clock setting" },
+        ["nothing"] = new() { [UiLanguage.German] = "nichts", [UiLanguage.English] = "nothing" },
+        ["Model activity (all programs)"] = new() { [UiLanguage.German] = "Modellaktivität (alle Programme)", [UiLanguage.English] = "Model activity (all programs)" },
+        ["idle"] = new() { [UiLanguage.German] = "untätig", [UiLanguage.English] = "idle" },
+        ["busy (own request)"] = new() { [UiLanguage.German] = "rechnet (eigene Anfrage)", [UiLanguage.English] = "busy (own request)" },
+        ["busy (other program)"] = new() { [UiLanguage.German] = "rechnet (anderes Programm)", [UiLanguage.English] = "busy (other program)" },
+        ["prompt tokens"] = new() { [UiLanguage.German] = "Prompt-Tokens", [UiLanguage.English] = "prompt tokens" },
+        ["at least {0} requests since start"] = new() { [UiLanguage.German] = "mindestens {0} Anfragen seit Start", [UiLanguage.English] = "at least {0} requests since start" },
+        ["not observed yet"] = new() { [UiLanguage.German] = "noch nicht beobachtet", [UiLanguage.English] = "not observed yet" },
+        ["Ollama runs on another computer"] = new() { [UiLanguage.German] = "Ollama läuft auf einem anderen Rechner", [UiLanguage.English] = "Ollama runs on another computer" },
+        ["no local Ollama process found"] = new() { [UiLanguage.German] = "kein lokaler Ollama-Prozess gefunden", [UiLanguage.English] = "no local Ollama process found" },
+        ["this model's runner does not report its activity"] = new() { [UiLanguage.German] = "der Runner dieses Modells meldet seine Aktivität nicht", [UiLanguage.English] = "this model's runner does not report its activity" },
+        ["the model runner did not report its activity"] = new() { [UiLanguage.German] = "der Modell-Runner hat seine Aktivität nicht gemeldet", [UiLanguage.English] = "the model runner did not report its activity" },
+        ["Memory controller"] = new() { [UiLanguage.German] = "Speichercontroller", [UiLanguage.English] = "Memory controller" },
+        ["load of the VRAM interface"] = new() { [UiLanguage.German] = "Auslastung der VRAM-Anbindung", [UiLanguage.English] = "load of the VRAM interface" },
+        ["to GPU"] = new() { [UiLanguage.German] = "zur GPU", [UiLanguage.English] = "to GPU" },
+        ["from GPU"] = new() { [UiLanguage.German] = "von der GPU", [UiLanguage.English] = "from GPU" },
+        ["GPU fan"] = new() { [UiLanguage.German] = "GPU-Lüfter", [UiLanguage.English] = "GPU fan" },
+        ["of maximum speed"] = new() { [UiLanguage.German] = "der Höchstdrehzahl", [UiLanguage.English] = "of maximum speed" },
+        ["Ollama RAM"] = new() { [UiLanguage.German] = "Ollama-RAM", [UiLanguage.English] = "Ollama RAM" },
+        ["processes"] = new() { [UiLanguage.German] = "Prozesse", [UiLanguage.English] = "processes" },
+        ["reserved"] = new() { [UiLanguage.German] = "reserviert", [UiLanguage.English] = "reserved" },
+        ["Page file"] = new() { [UiLanguage.German] = "Auslagerungsdatei", [UiLanguage.English] = "Page file" },
+        ["committed memory"] = new() { [UiLanguage.German] = "zugesicherter Speicher", [UiLanguage.English] = "committed memory" },
+        ["Model drive"] = new() { [UiLanguage.German] = "Modelllaufwerk", [UiLanguage.English] = "Model drive" },
+        ["read speed"] = new() { [UiLanguage.German] = "Lesetempo", [UiLanguage.English] = "read speed" },
+        ["free of"] = new() { [UiLanguage.German] = "frei von", [UiLanguage.English] = "free of" },
+        ["Board temperature (ACPI)"] = new() { [UiLanguage.German] = "Board-Temperatur (ACPI)", [UiLanguage.English] = "Board temperature (ACPI)" },
+        ["this PC reports none; CPU core temperature needs a driver"] = new() { [UiLanguage.German] = "dieser PC meldet keine; die CPU-Kerntemperatur braucht einen Treiber", [UiLanguage.English] = "this PC reports none; CPU core temperature needs a driver" },
+        ["board sensor, not the CPU core temperature"] = new() { [UiLanguage.German] = "Board-Sensor, nicht die CPU-Kerntemperatur", [UiLanguage.English] = "board sensor, not the CPU core temperature" },
+        ["GPU utilisation"] = new() { [UiLanguage.German] = "GPU-Auslastung", [UiLanguage.English] = "GPU utilisation" },
+        ["VRAM used"] = new() { [UiLanguage.German] = "VRAM belegt", [UiLanguage.English] = "VRAM used" },
+        ["GPU temperature"] = new() { [UiLanguage.German] = "GPU-Temperatur", [UiLanguage.English] = "GPU temperature" },
+        ["CPU utilisation"] = new() { [UiLanguage.German] = "CPU-Auslastung", [UiLanguage.English] = "CPU utilisation" },
+        ["RAM used"] = new() { [UiLanguage.German] = "RAM belegt", [UiLanguage.English] = "RAM used" },
+        ["PCIe throughput"] = new() { [UiLanguage.German] = "PCIe-Durchsatz", [UiLanguage.English] = "PCIe throughput" },
+        ["Model busy"] = new() { [UiLanguage.German] = "Modell rechnet", [UiLanguage.English] = "Model busy" },
+        ["Load test"] = new() { [UiLanguage.German] = "Lasttest", [UiLanguage.English] = "Load test" },
+        ["A measurement is already running."] = new() { [UiLanguage.German] = "Es läuft bereits eine Messung.", [UiLanguage.English] = "A measurement is already running." },
+        ["Enter a model for the load test."] = new() { [UiLanguage.German] = "Bitte ein Modell für den Lasttest eintragen.", [UiLanguage.English] = "Enter a model for the load test." },
+        ["The load test sends up to 4 requests at once and prompts of growing length. The GPU is busy for several minutes, and requests of other programs have to wait. Start now?"] = new() { [UiLanguage.German] = "Der Lasttest schickt bis zu 4 Anfragen gleichzeitig und immer längere Prompts. Die GPU ist mehrere Minuten ausgelastet, Anfragen anderer Programme müssen warten. Jetzt starten?", [UiLanguage.English] = "The load test sends up to 4 requests at once and prompts of growing length. The GPU is busy for several minutes, and requests of other programs have to wait. Start now?" },
+        ["Measures speed and waiting time of the first model named here with 1, 2 and 4 parallel requests and with growing prompts."] = new() { [UiLanguage.German] = "Misst Tempo und Wartezeit des ersten hier genannten Modells bei 1, 2 und 4 gleichzeitigen Anfragen und bei wachsender Prompt-Länge.", [UiLanguage.English] = "Measures speed and waiting time of the first model named here with 1, 2 and 4 parallel requests and with growing prompts." },
+        ["together"] = new() { [UiLanguage.German] = "zusammen", [UiLanguage.English] = "together" },
+        ["per request"] = new() { [UiLanguage.German] = "je Anfrage", [UiLanguage.English] = "per request" },
+        ["Parallel requests bring hardly any extra speed: Ollama probably works through them one after another (OLLAMA_NUM_PARALLEL)."] = new() { [UiLanguage.German] = "Parallele Anfragen bringen kaum zusätzliches Tempo: Ollama arbeitet sie wahrscheinlich nacheinander ab (OLLAMA_NUM_PARALLEL).", [UiLanguage.English] = "Parallel requests bring hardly any extra speed: Ollama probably works through them one after another (OLLAMA_NUM_PARALLEL)." },
+        ["Parallel requests raise the total speed."] = new() { [UiLanguage.German] = "Parallele Anfragen erhöhen das Gesamttempo.", [UiLanguage.English] = "Parallel requests raise the total speed." },
+        ["diag.memory.met"] = new() { [UiLanguage.German] = "VRAM-Anbindung ist der Engpass", [UiLanguage.English] = "The VRAM interface is the bottleneck" },
+        ["diag.throttle.power.met"] = new() { [UiLanguage.German] = "Das Power-Limit bremst die GPU", [UiLanguage.English] = "The power limit slows the GPU down" },
+        ["diag.throttle.thermal.met"] = new() { [UiLanguage.German] = "Die Temperatur bremst die GPU", [UiLanguage.English] = "The temperature slows the GPU down" },
+        ["diag.paging.met"] = new() { [UiLanguage.German] = "RAM und Auslagerungsdatei sind fast vollständig vergeben", [UiLanguage.English] = "RAM and page file are almost completely committed" },
     };
 
     public static UiLanguage Current { get; private set; } = UiLanguage.English;
@@ -347,15 +412,14 @@ public static class Strings
                     break;
                 // IA01: navigation tooltips are translated like the button captions, so the German UI
                 // keeps the fixed order "Übersicht -> Energie & Kosten -> Analyse -> Ollama".
-                case Button button when button.ToolTip is string tooltipText && Table.ContainsKey(tooltipText):
-                    button.ToolTip = Get(tooltipText);
-                    break;
-                case Button button when button.Content is string buttonText:
-                    if (Table.ContainsKey(buttonText)) button.Content = Get(buttonText);
+                case Button button:
+                    if (button.ToolTip is string tooltipText && Table.ContainsKey(tooltipText)) button.ToolTip = Get(tooltipText);
+                    if (button.Content is string buttonText && Table.ContainsKey(buttonText)) button.Content = Get(buttonText);
                     break;
                 // UX01: section titles are plain TextBlocks now (GroupBox frames were removed).
                 case System.Windows.Controls.TextBlock text when text.Text is string caption && Table.ContainsKey(caption):
-                    text.Text = Get(caption);
+                    // Keeps the binding of a KPI tile; a plain assignment would freeze the tile at this text.
+                    text.SetCurrentValue(System.Windows.Controls.TextBlock.TextProperty, Get(caption));
                     break;
                 // ST01: CheckBox captions come from the XAML and are not part of the Button/TextBlock
                 // cases above, so they are translated explicitly.

@@ -404,8 +404,8 @@ renamed to `*.defekt` and replaced by an empty document rather than being destro
 | Value | Basis | Type |
 |---|---|---|
 | Request duration | `total_duration` from the Ollama response (measured by the server) | Ollama value |
-| Generation tokens/s | `eval_count / total_duration` | derived |
-| Phase (cold/warm) | `load_duration > 0` → cold, `== 0` → warm, missing → unknown | derived |
+| Generation tokens/s | `eval_count / eval_duration` | derived |
+| Phase (cold/warm) | `load_duration >= 0.5 s` → cold, less → warm (Ollama reports some milliseconds for a resident model), missing → unknown | derived |
 
 **p50/p95 method.** Percentiles use **linear interpolation** between order statistics: for an
 ascending sample of size *n* and quantile *q*, the rank is `h = (n-1)*q`, the result is
@@ -680,14 +680,14 @@ mit Begruendung - nie "unauffaellig", nie `0`.
 | Diagnose-Regel-ID | Quelle (Signal) | Herkunft (Nachweis) | Zeitreihe? | Kennzeichnung |
 |---|---|---|---|---|
 | `DG02.compute` | `MetricSeriesId.GpuUtilization` | `GpuSnapshot.UtilizationPercent` (`Hardware/HardwareModels.cs:18`) -> `Metrics/MetricsHistory.cs:89` | ja | bestaetigt |
-| `DG02.memory` (Speicherbandbreite) | `MemoryControllerUtilizationPercent` | `Hardware/HardwareModels.cs:20` - nur Momentaufnahme, keine `MetricSeriesId` | **nein** | **N** |
+| `DG02.memory` (Speicherbandbreite) | `MetricSeriesId.MemoryController` | `nvmlDeviceGetUtilizationRates` (Speicheranteil) | ja | bestaetigt |
 | `DG02.vram` | `MetricSeriesId.VramUsed` | `Hardware/HardwareModels.cs:40` -> `Metrics/MetricsHistory.cs:90` | ja | bestaetigt |
 | `DG02.thermal` | `MetricSeriesId.GpuTemperature` | `Metrics/MetricsHistory.cs:60,71` | ja | bestaetigt |
-| DG02 Throttling-Grund (HW04) | `nvmlDeviceGetCurrentClocksThrottleReasons` | nicht deklariert (`Hardware/Native/NvmlNative.cs`, 0 Treffer fuer `Throttle` in `src`) | - | **N** |
+| `DG02.throttle.power`, `DG02.throttle.thermal` (HW04) | `MetricSeriesId.PowerLimited`, `ThermalLimited` | `nvmlDeviceGetCurrentClocksEventReasons`, vor R535 `...ThrottleReasons` | ja | bestaetigt |
 | `DG03.ram` | `MetricSeriesId.RamUsed` | `Hardware/HardwareModels.cs:70` -> `Metrics/MetricsHistory.cs:95` | ja | bestaetigt |
-| `DG03.paging` | Page-File-/Swap-Auslastung | `Hardware/CpuRamTelemetry.cs:25-26` (`TotalPageFile`, `AvailPageFile`) nur in der privaten Marshalling-Struktur, nicht in `CpuRamSnapshot` gemappt | - | **N** |
-| DG03 PCIe (HW05) | `PcieThroughput`, `PcieLink*` | keine NVML-Deklaration, 0 Treffer fuer `Pcie` in `src` und `tests` | - | **N** |
-| DG03 Prozessspeicher (HW06) | Working set je PID | nur `GpuProcessInfo(Pid, UsedGpuMemoryBytes, ProcessName)` (`Hardware/HardwareModels.cs:51`) - GPU-Speicher, kein System-RAM | - | **N** |
+| `DG03.paging` | `MetricSeriesId.CommittedMemory` (zugesicherter Speicher in % von RAM + Auslagerungsdatei) | `GlobalMemoryStatusEx` | ja | bestaetigt |
+| DG03 PCIe (HW05) | `MetricSeriesId.PcieThroughput` | siehe §14 | ja | keine Regel, nur Anzeige |
+| DG03 Prozessspeicher (HW06) | `MetricSeriesId.OllamaMemory` | siehe §14 | ja | keine Regel, nur Anzeige |
 | `DG04.thrashing` | `ModelLifecycleHistory.Transitions(window)` | abgeleitet aus `/api/ps`-Polling (`Diagnostics/ModelLifecycleHistory.cs`) | ja (Ereignisse) | bestaetigt, polling-begrenzt |
 | `DG04.unused.vram` | geladene Modelle im Fenster | `ModelLifecycleHistory.Models(window)`; Nutzung pro Modell existiert nicht | Momentwert je Poll | **vermutet** |
 | `DG05.backend.availability` | `BackendAvailabilityHistory.Samples(backendId, window)` | `Backends/BackendMonitor.cs:59` | ja, **je Backend getrennt** | bestaetigt |
@@ -703,11 +703,12 @@ nie als `0` gewertet. Luecken in einer Zeitreihe werden **nicht interpoliert**, 
 | Regel-ID | Bedingung | Schwellwert (Default) | Fensterlaenge | Mindeststichprobe |
 |---|---|---|---|---|
 | `DG02.compute` | `mean(GpuUtilization) >= Schwellwert` | 90 % (`AppConfig.DiagnosticGpuUtilizationHighPercent`) | 5 min (`DiagnosticWindowMinutes`) | 30 (`DiagnosticMinSamples`) |
-| `DG02.memory` | **not evaluable** - Signal hat keine Zeitreihe | - | - | - |
+| `DG02.memory` | `mean(MemoryController) >= Schwellwert` | 85 % (`DiagnosticMemoryControllerHighPercent`) | 5 min | 30 |
+| `DG02.throttle.power` / `.thermal` | Zeitanteil der Begrenzung `>= Schwellwert` | 50 % (`DiagnosticRules.ThrottledSharePercent`) | 5 min | 30 |
 | `DG02.vram` | `mean(VramUsed) >= Schwellwert` | 90 % (`DiagnosticVramHighPercent`) | 5 min | 30 |
 | `DG02.thermal` | `mean(GpuTemperature) >= Schwellwert` | 83 C (`DiagnosticTemperatureHighCelsius`) | 5 min | 30 |
 | `DG03.ram` | `mean(RamUsed) >= Schwellwert` | 90 % (`DiagnosticRamHighPercent`) | 5 min | 30 |
-| `DG03.paging` | **not evaluable** - keine Paging-Telemetrie | - | - | - |
+| `DG03.paging` | `mean(CommittedMemory) >= Schwellwert` | 90 % (`DiagnosticRamHighPercent`) | 5 min | 30 |
 | `DG04.thrashing` | `polls >= MinSamples` **und** transitions(haeufigstes Modell) `>= ThrashingTransitions` | 6 transitions (`DiagnosticThrashingTransitions`) | 15 min (`DiagnosticRuntimeWindowMinutes`) | 20 polls (`DiagnosticRuntimeMinSamples`) |
 | `DG04.unused.vram` | geladenes Modell im Fenster **und** Schwellwert > 0 -> immer nur `vermutet` | 90 % VRAM-Anteil (`DiagnosticUnusedModelVramSharePercent`) | 15 min | 0 (Momentauswertung) |
 | `DG05.backend.availability` | `available*100/samples < Schwellwert`, nur Samples **dieses** Backends | 50 % (`DiagnosticBackendAvailabilityLowPercent`) | 15 min | 20 |
@@ -721,11 +722,10 @@ sondern bleibt **N** mit Grund (`NotDetermineableReason`).
 
 ### 12.3 Grenzen der Diagnosen (verbindlich)
 
-1. **Momentaufnahmen werden nicht zu Historie hochgerechnet.** `MemoryControllerUtilizationPercent`,
-   `PowerLimitWatts`, `GraphicsClockMhz`/`SmClockMhz`/`MemoryClockMhz` und `BackendStatus.LatencyMs`
+1. **Momentaufnahmen werden nicht zu Historie hochgerechnet.** `PowerLimitWatts`, `GraphicsClockMhz`/`SmClockMhz`/`MemoryClockMhz` und `BackendStatus.LatencyMs`
    sind Momentwerte; eine Fensterregel darueber wäre eine erfundene Historie.
-2. **Throttling (HW04), PCIe (HW05), Prozessspeicher (HW06) und Paging sind N** - Nachweis in
-   `docs/ANALYSIS.md` §19.2, carried over in `ROADMAP.md`. `0 %` ist nie ein Ersatz fuer "nicht erhoben".
+2. Throttling, PCIe, Prozessspeicher und Speicherzusage haben seit §14 eine Quelle. Meldet der Treiber einen Wert
+   nicht, bleibt er **N**; `0 %` ist nie ein Ersatz fuer "nicht erhoben".
 3. **Polling-Grenze der Modell-Lebenszyklus-Historie:** `ModelLifecycleHistory.PollingLimitation` -
    "Transitions are observed only between two consecutive /api/ps polls; a load+unload inside one
    polling interval is invisible and is not counted as a transition." DG04 kann daher nur beobachtete,
@@ -805,6 +805,28 @@ Eine v0.9.x-Datei (inkl. v0.8.0-Herkunft) wird damit ohne Exception gelesen; kei
    `V09xConfig_Loads_WithoutLoss_And_UnknownMembers_Survive_A_ReSave` belegt (Feldinhalte aus dem jeweiligen
    Release-Stand), nicht durch einen Lauf gegen eine auf einer v0.8.0-Installation erzeugte Datei.
 
+
+## 14. Detailmetriken und Langzeitverlauf
+
+| Wert | Quelle | Grenze |
+|---|---|---|
+| Drosselungsgrund | NVML clocks event reasons (Bitmaske) | Der allgemeine Hardware-Grund allein nennt keine Ursache und wird als "Hardware-Schutz" gezeigt |
+| PCIe-Durchsatz | `nvmlDeviceGetPcieThroughput` (RX/TX), alle 2 s | Messfenster 20 ms, also Stichproben |
+| PCIe-Link | `nvmlDeviceGetCurrPcieLinkGeneration/Width` | Der Link schaltet im Leerlauf herunter, das ist kein Fehler |
+| Luefter | `nvmlDeviceGetFanSpeed` | Sollwert in Prozent, keine Drehzahl |
+| Modellaktivitaet | `GET /slots` des lokalen `llama-server`, den der Ollama-Prozess des Endpunkts gestartet hat | Nur `is_processing`, `id_task`, `n_prompt_tokens`, `n_decoded` werden ausgewertet. Anfragen zwischen zwei Abfragen (2 s) koennen fehlen. Andere Runner und entfernte Rechner: **N**. Die Abfrage verlaengert kein Keep-Alive |
+| CPU-Anteil je Modell | `(size - size_vram) / size` aus `/api/ps` | - |
+| RAM der Ollama-Prozesse | Working Set und Private Bytes von Server und Runnern | Ist ein Prozess nicht lesbar, bleibt die Summe leer |
+| Auslagerungsdatei | `EnumPageFilesW` | - |
+| Lesetempo Modelllaufwerk | `IOCTL_DISK_PERFORMANCE`, Differenz zweier Abfragen | Enthaelt Zugriffe aller Programme; Netzlaufwerke: **N** |
+| Board-Temperatur | `Win32_PerfRawData_Counters_ThermalZoneInformation` | ACPI-Zone, nicht die CPU-Kerntemperatur; viele Desktop-Boards melden keine |
+
+Der Langzeitverlauf (`%APPDATA%\LLM-Pilot\metric-history.json`) speichert je Stunde und Wert den zeitgewichteten
+Mittelwert, das Maximum und die beobachteten Sekunden, standardmaessig 90 Tage (`MetricHistoryRetentionDays`).
+Pausen ueber 90 s zaehlen nicht als beobachtet. Stunden ohne Messung fehlen und werden nicht aufgefuellt.
+
+Der Lasttest (`LoadTest`) behaelt das Kontextfenster bei, mit dem ein Modell geladen ist, damit Ollama es nicht neu
+laedt. Jeder Prompt beginnt mit einer anderen Zahl, damit der Prompt-Cache die Messung nicht verfaelscht.
 
 ## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen
 
