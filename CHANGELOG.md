@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 - **Bottlenecks and details** on the overview: what slows the GPU down (power limit, temperature), memory controller,
   PCIe traffic and link, fan, RAM of the Ollama processes, page file, read speed and free space of the model drive,
@@ -26,11 +28,22 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - The first benchmark after a start overwrote all stored runs.
 - Benchmarks were always marked "not comparable", because occupied VRAM counted as foreign load.
 - The diagnostics table did not update after its first display.
+- Every model that stayed loaded was reported as constantly reloading ("DG04.thrashing", confirmed), because each poll
+  counted as a load. "Unused VRAM" was suspected for every loaded model without evidence and is now "N".
+- Diagnostics listed the same backend twice, once always without samples, and counted its samples repeatedly.
+- Diagnostics called a rule "not determinable" although it was evaluated; it now says that the condition is not met.
+- The energy and cost charts for day, week and month had no height and were invisible.
+- The model name in the analytics table was cut off; units were printed twice.
 - Buttons with a translated tooltip kept their English caption in the German interface.
 
 ### Known limits
 - The CPU core temperature needs a driver and is not available; many desktop boards report no ACPI temperature either.
 - Speed and tokens per program still need a proxy.
+- Not exercised on a real workstation yet: the new GPU values of a real NVIDIA card, the activity of a live Ollama
+  runner and the load test against a live Ollama server.
+
+### Changed
+- Version set to 1.2.0. The README shows screenshots, taken with example data by `tools/screenshots`.
 
 ## [1.1.0] - 2026-12-23
 

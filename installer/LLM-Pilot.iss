@@ -13,7 +13,7 @@
 ; ---------------------------------------------------------------------------
 
 #define MyAppName "LLM-PILOT"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "LLM-PILOT project"
 #define MyAppExeName "LLM-Pilot.exe"
 #define PublishDir "..\publish"

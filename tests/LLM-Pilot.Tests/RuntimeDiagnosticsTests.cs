@@ -63,6 +63,18 @@ public class RuntimeDiagnosticsTests
     }
 
     [Fact]
+    public void A_model_that_stays_loaded_is_no_thrashing()
+    {
+        var h = new ModelLifecycleHistory();
+        for (var i = 0; i < 100; i++) h.Record(new[] { "llama3" }, T0);
+        Assert.Equal(100, h.Polls);
+        Assert.Single(h.Events);
+        var f = RuntimeDiagnosticRules.Thrashing(Thresholds(), h, "ollama");
+        Assert.Equal(DiagnosticFindingStatus.NotDetermineable, f.Status);
+        Assert.True(f.ConditionNotMet);
+    }
+
+    [Fact]
     public void Thrashing_is_N_for_an_empty_history()
     {
         var f = RuntimeDiagnosticRules.Thrashing(Thresholds(), new ModelLifecycleHistory(), "ollama");
@@ -93,12 +105,11 @@ public class RuntimeDiagnosticsTests
     }
 
     [Fact]
-    public void Unused_vram_is_only_ever_suspected()
+    public void A_loaded_model_alone_is_no_evidence_of_unused_vram()
     {
-        var t = Thresholds();
-        var h = Polling("llama3");
-        var f = RuntimeDiagnosticRules.UnusedModelVram(t, h, "ollama");
-        Assert.Equal(DiagnosticFindingStatus.Suspected, f.Status);
+        var f = RuntimeDiagnosticRules.UnusedModelVram(Thresholds(), Polling("llama3"), "ollama");
+        Assert.Equal(DiagnosticFindingStatus.NotDetermineable, f.Status);
+        Assert.False(f.ConditionNotMet);
     }
 
     [Fact]

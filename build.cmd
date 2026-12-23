@@ -5,7 +5,7 @@ rem The portable package needs the Microsoft .NET 10 Desktop Runtime (win-x64) i
 cd /d "%~dp0"
 setlocal
 set DOTNET_ROLL_FORWARD=Major
-set APP_VERSION=1.1.0
+set APP_VERSION=1.2.0
 set APP_NAME=LLM-PILOT
 set ZIP_NAME=%APP_NAME%-%APP_VERSION%-portable-win-x64.zip
 

@@ -350,7 +350,7 @@ public partial class MainWindow : Window
         InferenceSummaryText.Text = perBackend.Count == 0
             ? "no self-triggered request yet"
             : string.Join(" · ", perBackend.Select(b =>
-                $"{Strings.Get("Backend source")} {LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · gen {Fmt.Tps(b.GenerationTokensPerSecond)} t/s · prompt {Fmt.Tps(b.PromptTokensPerSecond)} t/s"));
+                $"{Strings.Get("Backend source")} {LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · gen {Fmt.Tps(b.GenerationTokensPerSecond)} · prompt {Fmt.Tps(b.PromptTokensPerSecond)}"));
         // IA06: TTFT has its own line, kept separate from load and total duration; non-streaming requests
         // contribute no sample and are never counted as 0. It is likewise per backend.
         var ttftByBackend = _inference.TtftSummaryByBackend();
@@ -358,7 +358,7 @@ public partial class MainWindow : Window
             InferenceTtftText.Text = ttftByBackend.Count == 0
                 ? Strings.Get("TTFT") + ": n/a (no streaming request yet - non-streaming calls never deliver a first chunk)"
                 : Strings.Get("TTFT") + ": " + string.Join(" · ", ttftByBackend.Select(b =>
-                    $"{LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · avg {Fmt.Ms(b.MeanMs)} ms · min {Fmt.Ms(b.MinMs)} ms · max {Fmt.Ms(b.MaxMs)} ms"));
+                    $"{LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · avg {Fmt.Ms(b.MeanMs)} · min {Fmt.Ms(b.MinMs)} · max {Fmt.Ms(b.MaxMs)}"));
         if (InferenceOutcomeText is not null)
             InferenceOutcomeText.Text = RenderOutcomeRates(completed);
         RenderSampleStats();
@@ -1086,6 +1086,8 @@ public partial class MainWindow : Window
     /// Copy the samples of every backend monitor into the shared id-keyed history. Each sample keeps its own
     /// backend id, so a failing backend cannot change the values of another one.
     /// </summary>
+    private readonly Dictionary<string, DateTimeOffset> _collectedUntil = new(StringComparer.OrdinalIgnoreCase);
+
     private void CollectBackendAvailability()
     {
         var window = TimeSpan.FromMinutes(Math.Max(1, _config.DiagnosticRuntimeWindowMinutes));
@@ -1093,9 +1095,15 @@ public partial class MainWindow : Window
         {
             try
             {
+                // The same id as for the model history, so that one backend is listed once.
+                var backendId = LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(monitor.Endpoint);
                 foreach (var id in monitor.Availability.Backends(window))
                     foreach (var sample in monitor.Availability.Samples(id, window))
-                        _backendAvailability.Record(sample);
+                    {
+                        if (_collectedUntil.TryGetValue(backendId, out var until) && sample.Timestamp <= until) continue;
+                        _backendAvailability.Record(sample with { BackendId = backendId });
+                        _collectedUntil[backendId] = sample.Timestamp;
+                    }
             }
             catch { /* history must never break the diagnostics view */ }
         }
