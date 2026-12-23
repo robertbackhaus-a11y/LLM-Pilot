@@ -30,6 +30,12 @@ public sealed class HistoryBuffer
     public int Capacity { get; }
     public TimeSpan MaxAge { get; }
 
+    /// <summary>
+    /// Raised after a sample was stored, on the thread that added it. Consumers that need a running total
+    /// (energy) must use this instead of re-reading the bounded window, which forgets old samples.
+    /// </summary>
+    public event Action<MetricSample>? Added;
+
     /// <summary>Append a value; the buffer stays bounded.</summary>
     public void Add(double value, DateTimeOffset? timestamp = null)
     {
@@ -40,6 +46,7 @@ public sealed class HistoryBuffer
             _samples.Add(new MetricSample(ts, value));
             Prune(ts);
         }
+        Added?.Invoke(new MetricSample(ts, value));
     }
 
     private void Prune(DateTimeOffset now)
@@ -72,6 +79,12 @@ public sealed class HistoryBuffer
             for (int i = first; i < _samples.Count; i++) result.Add(_samples[i]);
             return result;
         }
+    }
+
+    /// <summary>Copy of every sample still held, oldest first (no pruning against the wall clock).</summary>
+    public List<MetricSample> Snapshot()
+    {
+        lock (_gate) return new List<MetricSample>(_samples);
     }
 
     /// <summary>Mean of the values inside <paramref name="window"/>; null when nothing was recorded.</summary>

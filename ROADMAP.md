@@ -255,12 +255,8 @@ Third-party inference metrics stay explicitly **N** as long as no suitable data 
 - Signed installer / code-signing certificate.
 - Self-contained or trimmed publish for machines without the .NET 10 Desktop Runtime.
 - Generic metric export (CSV) beyond the energy export of EC06 and the benchmark export of IA07.
-- **Total system power (CPU + board + display)** – EC07 evaluated in `docs/PERFORMANCE.md` §11: not
-  achievable without a mandatory extra driver (RAPL MSR access / LibreHardwareMonitorLib) or an external
-  meter; the OS-native, driver-free route (WMI) exposes no watt values on this host. Kept open until the
-  operator accepts an extra driver or an external measurement.
-- Idle-vs-load comparison of energy consumption (EC06) – only possible once a reliable, persisted
-  idle/load state signal exists.
+- **Total system power (CPU + board + display)** – not measurable in software without an extra driver (EC07,
+  `docs/PERFORMANCE.md` §11); available through an external metering plug in Home Assistant.
 - Per-process / per-model energy attribution – no per-process energy counter on this driver (NVML).
 - **Aggregated prompt-cache hit rate (IA02)** – `prompt_eval_cached_count` is a per-request value, not a
   cumulative counter; an aggregated hit rate would mix non-comparable requests. Stays **N** until the provider

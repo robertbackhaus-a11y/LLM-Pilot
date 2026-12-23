@@ -107,6 +107,15 @@ public sealed class BenchmarkSample
     /// <summary>Generation throughput (eval tokens / total seconds); null without a basis.</summary>
     public double? TokensPerSecond { get; set; }
 
+    /// <summary>Generated tokens; null when not reported.</summary>
+    public long? EvalCount { get; set; }
+
+    /// <summary>GPU energy between sending the request and its end; null when it was too short to measure.</summary>
+    public double? EnergyWh { get; set; }
+
+    /// <summary><see cref="EnergyWh"/> without the idle consumption of the same time; null without a baseline.</summary>
+    public double? NetEnergyWh { get; set; }
+
     /// <summary>Free GPU memory in GiB observed around the request; null when unavailable.</summary>
     public double? FreeVramGiB { get; set; }
 
@@ -168,10 +177,41 @@ public sealed class BenchmarkModelResult
         }
     }
 
-    /// <summary>Energy in Wh attributed to this model's own window from the persisted energy history; null when unknown.</summary>
+    /// <summary>GPU energy in Wh of the measured requests of this model; null when none could be measured.</summary>
     public double? EnergyWh { get; set; }
 
-    /// <summary>Cost in the history currency; null when unknown or when several currencies are mixed.</summary>
+    /// <summary>
+    /// Energy per 1,000 generated tokens over the requests with a measured energy. Idle consumption is removed
+    /// only when that is possible for every one of them, so gross and net are never mixed.
+    /// </summary>
+    public double? WhPer1kTokens
+    {
+        get
+        {
+            var basis = Measured.Where(s => string.IsNullOrEmpty(s.Error) && s.EnergyWh is not null && s.EvalCount > 0).ToList();
+            if (basis.Count == 0) return null;
+            var wh = EnergyIsNet ? basis.Sum(s => s.NetEnergyWh!.Value) : basis.Sum(s => s.EnergyWh!.Value);
+            return wh / (basis.Sum(s => s.EvalCount!.Value) / 1000.0);
+        }
+    }
+
+    /// <summary>True when <see cref="WhPer1kTokens"/> has the idle consumption removed.</summary>
+    public bool EnergyIsNet
+    {
+        get
+        {
+            var basis = Measured.Where(s => string.IsNullOrEmpty(s.Error) && s.EnergyWh is not null && s.EvalCount > 0).ToList();
+            return basis.Count > 0 && basis.All(s => s.NetEnergyWh is not null);
+        }
+    }
+
+    /// <summary>Price per kWh in force at the end of this model's run; null for older files.</summary>
+    public double? PricePerKwh { get; set; }
+
+    /// <summary>Cost per one million generated tokens; null without energy or price.</summary>
+    public double? CostPer1mTokens => WhPer1kTokens is double wh && PricePerKwh is double price ? wh * price : null;
+
+    /// <summary>Cost of <see cref="EnergyWh"/>; null when unknown.</summary>
     public double? Cost { get; set; }
 
     public string? Currency { get; set; }
@@ -291,7 +331,7 @@ public static class BenchmarkCsvExporter
     {
         "run_id", "start", "end", "model", "backend_id", "prompt_id", "prompt_name", "request_index", "warmup",
         "total_seconds", "load_seconds", "ttft_seconds", "tokens_per_second", "free_vram_gib",
-        "outcome", "error", "comparable", "caveats",
+        "outcome", "error", "comparable", "caveats", "eval_tokens", "energy_wh", "net_energy_wh",
     };
 
     public static char CharFor(CsvSeparator separator) => EnergyCsvExporter.CharFor(separator);
@@ -326,6 +366,9 @@ public static class BenchmarkCsvExporter
             sample.Error ?? "",
             model is null ? "n/a" : (model.Comparable ? "true" : "false"),
             model is null || model.Caveats.Count == 0 ? "" : string.Join(", ", model.Caveats),
+            sample.EvalCount?.ToString(CultureInfo.InvariantCulture) ?? "n/a",
+            Num(sample.EnergyWh),
+            Num(sample.NetEnergyWh),
         };
         return string.Join(CharFor(separator), fields.Select(f => Quote(f, separator)));
     }
@@ -403,8 +446,8 @@ public sealed class BenchmarkRunner
     /// <summary>Reports free GPU memory in GiB; null means unknown ("n/a", never 0).</summary>
     public delegate double? FreeVramFunc();
 
-    /// <summary>Supplies the persisted energy history entries overlapping a window; injected for tests.</summary>
-    public delegate IReadOnlyList<EnergyHistoryEntry> EnergyWindowFunc(DateTimeOffset start, DateTimeOffset end);
+    /// <summary>Measures the GPU energy of one request; null when it was too short or not sampled.</summary>
+    public delegate RequestEnergy? RequestEnergyFunc(DateTimeOffset start, DateTimeOffset end);
 
     public BenchmarkParameters Parameters { get; set; } = new();
     public string Endpoint { get; set; } = "http://127.0.0.1:11434";
@@ -417,7 +460,10 @@ public sealed class BenchmarkRunner
 
     public RequestFunc? Request { get; set; }
     public FreeVramFunc? FreeVram { get; set; }
-    public EnergyWindowFunc? EnergyWindow { get; set; }
+    public RequestEnergyFunc? RequestEnergy { get; set; }
+
+    /// <summary>Price and currency in force; asked once per model, because a tariff may change during a run.</summary>
+    public Func<(double PricePerKwh, string Currency)>? Price { get; set; }
 
     /// <summary>Progress reporting for the UI (model, prompt, request index).</summary>
     public IProgress<string>? Progress { get; set; }
@@ -486,6 +532,7 @@ public sealed class BenchmarkRunner
     {
         double? freeVram = FreeVram?.Invoke();
         OllamaGenerateResult r;
+        var start = DateTimeOffset.Now;
         try
         {
             // an injected request function (tests, offline reproduction) replaces the live call; otherwise the
@@ -503,8 +550,12 @@ public sealed class BenchmarkRunner
             r = new OllamaGenerateResult { Success = false, Error = ex.Message };
         }
 
+        var energy = r.Success ? RequestEnergy?.Invoke(start, DateTimeOffset.Now) : null;
         return new BenchmarkSample
         {
+            EvalCount = r.EvalCount,
+            EnergyWh = energy?.GrossWh,
+            NetEnergyWh = energy?.NetWh,
             Model = model,
             PromptId = prompt.Id,
             PromptName = prompt.Name,
@@ -521,24 +572,16 @@ public sealed class BenchmarkRunner
         };
     }
 
-    /// <summary>
-    /// Attributes energy/cost from the persisted energy history to this model's own time window. Energy is only
-    /// reported when the history actually covers the window; a foreign GPU load is a documented caveat.
-    /// </summary>
+    /// <summary>Adds up the energy of the measured requests; warm-up requests and pauses are not part of it.</summary>
     private void ApplyEnergy(BenchmarkModelResult result)
     {
-        var entries = EnergyWindow?.Invoke(result.Start, result.End);
-        result.EnergyWh = entries is { Count: > 0 } ? entries.Sum(e => Math.Max(0, e.EnergyWh)) : null;
-        var costs = entries is { Count: > 0 } ? EnergyCostAggregator.CostByCurrency(entries) : null;
-        if (costs is { Count: 1 })
-        {
-            result.Cost = costs.Values.First();
-            result.Currency = costs.Keys.First();
-        }
-        else if (costs is { Count: > 1 })
-        {
-            result.Caveats.Add("Mehrere Waehrungen in der Energiehistorie - Kosten nicht direkt vergleichbar.");
-        }
+        var measured = result.Measured.Where(s => s.EnergyWh is not null).ToList();
+        if (measured.Count == 0) return;
+        result.EnergyWh = measured.Sum(s => s.EnergyWh!.Value);
+        if (Price?.Invoke() is not (double price, string currency)) return;
+        result.PricePerKwh = price;
+        result.Cost = result.EnergyWh / 1000.0 * price;
+        result.Currency = currency;
     }
 
     /// <summary>

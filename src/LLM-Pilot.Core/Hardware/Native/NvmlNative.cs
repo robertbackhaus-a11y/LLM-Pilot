@@ -18,8 +18,9 @@ internal static class NvmlNative
     public const int Success = 0;
     public const int Uninitialized = 1;
     public const int InvalidArgument = 2;
-    public const int NotSupported = 12;
-    public const int NoPermission = 13;
+    // nvmlReturn_t: NOT_SUPPORTED = 3, NO_PERMISSION = 4.
+    public const int NotSupported = 3;
+    public const int NoPermission = 4;
     public const int UnknownError = 999;
 
     // nvmlTemperatureSensors_t
@@ -91,6 +92,18 @@ internal static class NvmlNative
 
     [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     public static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr device, out uint milliwatts);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetPowerManagementLimitConstraints(IntPtr device, out uint minMilliwatts, out uint maxMilliwatts);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetPowerManagementDefaultLimit(IntPtr device, out uint milliwatts);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetPowerManagementLimit(IntPtr device, out uint milliwatts);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceSetPowerManagementLimit(IntPtr device, uint milliwatts);
 
     [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     public static extern int nvmlDeviceGetClockInfo(IntPtr device, int clockType, out uint mhz);

@@ -300,6 +300,7 @@
                             <DataGridTextColumn Header="TTFT" Binding="{Binding TtftText}" Width="90"/>
                             <DataGridTextColumn Header="Load" Binding="{Binding LoadText}" Width="80"/>
                             <DataGridTextColumn Header="Total" Binding="{Binding TotalText}" Width="80"/>
+                            <DataGridTextColumn Header="Energy" Binding="{Binding EnergyText}" Width="90"/>
                         </DataGrid.Columns>
                     </DataGrid>
                     <TextBlock x:Name="InferenceNoteText" Grid.Row="3" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
@@ -319,6 +320,8 @@
                     <StackPanel Grid.Row="8" Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
                         <Button x:Name="BenchmarkButton" Style="{StaticResource PrimaryButtonStyle}" Content="Run model benchmark" Click="Benchmark_Click"
                                 ToolTip="Runs the fixed prompt set against the models named below (comma separated) with fixed parameters. Only an explicit click starts a benchmark; nothing runs at start-up or in the background."/>
+                        <Button x:Name="PowerLimitButton" Margin="8,0,0,0" Content="Find economical power limit" Click="PowerLimitSweep_Click"
+                                ToolTip="Measures speed and energy of the first model named here at 100, 90, 80, 70 and 60 % of the default power limit and restores the original limit. Needs administrator rights."/>
                         <Button x:Name="BenchmarkAbortButton" Margin="8,0,0,0" Content="Abort" Click="BenchmarkAbort_Click" IsEnabled="False"
                                 ToolTip="Aborts the running benchmark. Samples collected until then are kept and marked as aborted."/>
                         <TextBox x:Name="BenchmarkModelsBox" Margin="8,0,0,0" Width="260" VerticalContentAlignment="Center"
@@ -336,12 +339,30 @@
             <!-- Energy -->
             <Border x:Name="EnergyCard" Grid.Row="8" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Energy (GPU telemetry only)"/>
+                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Energy &amp; Costs"/>
                     <StackPanel Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
                         <Button Content="Back" Click="OverviewView_Click"/>
                         <Button Content="Reset session" Margin="8,0,0,0" Click="ResetEnergy_Click"/>
                         <TextBlock x:Name="EnergyText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
+                    <!-- The figures that matter at a glance; everything below is detail. -->
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <controls:KpiTile x:Name="TileToday" Grid.Row="0" Grid.Column="0" Emphasize="True"/>
+                        <controls:KpiTile x:Name="TileMonth" Grid.Row="0" Grid.Column="1" Emphasize="True"/>
+                        <controls:KpiTile x:Name="TileForecast" Grid.Row="0" Grid.Column="2"/>
+                        <controls:KpiTile x:Name="TileBudget" Grid.Row="1" Grid.Column="0"/>
+                        <controls:KpiTile x:Name="TileIdle" Grid.Row="1" Grid.Column="1"/>
+                        <controls:KpiTile x:Name="TilePc" Grid.Row="1" Grid.Column="2"/>
+                    </Grid>
                     <TextBlock x:Name="EnergyDetailText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                     <!-- EC05: efficiency figures over own requests; GPU-derived values are labelled "GPU only". -->
                     <TextBlock x:Name="EfficiencyText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
@@ -377,7 +398,7 @@
                         <controls:LineChart x:Name="ChartCostMonth" Grid.Column="2" Margin="6,0,0,0"/>
                     </Grid>
                     <TextBlock x:Name="EnergyNoteText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
-                               Text="Derived from NVML GPU power only - it is not the whole-system power draw. CPU, display and other devices are excluded. Whole-PC energy is not available from NVML (see docs/DATA-SOURCES.md). Charts show only observed periods; a dashed marker marks a period that was never observed (never interpolated)."/>
+                               Text="GPU values come from the NVIDIA driver and exclude CPU, display and other devices. Whole-PC values need a metering plug in Home Assistant. Charts show GPU values and only observed periods; a dashed marker marks a period without data."/>
                 </StackPanel>
             </Border>
 
