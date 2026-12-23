@@ -919,6 +919,7 @@ public partial class MainWindow : Window
 
     private void RenderOllama(OllamaStatus status)
     {
+        RenderServerControl(status);
         if (status.State == OllamaState.Online)
         {
             BackendSourceText.Text = Strings.Get("Backend source") + ": " + LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind)) + " – " + _config.OllamaEndpoint;
@@ -1036,6 +1037,7 @@ public partial class MainWindow : Window
         MarkActiveTab(DiagnosticsButton, view == DashboardView.Diagnostics);
         if (DiagnosticsCard is not null) DiagnosticsCard.Visibility = view == DashboardView.Diagnostics ? Visibility.Visible : Visibility.Collapsed;
         MarkActiveTab(BackendsButton, view == DashboardView.Backends);
+        if (ServerControlPanel is not null) ServerControlPanel.Visibility = view == DashboardView.Backends ? Visibility.Visible : Visibility.Collapsed;
         if (RootScroll is not null) RootScroll.ScrollToHome();
     }
 
@@ -1239,6 +1241,54 @@ public partial class MainWindow : Window
     {
         _ollama.RefreshAsync();
         FooterText.Text = "Refreshing Ollama...";
+    }
+
+    // ---- Ollama server start/stop ---------------------------------------------------
+    private readonly LLM_Pilot.Core.Ollama.OllamaServerControl _server = new();
+    private bool _serverBusy;
+
+    private void RenderServerControl(OllamaStatus status)
+    {
+        var local = LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind) == LLM_Pilot.Core.Backends.BackendKind.Ollama
+            && LLM_Pilot.Core.Ollama.OllamaServerControl.IsLocal(_config.OllamaEndpoint);
+        ServerStartButton.IsEnabled = local && !_serverBusy && status.State == OllamaState.Offline;
+        // Stop stays available while offline: a hung server still holds its port and its VRAM.
+        ServerStopButton.IsEnabled = local && !_serverBusy && status.State != OllamaState.Unknown;
+        ServerStartButton.Content = Strings.Get("Start server");
+        ServerStopButton.Content = Strings.Get("Stop server");
+        ServerStartButton.ToolTip = Strings.Get(local ? "Start the Ollama server on this computer" : "server.NotLocal");
+        ServerStopButton.ToolTip = Strings.Get(local ? "Stop the Ollama server on this computer and free its memory" : "server.NotLocal");
+    }
+
+    private async void ServerStart_Click(object sender, RoutedEventArgs e)
+        => await RunServerActionAsync("Starting the Ollama server...", endpoint => _server.StartAsync(endpoint));
+
+    private async void ServerStop_Click(object sender, RoutedEventArgs e)
+    {
+        var question = string.Format(Strings.Get("server.confirmStop"), _config.OllamaEndpoint, _ollama.Latest.Loaded.Count);
+        var answer = System.Windows.MessageBox.Show(this, question, Strings.Get("Stop server"),
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes) return;
+        await RunServerActionAsync("Stopping the Ollama server...", endpoint => _server.StopAsync(endpoint));
+    }
+
+    private async Task RunServerActionAsync(string progress, Func<string, Task<LLM_Pilot.Core.Ollama.OllamaServerResult>> action)
+    {
+        if (_serverBusy) return;
+        _serverBusy = true;
+        RenderServerControl(_ollama.Latest);
+        FooterText.Text = Strings.Get(progress);
+        try
+        {
+            var endpoint = _config.OllamaEndpoint;
+            var result = await Task.Run(() => action(endpoint));
+            FooterText.Text = string.Format(Strings.Get("server." + result.Outcome), result.Detail);
+        }
+        finally
+        {
+            _serverBusy = false;
+            _ollama.RefreshAsync();
+        }
     }
 
     private async void Unload_Click(object sender, RoutedEventArgs e)

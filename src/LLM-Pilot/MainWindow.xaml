@@ -86,7 +86,16 @@
                         <TextBlock x:Name="BackendSourceText" Margin="0,2,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedBrush}"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Content="Refresh" VerticalAlignment="Top" Margin="{StaticResource CardGapTight}" Click="Refresh_Click"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="{StaticResource CardGapTight}">
+                        <!-- Server control: only in the Backends view, only for an endpoint on this computer. -->
+                        <StackPanel x:Name="ServerControlPanel" Orientation="Horizontal" Visibility="Collapsed">
+                            <Button x:Name="ServerStartButton" Content="Start server" Margin="0,0,8,0" Click="ServerStart_Click"
+                                    ToolTipService.ShowOnDisabled="True"/>
+                            <Button x:Name="ServerStopButton" Content="Stop server" Margin="0,0,8,0" Click="ServerStop_Click"
+                                    ToolTipService.ShowOnDisabled="True"/>
+                        </StackPanel>
+                        <Button Content="Refresh" Click="Refresh_Click"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
