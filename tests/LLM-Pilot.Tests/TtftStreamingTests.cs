@@ -146,7 +146,12 @@ public sealed class TtftStreamingTests : IDisposable
     [Fact]
     public async Task Timed_out_streaming_request_throws_so_no_ttft_is_recorded()
     {
-        using var client = new OllamaClient("http://127.0.0.1:1", TimeSpan.FromSeconds(2));
+        // The server accepts the connection but never answers. A closed port would be refused instead, and
+        // whether the refusal or the timeout comes first depends on the machine.
+        using var silent = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        silent.Start();
+        var port = ((IPEndPoint)silent.LocalEndpoint).Port;
+        using var client = new OllamaClient($"http://127.0.0.1:{port}", TimeSpan.FromSeconds(1));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => client.GenerateStreamAsync("fake", "prompt", 64)).ConfigureAwait(false);
     }

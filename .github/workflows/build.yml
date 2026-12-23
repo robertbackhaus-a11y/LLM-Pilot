@@ -1,0 +1,72 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet test LLM-Pilot.sln -c Release --logger "console;verbosity=normal"
+      - name: Build and pack portable ZIP
+        shell: cmd
+        env:
+          LLMPILOT_NOPAUSE: "1"
+        run: call build.cmd
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version=6.7.1 -y --no-progress }
+          & $iscc installer\LLM-Pilot.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem publish, artifacts | Select-Object Name, Length
+          Get-FileHash artifacts\* -Algorithm SHA256 | Format-List
+      - name: Install and start the release build
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $version = ([xml](Get-Content src\LLM-Pilot\LLM-Pilot.csproj)).Project.PropertyGroup.Version
+          .\tools\Test-ReleaseBuild.ps1 -Version $version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LLM-PILOT
+          path: artifacts/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LLM-PILOT
+          path: artifacts
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          test -f "artifacts/LLM-PILOT-$version-setup.exe"
+          test -f "artifacts/LLM-PILOT-$version-portable-win-x64.zip"
+          awk -v h="## [$version]" 'index($0, "## [") == 1 { on = (index($0, h) == 1); next } on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$TAG" artifacts/LLM-PILOT-* --verify-tag --title "LLM-PILOT $TAG" --notes-file notes.md

@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-23
 
 ### Added
 - **Start/stop the Ollama server** from the Backends view, for an endpoint on this computer. The server is
