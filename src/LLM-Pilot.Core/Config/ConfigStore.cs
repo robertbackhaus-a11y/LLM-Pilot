@@ -51,6 +51,13 @@ public static class ConfigStore
         c.ChartWindowMinutes = Math.Clamp(c.ChartWindowMinutes, 1, 1440);
         c.DefaultKeepAliveSeconds = Math.Clamp(c.DefaultKeepAliveSeconds, 0, 7 * 24 * 3600);
         c.PowerPricePerKwh = Limit(c.PowerPricePerKwh, 0, 1000, 0.35);
+        c.OffPeakPricePerKwh = Limit(c.OffPeakPricePerKwh, 0, 1000, 0.28);
+        if (!Metrics.Tariff.TryParseTime(c.OffPeakStart, out _)) c.OffPeakStart = "22:00";
+        if (!Metrics.Tariff.TryParseTime(c.OffPeakEnd, out _)) c.OffPeakEnd = "06:00";
+        c.MonthlyBudget = Limit(c.MonthlyBudget, 0, 1_000_000, 0);
+        c.HomeAssistantUrl = (c.HomeAssistantUrl ?? "").Trim().TrimEnd('/');
+        c.HomeAssistantEntity = (c.HomeAssistantEntity ?? "").Trim();
+        c.HomeAssistantTokenProtected ??= "";
         // EC03: retention days are clamped to a sane range; 0 means "keep everything".
         c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
         SanitizeDiagnostics(c);
@@ -154,6 +161,21 @@ public static class ConfigStore
     /// <summary>Deep copy, e.g. for a worker thread that must not see half-updated state.</summary>
     public static AppConfig Clone(AppConfig config) =>
         JsonSerializer.Deserialize<AppConfig>(JsonSerializer.SerializeToUtf8Bytes(config, Options), Options)!;
+
+    /// <summary>
+    /// Copies every setting of <paramref name="source"/> into the configuration object the application runs
+    /// with, so a newly added setting can never be forgotten. Window placement stays: the running window owns it.
+    /// </summary>
+    public static void CopyInto(AppConfig source, AppConfig target)
+    {
+        var copy = Clone(source);
+        foreach (var property in typeof(AppConfig).GetProperties())
+        {
+            if (property.Name is nameof(AppConfig.WindowLeft) or nameof(AppConfig.WindowTop)
+                or nameof(AppConfig.WindowWidth) or nameof(AppConfig.WindowHeight)) continue;
+            if (property.CanWrite) property.SetValue(target, property.GetValue(copy));
+        }
+    }
 
     public static void Save(AppConfig config, string path)
     {

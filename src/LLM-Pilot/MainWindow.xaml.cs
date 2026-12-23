@@ -55,7 +55,6 @@ public partial class MainWindow : Window
     private LLM_Pilot.Core.Metrics.EnergyMonitor? _energy;
     /// <summary>EC03: persistent energy history that survives a restart (energy-history.json).</summary>
     private LLM_Pilot.Core.Metrics.EnergyHistoryRecorder? _energyHistory;
-    private double _lastEnergyWh = double.NaN;
     private readonly LLM_Pilot.Core.Metrics.InferenceTracker _inference = new();
     private readonly ObservableCollection<InferenceRow> _inferenceRows = new();
     // IA05: persisted own-request samples (JSON under %APPDATA%\LLM-Pilot). Loaded once at start-up so the
@@ -134,20 +133,13 @@ public partial class MainWindow : Window
 
         // Bounded history buffers are filled on the monitor thread, never in the UI thread.
         _hardware.Sampled += snap => { try { _history.Record(snap); } catch { /* never break polling */ } };
+        _inference.EnergyProbe = MeasureRequest;
         _energy = new LLM_Pilot.Core.Metrics.EnergyMonitor(
             _history.Buffer(LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower),
             config.PowerPricePerKwh,
             config.Currency);
-        // EC03: load the persisted history once at start; it is fed from the live signal while running.
-        if (config.EnergyHistoryEnabled)
-        {
-            try
-            {
-                _energyHistory = new LLM_Pilot.Core.Metrics.EnergyHistoryRecorder(
-                    LLM_Pilot.Core.Metrics.EnergyHistoryStore.Load(), config.PowerPricePerKwh, config.Currency);
-            }
-            catch { _energyHistory = null; /* persistence must never break monitoring */ }
-        }
+        _energy.Integrated += step => _pendingSteps.Enqueue((step, CurrentActivity(), false));
+        ApplyEnergySettings();
         _chartWindowMinutes = Math.Clamp(config.ChartWindowMinutes, 1, 60);
         SetView(DashboardView.Overview); // default view: overview (KPIs, live history, connections)
         SetupCharts();
@@ -162,15 +154,7 @@ public partial class MainWindow : Window
         // ST02: polling follows visibility - a hidden or minimized window runs on the reduced cadence.
         StateChanged += (_, _) => ApplyVisibilityPolling();
         IsVisibleChanged += (_, _) => ApplyVisibilityPolling();
-        Loaded += (_, _) =>
-        {
-            _hardware.Start();
-            _ollama.Start();
-            _net?.Start();
-            StartBackendMonitors();
-            _uiTimer.Start();
-            Render();
-        };
+        Loaded += (_, _) => StartMonitoring();
         Closed += (_, _) =>
         {
             _closed = true;
@@ -178,10 +162,35 @@ public partial class MainWindow : Window
             _hardware.Stop();
             _net?.Stop();
             StopBackendMonitors();
+            _benchmarkCts?.Cancel();
+            // The process may end before a cancelled measurement gets to restore the limit itself.
+            PowerLimitSweep.RestorePending(watts => _hardware.SetPowerLimit(0, watts));
+            _systemPower?.Dispose();
             // Reduced polling while the dashboard is closed (requirement F01 / section 6).
             _ollama.SetReducedPolling(true);
             SaveEnergyHistory();
         };
+    }
+
+    private bool _monitoringStarted;
+
+    /// <summary>
+    /// Starts all monitors once. The application calls this also when it starts minimized: the window is not
+    /// shown then, so waiting for its Loaded event would leave the whole session unmeasured.
+    /// </summary>
+    public void StartMonitoring()
+    {
+        if (_monitoringStarted) return;
+        _monitoringStarted = true;
+        _hardware.Start();
+        RestorePowerLimitAfterCrash();
+        _ollama.Start();
+        _net?.Start();
+        StartBackendMonitors();
+        _uiTimer.Start();
+        System.Threading.Interlocked.Exchange(ref _pollingActive, -1); // apply the cadence of the real state
+        ApplyVisibilityPolling();
+        Render();
     }
 
     /// <summary>Called when the window is re-shown from the tray: restore full polling.</summary>
@@ -218,6 +227,7 @@ public partial class MainWindow : Window
             _uiTimer.Interval = TimeSpan.FromMilliseconds(PollingCadence.UiIntervalMs(visible, minimized, UiIntervalMs, UiIntervalMsHidden));
             int background = PollingCadence.BackgroundIntervalMs(visible, minimized, _config.UpdateIntervalMs, _config.BackgroundUpdateIntervalMs);
             _hardware.IntervalMs = background;
+            if (_energy is not null) _energy.SamplingIntervalSeconds = background / 1000.0;
             if (_net is not null) _net.IntervalMs = background;
             _ollama.SetReducedPolling(!active);
             foreach (var monitor in _backendMonitors) monitor.SetReducedPolling(!active);
@@ -434,73 +444,6 @@ public partial class MainWindow : Window
         return Strings.Get("Inference outcome per model") + ": " + string.Join(" | ", parts);
     }
 
-    private void RenderEnergy()
-    {
-        if (_energy is null) return;
-        RecordEnergyHistory();
-        var session = _energy.SessionWh;
-        var cur = _energy.CurrentWatts;
-        var avg = _energy.AverageWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
-        var max = _energy.MaxWatts(LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes));
-        EnergyText.Text = $"GPU power now {Fmt.Watts(cur)} · avg {Fmt.Watts(avg)} · " +
-                          $"max {Fmt.Watts(max)} · session {EnergyMonitor.FormatEnergy(session)} = {_energy.FormatCost(session)}";
-        // EC01: the overview keeps exactly two compact energy KPIs (today Wh, today cost).
-        var todayWh = _energy.TodayWh;
-        if (KpiEnergyToday is not null)
-        {
-            KpiEnergyToday.Label = Strings.Get("Energy today");
-            KpiEnergyToday.Value = EnergyMonitor.FormatEnergy(todayWh);
-            KpiEnergyToday.Detail = Strings.Get("GPU telemetry only");
-        }
-        if (KpiCostToday is not null)
-        {
-            KpiCostToday.Label = Strings.Get("Cost today");
-            KpiCostToday.Value = _energy.FormatCost(todayWh);
-            KpiCostToday.Detail = $"current price {Fmt.Price(_config.PowerPricePerKwh, _config.Currency)}/kWh";
-        }
-        EnergyDetailText.Text = $"today {EnergyMonitor.FormatEnergy(todayWh)} = {_energy.FormatCost(todayWh)} · " +
-                          $"since start {EnergyMonitor.FormatEnergy(_energy.SinceStartWh)} · " +
-                          $"price {Fmt.Price(_config.PowerPricePerKwh, _config.Currency)}/kWh · " +
-                          $"persisted history {EnergyMonitor.FormatEnergy(EnergyCostAggregator.TotalWh(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day)))} = {EnergyCostAggregator.FormatCost(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day))} ({EnergyCostAggregator.DescribePrice(EnergyHistoryStore.Select(_energyHistory?.Document, LLM_Pilot.Core.Metrics.EnergyPeriod.Day))}) · " +
-                          $"{_energy.FormatTokensPerKwh(_inference.TotalEvalCount)} · " +
-                          $"{_energy.FormatWhPerInference(_inference.CompletedCount, session)}";
-        RenderEfficiency();
-        RenderEnergyPeriodCharts();
-    }
-
-    /// <summary>
-    /// EC05: efficiency figures over the requests LLM-PILOT triggered itself and the energy the GPU
-    /// telemetry integrated. Everything GPU-derived is labelled "GPU only"; figures without basis stay
-    /// "n/a" (never 0). A foreign GPU load is reported as a caveat, never used to correct a figure.
-    /// </summary>
-    private void RenderEfficiency()
-    {
-        if (_energy is null) return;
-        var eff = LLM_Pilot.Core.Metrics.EnergyEfficiencyCalculator.Compute(new LLM_Pilot.Core.Metrics.EnergyEfficiencyBasis
-        {
-            RequestCount = _inference.CompletedCount,
-            GeneratedTokens = _inference.TotalEvalCount,
-            EnergyWh = _energy.SessionWh,
-            PricePerKwh = _config.PowerPricePerKwh,
-            Currency = _config.Currency,
-        });
-        if (EfficiencyText is not null)
-        {
-            EfficiencyText.Text = Strings.Get("efficiency (GPU only)") + ": " +
-                $"{eff.FormatWhPerRequest()} · {eff.FormatWhPer1kTokens()} · {eff.FormatTokensPerKwh()} · " +
-                $"{eff.FormatCostPer1kTokens()} · {eff.FormatCostPer1mTokens()}";
-        }
-        if (EfficiencyCaveatText is not null)
-        {
-            var caveat = LLM_Pilot.Core.Metrics.EnergyEfficiencyCalculator.ForeignLoadCaveat(
-                SafeComputeProcesses(), ownPid: Environment.ProcessId);
-            EfficiencyCaveatText.Text = caveat is null ? "" : Strings.Get("caveat: other processes hold GPU memory") + ": " + caveat;
-            EfficiencyCaveatText.Visibility = caveat is null
-                ? System.Windows.Visibility.Collapsed
-                : System.Windows.Visibility.Visible;
-        }
-    }
-
     /// <summary>
     /// EC06: day / week / month charts over the persisted history. Only periods that really exist are plotted;
     /// unobserved periods are passed to the chart as gap markers (dashed vertical line) and are never
@@ -529,7 +472,7 @@ public partial class MainWindow : Window
         energyChart.Unit = "Wh";
         energyChart.ValueLabel = observed.Count == 0
             ? "no persisted period yet"
-            : $"n={observed.Count} · {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(LLM_Pilot.Core.Metrics.EnergyAnalysis.TotalWh(series))} Wh";
+            : $"n={observed.Count} · {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(LLM_Pilot.Core.Metrics.EnergyAnalysis.TotalWh(series))}";
 
         var costPoints = new (DateTimeOffset Time, double Value)[observed.Count];
         for (int i = 0; i < observed.Count; i++)
@@ -604,42 +547,6 @@ public partial class MainWindow : Window
         catch { return System.Array.Empty<LLM_Pilot.Core.Hardware.GpuProcessInfo>(); }
     }
 
-    /// <summary>
-    /// EC03: feeds the persisted history from the live energy signal. Only the energy observed since the
-    /// previous call is recorded, so unobserved periods stay absent instead of becoming zero.
-    /// </summary>
-    private void RecordEnergyHistory()
-    {
-        if (_energyHistory is null || _energy is null) return;
-        try
-        {
-            var now = DateTimeOffset.Now;
-            var sessionWh = _energy.SessionWh;
-            if (sessionWh is double v)
-            {
-                // EC05: EnergyHistoryRecorder.Record expects the CUMULATIVE integrated Wh and derives the
-                // increase itself. Passing an already-subtracted delta made it subtract twice, so the
-                // persisted energy became a difference of differences (often <= 0) and nothing was recorded.
-                _lastEnergyWh = v;
-                _energyHistory.Record(now, v);
-            }
-        }
-        catch { /* persistence must never break the dashboard */ }
-    }
-
-    /// <summary>EC03: applies the configured retention and writes energy-history.json.</summary>
-    public void SaveEnergyHistory()
-    {
-        if (_energyHistory is null) return;
-        try
-        {
-            var days = _config.EnergyHistoryRetentionDays;
-            if (days > 0) EnergyHistoryStore.Prune(_energyHistory.Document, DateTimeOffset.Now.AddDays(-days));
-            EnergyHistoryStore.Save(_energyHistory.Document);
-        }
-        catch { /* never break shutdown over persistence */ }
-    }
-
     private async void Probe_Click(object sender, RoutedEventArgs e)
     {
         ProbeButton.IsEnabled = false;
@@ -651,6 +558,7 @@ public partial class MainWindow : Window
         }
         if (model.Length == 0) { ProbeButton.IsEnabled = true; FooterText.Text = "No model available for a probe request."; return; }
         var prompt = ProbePromptBox.Text;
+        using var fast = _hardware.BoostSampling();
         var result = await _inference.RunAsync(_config.OllamaEndpoint, model, prompt, 64, TimeSpan.FromMinutes(5));
         RecordSample(result);
         ProbeButton.IsEnabled = true;
@@ -675,6 +583,7 @@ public partial class MainWindow : Window
             model = loaded?.Name ?? "";
         }
         if (model.Length == 0) { ProbeStreamButton.IsEnabled = true; FooterText.Text = "No model available for a streaming probe request."; return; }
+        using var fast = _hardware.BoostSampling();
         var result = await _inference.RunStreamingAsync(_config.OllamaEndpoint, model, ProbePromptBox.Text, 64, TimeSpan.FromMinutes(5));
         RecordSample(result);
         ProbeStreamButton.IsEnabled = true;
@@ -710,18 +619,20 @@ public partial class MainWindow : Window
             Endpoint = _config.OllamaEndpoint,
             Timeout = TimeSpan.FromMinutes(5),
             FreeVram = FreeVramGiB,
-            EnergyWindow = EnergyWindowEntries,
+            RequestEnergy = MeasureRequest,
+            Price = () => (Tariff.From(_config).PriceAt(DateTimeOffset.Now), _config.Currency),
             Progress = new Progress<string>(s => BenchmarkStatusText.Text = s),
         };
         runner.ForeignGpuLoadObserved = ForeignGpuLoadObserved();
 
         _benchmarkCts = new System.Threading.CancellationTokenSource();
         var ct = _benchmarkCts.Token;
-        BenchmarkButton.IsEnabled = false;
+        BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = false;
         BenchmarkAbortButton.IsEnabled = true;
         BenchmarkStatusText.Text = "Benchmark running...";
         try
         {
+            using var fast = _hardware.BoostSampling();
             var run = await runner.RunAsync(models, ct).ConfigureAwait(true);
             LLM_Pilot.Core.Metrics.BenchmarkStore.Append(_benchmarks, run);
             LLM_Pilot.Core.Metrics.BenchmarkStore.Save(_benchmarks);
@@ -738,10 +649,38 @@ public partial class MainWindow : Window
         {
             _benchmarkCts?.Dispose();
             _benchmarkCts = null;
-            BenchmarkButton.IsEnabled = true;
+            BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = true;
             BenchmarkAbortButton.IsEnabled = false;
             BenchmarkStatusText.Text = "";
             _ollama.RefreshAsync();
+        }
+    }
+
+    /// <summary>
+    /// Measures speed and energy at several GPU power limits. Asks first, because it changes a driver setting
+    /// for the duration of the measurement and keeps the GPU busy for several minutes.
+    /// </summary>
+    private async void PowerLimitSweep_Click(object sender, RoutedEventArgs e)
+    {
+        if (_benchmarkCts is not null) { FooterText.Text = "A benchmark is already running."; return; }
+        var model = BenchmarkModelsBox.Text.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
+                    ?? _ollama.Latest.Loaded.FirstOrDefault()?.Name;
+        if (string.IsNullOrEmpty(model)) { FooterText.Text = Strings.Get("Enter a model for the power limit measurement."); return; }
+        if (MessageBox.Show(this, Strings.Get("The GPU power limit is lowered step by step (never above the default) and restored at the end. The GPU is busy for several minutes, and other Ollama requests would distort the result. Start now?") + "\n\n" + model,
+                Strings.Get("Power limit measurement"), MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+
+        _benchmarkCts = new System.Threading.CancellationTokenSource();
+        BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = false;
+        BenchmarkAbortButton.IsEnabled = true;
+        try { await RunPowerLimitSweepAsync(model, _benchmarkCts.Token); }
+        catch (Exception ex) { FooterText.Text = ex.Message; }
+        finally
+        {
+            _benchmarkCts?.Dispose();
+            _benchmarkCts = null;
+            BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = true;
+            BenchmarkAbortButton.IsEnabled = false;
+            BenchmarkStatusText.Text = "";
         }
     }
 
@@ -790,19 +729,6 @@ public partial class MainWindow : Window
         return gpu?.VramUsedBytes is ulong used && used > 0;
     }
 
-    private System.Collections.Generic.IReadOnlyList<LLM_Pilot.Core.Metrics.EnergyHistoryEntry> EnergyWindowEntries(DateTimeOffset start, DateTimeOffset end)
-    {
-        try
-        {
-            var document = LLM_Pilot.Core.Metrics.EnergyHistoryStore.Load();
-            if (document?.Entries is null) return Array.Empty<LLM_Pilot.Core.Metrics.EnergyHistoryEntry>();
-            var from = start.ToLocalTime();
-            var to = end.ToLocalTime();
-            return document.Entries.Where(en => en.End >= from.AddSeconds(-1) && en.Start <= to.AddSeconds(1)).ToList();
-        }
-        catch { return Array.Empty<LLM_Pilot.Core.Metrics.EnergyHistoryEntry>(); }
-    }
-
     /// <summary>
     /// Shows the benchmark result: comparable models side by side, models that did not run under the same
     /// conditions listed separately and marked "not comparable" - never merged into one number.
@@ -821,7 +747,10 @@ public partial class MainWindow : Window
                 $" · free VRAM {LLM_Pilot.Core.Formatting.Format.Number(model.MedianFreeVramGiB(), "0.0")} GiB" +
                 $" · t/s per GiB {LLM_Pilot.Core.Formatting.Format.Number(model.TokensPerGiBFreeVram, "0.00")}" +
                 $" · energy {LLM_Pilot.Core.Formatting.Format.Number(model.EnergyWh, "0.000")} Wh" +
-                $" · cost {Fmt.Price(model.Cost, model.Currency)}";
+                $" · cost {Fmt.Price(model.Cost, model.Currency)}" +
+                $" · {LLM_Pilot.Core.Formatting.Format.Number(model.WhPer1kTokens, "0.000")} Wh/1k tokens" +
+                $" · {Fmt.Price(model.CostPer1mTokens, model.Currency)}/1M tokens" +
+                (model.WhPer1kTokens is null ? "" : " " + Strings.Get(model.EnergyIsNet ? "(without idle)" : "(including idle)"));
             lines.Add($"[{comparable}] {stats}");
             foreach (var caveat in model.Caveats) lines.Add($"    caveat: {caveat}");
         }
@@ -1188,22 +1117,9 @@ public partial class MainWindow : Window
     private void OnSettingsApplied(AppConfig updated)
     {
         var previousEndpoint = _config.OllamaEndpoint;
-        _config.OllamaEndpoint = updated.OllamaEndpoint;
-        _config.DefaultKeepAliveSeconds = updated.DefaultKeepAliveSeconds;
-        _config.UpdateIntervalMs = updated.UpdateIntervalMs;
-        _config.BackgroundUpdateIntervalMs = updated.BackgroundUpdateIntervalMs;
-        _config.ChartWindowMinutes = updated.ChartWindowMinutes;
-        _config.PowerPricePerKwh = updated.PowerPricePerKwh;
-        _config.Currency = updated.Currency;
-        _config.ShowOwnConnections = updated.ShowOwnConnections;
-        _config.ShowNonEstablishedConnections = updated.ShowNonEstablishedConnections;
-        _config.ConnectionFilter = updated.ConnectionFilter;
-        _config.Language = updated.Language;
-        _config.Theme = updated.Theme;
-        _config.TrayDisplay = updated.TrayDisplay;
-        _config.AutoStartEnabled = updated.AutoStartEnabled;
-        _config.StartMinimized = updated.StartMinimized;
-        _config.MinimizeToTray = updated.MinimizeToTray;
+        var previousBackends = BackendKey(_config);
+        // Every setting, not a hand-kept list: forgotten ones used to be overwritten with their old value here.
+        ConfigStore.CopyInto(updated, _config);
         ConfigStore.Save(_config, ConfigStore.DefaultPath);
 
         Strings.Parse(_config.Language);
@@ -1217,15 +1133,17 @@ public partial class MainWindow : Window
             _energy.PricePerKwh = _config.PowerPricePerKwh;
             _energy.Currency = _config.Currency; // cost labels follow the configured currency
         }
-        // EC04: the price change applies to energy recorded from now on only. Persisted entries keep the
-        // price that was in force when their energy was observed, so historical cost is never rewritten.
-        if (_energyHistory is not null)
+        // EC04: a price change applies to energy recorded from now on; persisted entries keep their price.
+        ApplyEnergySettings();
+        if (previousBackends != BackendKey(_config))
         {
-            _energyHistory.UpdatePrice(_config.PowerPricePerKwh, _config.Currency);
-            _lastEnergyWh = _energy?.SessionWh is double v ? v : _lastEnergyWh;
+            StopBackendMonitors();
+            StartBackendMonitors();
         }
         _ollama.IntervalMs = _config.UpdateIntervalMs;
         _ollama.BackgroundIntervalMs = _config.BackgroundUpdateIntervalMs;
+        System.Threading.Interlocked.Exchange(ref _pollingActive, -1);
+        ApplyVisibilityPolling();
         if (_net is not null) _net.SetEndpoint(_config.OllamaEndpoint);
         if (!string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal))
         {
@@ -1236,6 +1154,9 @@ public partial class MainWindow : Window
         FooterText.Text = Strings.Get("Settings saved");
         Render();
     }
+
+    private static string BackendKey(AppConfig config)
+        => string.Join("|", config.Backends.Select(b => b.Kind + " " + b.Endpoint));
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {

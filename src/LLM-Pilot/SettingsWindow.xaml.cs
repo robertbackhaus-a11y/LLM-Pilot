@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using LLM_Pilot.Core.Config;
+using LLM_Pilot.Core.Hardware;
 using LLM_Pilot.Core.Models;
 using LLM_Pilot.Core.Ollama;
 using AppTheme = LLM_Pilot.Core.Models.ThemeMode;
@@ -48,6 +49,13 @@ public partial class SettingsWindow : Window
         BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         PriceBox.Text = _working.PowerPricePerKwh.ToString("0.####", CultureInfo.InvariantCulture);
         EnergyHistoryEnabledCheck.IsChecked = _working.EnergyHistoryEnabled;
+        BudgetBox.Text = _working.MonthlyBudget.ToString("0.##", CultureInfo.InvariantCulture);
+        OffPeakCheck.IsChecked = _working.OffPeakEnabled;
+        OffPeakPriceBox.Text = _working.OffPeakPricePerKwh.ToString("0.####", CultureInfo.InvariantCulture);
+        OffPeakStartBox.Text = _working.OffPeakStart;
+        OffPeakEndBox.Text = _working.OffPeakEnd;
+        HomeAssistantUrlBox.Text = _working.HomeAssistantUrl;
+        HomeAssistantEntityBox.Text = _working.HomeAssistantEntity;
         EnergyHistoryRetentionBox.Text = _working.EnergyHistoryRetentionDays.ToString(CultureInfo.InvariantCulture);
         ShowOwnConnectionsCheck.IsChecked = _working.ShowOwnConnections;
         ShowNonEstablishedCheck.IsChecked = _working.ShowNonEstablishedConnections;
@@ -171,6 +179,25 @@ public partial class SettingsWindow : Window
             : Strings.Get("Connection ok") + ": " + message;
     }
 
+    /// <summary>Reads the sensor once with the values in the form, without saving them.</summary>
+    private async void TestPowerMeter_Click(object sender, RoutedEventArgs e)
+    {
+        var url = HomeAssistantUrlBox.Text.Trim().TrimEnd('/');
+        var token = HomeAssistantTokenBox.Password.Trim();
+        if (token.Length == 0 && string.Equals(url, _working.HomeAssistantUrl, StringComparison.OrdinalIgnoreCase))
+            token = TokenProtector.Unprotect(_working.HomeAssistantTokenProtected);
+        if (token.Length == 0) { PowerMeterTestText.Text = Strings.Get("access token missing"); return; }
+        TestPowerMeterButton.IsEnabled = false;
+        try
+        {
+            using var meter = new HomeAssistantPowerMeter(url, HomeAssistantEntityBox.Text, token);
+            var reading = await meter.ReadAsync();
+            PowerMeterTestText.Text = reading.Error ?? Strings.Get("Connection ok") + ": " + Fmt.Watts(reading.Watts);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException) { PowerMeterTestText.Text = ex.Message; }
+        finally { TestPowerMeterButton.IsEnabled = true; }
+    }
+
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -195,6 +222,17 @@ public partial class SettingsWindow : Window
         _working.TrayDisplay = TrayDisplayBox.SelectedItem is TrayDisplayMode tray ? tray : _working.TrayDisplay;
         // EC05: the price is a user-editable setting; it must be written back, not only validated.
         _working.PowerPricePerKwh = ParsePrice(PriceBox.Text, _working.PowerPricePerKwh);
+        _working.MonthlyBudget = ParsePrice(BudgetBox.Text, _working.MonthlyBudget);
+        _working.OffPeakEnabled = OffPeakCheck.IsChecked == true;
+        _working.OffPeakPricePerKwh = ParsePrice(OffPeakPriceBox.Text, _working.OffPeakPricePerKwh);
+        _working.OffPeakStart = OffPeakStartBox.Text.Trim();
+        _working.OffPeakEnd = OffPeakEndBox.Text.Trim();
+        var url = HomeAssistantUrlBox.Text.Trim().TrimEnd('/');
+        // A stored token belongs to its address and is never sent to another one.
+        if (HomeAssistantTokenBox.Password.Trim().Length > 0) _working.HomeAssistantTokenProtected = TokenProtector.Protect(HomeAssistantTokenBox.Password);
+        else if (!string.Equals(url, _working.HomeAssistantUrl, StringComparison.OrdinalIgnoreCase)) _working.HomeAssistantTokenProtected = "";
+        _working.HomeAssistantUrl = url;
+        _working.HomeAssistantEntity = HomeAssistantEntityBox.Text.Trim();
         _working.Currency = (CurrencyBox.Text ?? "").Trim();
         _working.EnergyHistoryEnabled = EnergyHistoryEnabledCheck.IsChecked == true;
         if (int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention))
@@ -205,8 +243,7 @@ public partial class SettingsWindow : Window
 
         ConfigStore.Sanitize(_working);
         // Copy the validated values back into the configuration the application is running with.
-        foreach (var property in typeof(AppConfig).GetProperties())
-            property.SetValue(_source, property.GetValue(_working));
+        ConfigStore.CopyInto(_working, _source);
 
         var autostartChanged = false;
         if (_autostartAvailable)
@@ -231,6 +268,18 @@ public partial class SettingsWindow : Window
             errors.Add(Strings.Get("Background interval must be 500-120000 ms"));
         if (!TryParsePrice(PriceBox.Text, out var price) || price < 0)
             errors.Add(Strings.Get("Price must be a non-negative number"));
+        else if (price > LLM_Pilot.Core.Metrics.PriceText.ImplausiblePerKwh && !_highPriceConfirmed)
+        {
+            // Shown once: a second click on Save accepts the value.
+            _highPriceConfirmed = true;
+            errors.Add(string.Format(CultureInfo.CurrentCulture, Strings.Get("{0} per kWh is unusually high. Click Save again to keep it."), price));
+        }
+        if (!TryParsePrice(BudgetBox.Text, out var budget) || budget < 0)
+            errors.Add(Strings.Get("Budget must be a non-negative number"));
+        if (OffPeakCheck.IsChecked == true && (!TryParsePrice(OffPeakPriceBox.Text, out var night) || night < 0
+            || !LLM_Pilot.Core.Metrics.Tariff.TryParseTime(OffPeakStartBox.Text, out _)
+            || !LLM_Pilot.Core.Metrics.Tariff.TryParseTime(OffPeakEndBox.Text, out _)))
+            errors.Add(Strings.Get("Night rate needs a price and times such as 22:00"));
         if ((CurrencyBox.Text ?? "").Trim().Length == 0) errors.Add(Strings.Get("Currency required"));
         if (!int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention) || retention < 0 || retention > 36500)
             errors.Add(Strings.Get("Energy history retention must be 0-36500 days"));
@@ -242,8 +291,9 @@ public partial class SettingsWindow : Window
     /// separator ("0.35" and "0,35"), so a German user's input is not silently rejected.
     /// </summary>
     private static bool TryParsePrice(string? text, out double price)
-        => double.TryParse((text ?? "").Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out price)
-           || double.TryParse((text ?? "").Trim(), NumberStyles.Any, CultureInfo.CurrentCulture, out price);
+        => LLM_Pilot.Core.Metrics.PriceText.TryParse(text, out price);
+
+    private bool _highPriceConfirmed;
 
     /// <summary>EC05: the parsed price, or <paramref name="fallback"/> when the field holds no valid value.</summary>
     private static double ParsePrice(string? text, double fallback)

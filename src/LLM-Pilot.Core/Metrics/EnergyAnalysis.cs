@@ -183,7 +183,7 @@ public static class EnergyAnalysis
         {
             var monday = StartOfWeek(point.Start.ToLocalTime().Date);
             var target = monday.AddDays(7L * offset);
-            var key = $"{target:yyyy}-W{ISOWeek(target):00}";
+            var key = EnergyHistoryStore.WeekKey(target);
             return new EnergyPeriodPoint { Key = key, Start = target, End = target.AddDays(7).AddTicks(-1) };
         }
         // Year: fall back to the calendar year of the shifted timestamp.

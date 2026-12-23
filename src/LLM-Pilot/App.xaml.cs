@@ -102,6 +102,8 @@ public partial class App : Application
 
         if (!(_config.StartMinimized || e.Args.Contains("--minimized")))
             _window.Show();
+        else
+            _window.StartMonitoring(); // hidden start: Loaded only fires once the window is shown
     }
 
     /// <summary>
@@ -281,10 +283,19 @@ public partial class App : Application
         catch { /* surfaced in the UI once a status channel exists */ }
     }
 
+    /// <summary>Windows shuts down or the user signs out: the window is not closed in an orderly way then.</summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        _exiting = true;
+        try { _window?.SaveEnergyHistory(); } catch { /* never block the shutdown */ }
+        base.OnSessionEnding(e);
+    }
+
     private void ExitApp()
     {
         _exiting = true;
         SaveNow();
+        _window?.SaveEnergyHistory();
         try { _ipcCts?.Cancel(); } catch { }
         _saveTimer?.Stop();
         _trayTimer?.Stop();

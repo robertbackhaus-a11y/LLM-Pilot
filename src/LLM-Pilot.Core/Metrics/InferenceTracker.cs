@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -65,6 +66,9 @@ public sealed record InferenceResult
 
     /// <summary>IA06: true when the request was issued with stream:true (the only case that can carry a TTFT).</summary>
     public bool Streamed { get; init; }
+
+    /// <summary>Energy measured during this request; null when it was too short or nothing was sampled.</summary>
+    public RequestEnergy? Energy { get; init; }
 
     /// <summary>IA06: TTFT in seconds; null when there is no streaming sample.</summary>
     public double? TtftSeconds => FirstTokenMs is double ms ? ms / 1000.0 : null;
@@ -131,6 +135,20 @@ public sealed class InferenceTracker
     private readonly List<InferenceResult> _completed = new();
     private int _active;
     private const int MaxKept = 200;
+
+    /// <summary>Measures the energy between two points in time; not set = no energy per request.</summary>
+    public Func<DateTimeOffset, DateTimeOffset, RequestEnergy?>? EnergyProbe { get; set; }
+
+    /// <summary>
+    /// Requests with a measured energy. Only these may be divided by each other: energy of idle time or of
+    /// other programs outside the requests is not part of it.
+    /// </summary>
+    public (int Requests, long Tokens, double GrossWh, double? NetWh) MeasuredEnergy()
+    {
+        var measured = Completed.Where(r => r.Success && r.Energy is not null && r.EvalCount > 0).ToList();
+        return (measured.Count, measured.Sum(r => r.EvalCount), measured.Sum(r => r.Energy!.GrossWh),
+            measured.Count > 0 && measured.All(r => r.Energy!.NetWh is not null) ? measured.Sum(r => r.Energy!.NetWh!.Value) : null);
+    }
 
     public int ActiveCount { get { lock (_gate) return _active; } }
 
@@ -235,8 +253,9 @@ public sealed class InferenceTracker
         try
         {
             using var client = new Ollama.OllamaClient(endpoint, timeout);
+            var start = DateTimeOffset.Now;
             var result = await client.GenerateAsync(model, prompt, maxTokens, ct).ConfigureAwait(false);
-            var recorded = InferenceResult.From(model, result, endpoint);
+            var recorded = InferenceResult.From(model, result, endpoint) with { Energy = EnergyProbe?.Invoke(start, DateTimeOffset.Now) };
             End(recorded);
             return recorded;
         }
@@ -267,8 +286,9 @@ public sealed class InferenceTracker
         try
         {
             using var client = new Ollama.OllamaClient(endpoint, timeout);
+            var start = DateTimeOffset.Now;
             var result = await client.GenerateStreamAsync(model, prompt, maxTokens, ct).ConfigureAwait(false);
-            var recorded = InferenceResult.From(model, result, endpoint);
+            var recorded = InferenceResult.From(model, result, endpoint) with { Energy = EnergyProbe?.Invoke(start, DateTimeOffset.Now) };
             End(recorded);
             return recorded;
         }

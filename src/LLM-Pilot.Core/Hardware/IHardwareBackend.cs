@@ -35,4 +35,10 @@ public interface IHardwareBackend : IDisposable
     /// foreign-GPU-load caveat. Backends that cannot report it return an empty list.
     /// </summary>
     System.Collections.Generic.IReadOnlyList<GpuProcessInfo> GetComputeProcesses(int deviceIndex) => System.Array.Empty<GpuProcessInfo>();
+
+    /// <summary>Power limit range of a device; null when it is not reported.</summary>
+    GpuPowerLimits? GetPowerLimits(int deviceIndex) => null;
+
+    /// <summary>Sets the enforced power limit in watts. Only called for an explicitly started measurement.</summary>
+    PowerLimitResult SetPowerLimit(int deviceIndex, double watts) => new(false, false, "not supported");
 }
