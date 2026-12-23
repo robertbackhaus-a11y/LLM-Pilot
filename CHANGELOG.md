@@ -3,6 +3,30 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [Unreleased]
+
+### Added
+- **Idle cost**: GPU energy is split into computing, loaded but idle and no model loaded. Display only, no
+  automatic unloading.
+- **Energy and cost per request and model**, measured over exactly the time of each own request; the benchmark
+  CSV has three additional columns.
+- **Whole-PC consumption** from a metering plug via Home Assistant (optional, access token encrypted with DPAPI).
+- **Overview tiles** for today, month, forecast, budget, idle cost and whole PC; optional off-peak rate.
+- **Power limit measurement** at 60 to 100 % of the default limit; restores the original limit, also after a crash.
+
+### Fixed
+- Daily and session energy covered at most the last hour, because they were summed from the one-hour chart buffer.
+- The energy history was only saved on a regular exit; it is now saved every five minutes and at Windows logoff.
+- Monitoring did not start when the application was started minimized to the tray.
+- Saving the settings did not apply every changed value to the running application.
+- A price entered as "0,35" could be read as 35; both separators are accepted and implausible prices need a confirmation.
+- Benchmark energy counted the same time window several times.
+- ISO week keys used the calendar year ("2027-W53" on 2027-01-01); existing keys are repaired when loading.
+- NVML error codes for "not supported" and "no permission" were wrong.
+
+### Known limits
+- Energy lost by the errors above cannot be reconstructed; older history values stay too low.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added

@@ -50,7 +50,9 @@ public sealed class MetricsHistory
         // 3600 samples per hour at 1 s sampling; the buffer also prunes by age, so a faster
         // sampling rate simply replaces the oldest entries instead of growing the list.
         foreach (var id in Enum.GetValues<MetricSeriesId>())
-            _buffers[id] = new HistoryBuffer(Describe(id), UnitOf(id), capacity: 3600, maxAge: TimeSpan.FromHours(1));
+            // Power keeps the full hour even at 250 ms sampling: request energy is read back from it.
+            _buffers[id] = new HistoryBuffer(Describe(id), UnitOf(id),
+                capacity: id == MetricSeriesId.GpuPower ? 14400 : 3600, maxAge: TimeSpan.FromHours(1));
     }
 
     public static string Describe(MetricSeriesId id) => id switch

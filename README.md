@@ -109,7 +109,7 @@ LLM-PILOT is designed as a standalone utility, not as an inference server, agent
 
 ## Analytics and energy monitoring
 
-The native WPF charts use an internal `Polyline` control rather than an external charting library. History buffers retain at most 3,600 samples per series and a maximum age of one hour.
+The native WPF charts use an internal `Polyline` control rather than an external charting library. History buffers retain at most 3,600 samples per series (14,400 for GPU power, which is sampled faster during benchmarks) and a maximum age of one hour.
 
 Inference analytics are based on non-streaming `POST /api/generate` requests initiated by LLM-PILOT. External client requests are not intercepted.
 
@@ -120,7 +120,13 @@ Energy (Wh) = sum(power in W × elapsed seconds) / 3600
 Cost = energy (kWh) × configured price per kWh
 ```
 
-Missing telemetry intervals are excluded. Session and daily energy, tokens per kWh and average Wh per completed request are available subject to the required samples and request data. The latter two are aggregate indicators, not isolated measurements of individual inference energy. Unavailable measurements are shown as `n/a`.
+Missing telemetry intervals are excluded, and unavailable measurements are shown as `n/a`. The energy history is saved every five minutes and when the application exits.
+
+- **Idle cost:** GPU energy is split into computing, model loaded but idle, and no model loaded. This is information only, LLM-PILOT never unloads a model on its own.
+- **Cost per request:** Energy is measured over exactly the time of each request sent by LLM-PILOT (probe or benchmark), with and without the idle share. Other programs using the GPU at the same time are included in that figure.
+- **Whole PC (optional):** A metering plug connected to Home Assistant can supply the consumption of the whole workstation. Address, power sensor (W or kW) and access token are entered in Settings; the token is stored encrypted for the current Windows user.
+- **Budget and tariff:** Monthly forecast, monthly budget and an optional second rate for off-peak hours.
+- **Power limit measurement:** On request, the same prompts are measured at 100, 90, 80, 70 and 60 % of the default GPU power limit. The original limit is restored afterwards. Windows requires administrator rights for this.
 
 ## Compatibility
 
@@ -208,7 +214,7 @@ Technical documentation in the source tree includes `docs/DATA-SOURCES.md`, `doc
 LLM-PILOT distinguishes directly available telemetry from information that cannot be reliably obtained through its current interfaces.
 
 - **Inference metrics:** Only requests issued by LLM-PILOT itself are covered. Inference throughput and timing from unrelated Ollama clients are not automatically available.
-- **Energy consumption:** Energy figures represent GPU consumption, not the total power consumption of the workstation.
+- **Energy consumption:** Energy figures represent GPU consumption unless they are labelled as whole PC, which requires a metering plug in Home Assistant.
 - **Client connections:** A TCP connection does not necessarily indicate an active inference. Process attribution may be unavailable, particularly for remote clients.
 - **VRAM recovery:** Observed changes in device-wide VRAM usage can be influenced by other applications.
 

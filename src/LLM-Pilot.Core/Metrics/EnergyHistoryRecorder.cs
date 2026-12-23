@@ -47,7 +47,10 @@ public sealed class EnergyHistoryRecorder
     {
         if (sessionWh is not double v) { return; }
         var delta = v - _lastWh;
-        if (delta <= 0) return;
+        // The counter went backwards (session reset): continue from the new value instead of waiting until
+        // it exceeds the old one, which would silently drop everything in between.
+        if (delta < 0) { _lastWh = v; _last = now; return; }
+        if (delta == 0) return;
         var from = _last;
         if (now <= from) { _lastWh = v; return; }
         _lastWh = v;
@@ -56,6 +59,53 @@ public sealed class EnergyHistoryRecorder
         Observe(EnergyPeriod.Month, now, from, delta);
         Observe(EnergyPeriod.Year, now, from, delta);
         _last = now;
+    }
+
+    /// <summary>
+    /// Records one integrated GPU step together with what the GPU was doing. A step that crosses local
+    /// midnight (and with it possibly a week, month or year) is split, so no period receives foreign energy.
+    /// </summary>
+    public void RecordStep(EnergyStep step, GpuActivity activity, double pricePerKwh)
+        => RecordSplit(step, pricePerKwh, (segment, wh, seconds) => segment.AddGpu(wh, seconds, activity));
+
+    /// <summary>Records one integrated step of the external whole-PC power meter.</summary>
+    public void RecordSystemStep(EnergyStep step, double pricePerKwh)
+        => RecordSplit(step, pricePerKwh, (segment, wh, _) => segment.SystemWh = (segment.SystemWh ?? 0) + wh);
+
+    private void RecordSplit(EnergyStep step, double pricePerKwh,
+        Action<EnergyHistoryEntry.EnergyPriceSegment, double, double> add)
+    {
+        var total = (step.To - step.From).TotalSeconds;
+        if (total <= 0 || step.Wh < 0) return;
+        var midnight = EnergyMonitor.StartOfToday(step.To.ToLocalTime());
+        if (step.From < midnight && step.To > midnight)
+        {
+            var before = (midnight - step.From).TotalSeconds;
+            RecordPart(step.From, midnight.AddTicks(-1), step.Wh * before / total, before, pricePerKwh, add);
+            RecordPart(midnight, step.To, step.Wh * (total - before) / total, total - before, pricePerKwh, add);
+        }
+        else RecordPart(step.From, step.To, step.Wh, total, pricePerKwh, add);
+    }
+
+    private void RecordPart(DateTimeOffset from, DateTimeOffset to, double wh, double seconds, double pricePerKwh,
+        Action<EnergyHistoryEntry.EnergyPriceSegment, double, double> add)
+    {
+        foreach (var period in Enum.GetValues<EnergyPeriod>())
+        {
+            var segment = new EnergyHistoryEntry.EnergyPriceSegment(pricePerKwh, _currency, 0);
+            add(segment, wh, seconds);
+            EnergyHistoryStore.Observe(_document, new EnergyHistoryEntry
+            {
+                Period = period,
+                Key = EnergyHistoryStore.KeyFor(period, to),
+                Start = from,
+                End = to,
+                EnergyWh = segment.Wh,
+                PricePerKwh = segment.PricePerKwh,
+                Currency = _currency,
+                Segments = { segment },
+            }, to);
+        }
     }
 
     private void Observe(EnergyPeriod period, DateTimeOffset now, DateTimeOffset from, double wh)

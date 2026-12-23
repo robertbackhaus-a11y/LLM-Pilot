@@ -42,9 +42,40 @@ public sealed class HardwareMonitor : IDisposable
             Volatile.Write(ref _intervalMs, v);
             lock (_gate)
             {
-                if (_running) _timer.Change(v, v);
+                if (_running) _timer.Change(EffectiveIntervalMs, EffectiveIntervalMs);
             }
         }
+    }
+
+    private int _boosts;
+    private const int BoostIntervalMs = 250;
+
+    /// <summary>Interval really in use: a running measurement samples faster than the configured interval.</summary>
+    public int EffectiveIntervalMs => Volatile.Read(ref _boosts) > 0 ? Math.Min(IntervalMs, BoostIntervalMs) : IntervalMs;
+
+    /// <summary>
+    /// Samples every 250 ms until the returned handle is disposed, so that the energy of a short request
+    /// consists of several samples. The configured interval may change meanwhile and applies afterwards.
+    /// </summary>
+    public IDisposable BoostSampling()
+    {
+        ChangeBoost(+1);
+        return new Boost(this);
+    }
+
+    private void ChangeBoost(int by)
+    {
+        lock (_gate)
+        {
+            _boosts += by;
+            if (_running) _timer.Change(0, EffectiveIntervalMs);
+        }
+    }
+
+    private sealed class Boost(HardwareMonitor owner) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose() { if (Interlocked.Exchange(ref _disposed, 1) == 0) owner.ChangeBoost(-1); }
     }
 
     private volatile bool _running;
@@ -58,7 +89,7 @@ public sealed class HardwareMonitor : IDisposable
         }
         _gpu.Open();
         Tick();
-        _timer.Change(IntervalMs, IntervalMs);
+        _timer.Change(EffectiveIntervalMs, EffectiveIntervalMs);
     }
 
     public void Stop()
@@ -74,6 +105,12 @@ public sealed class HardwareMonitor : IDisposable
 
     /// <summary>EC05: processes holding GPU memory on a device (empty when unavailable), for the foreign-load caveat.</summary>
     public System.Collections.Generic.IReadOnlyList<GpuProcessInfo> ComputeProcesses(int deviceIndex) => _gpu.GetComputeProcesses(deviceIndex);
+
+    /// <summary>Power limits of a device; null when the driver does not report them.</summary>
+    public GpuPowerLimits? PowerLimits(int deviceIndex) => _gpu.GetPowerLimits(deviceIndex);
+
+    /// <summary>Sets the enforced power limit. Needs administrator rights; see <see cref="PowerLimitResult"/>.</summary>
+    public PowerLimitResult SetPowerLimit(int deviceIndex, double watts) => _gpu.SetPowerLimit(deviceIndex, watts);
 
     private void Tick()
     {

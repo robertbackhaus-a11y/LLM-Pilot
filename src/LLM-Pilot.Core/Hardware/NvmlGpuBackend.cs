@@ -219,6 +219,38 @@ public sealed class NvmlGpuBackend : IHardwareBackend
         }
     }
 
+    public GpuPowerLimits? GetPowerLimits(int deviceIndex)
+    {
+        lock (_gate)
+        {
+            if (!_open || deviceIndex < 0 || deviceIndex >= _handles.Count) return null;
+            var dev = _handles[deviceIndex];
+            try
+            {
+                if (NvmlNative.nvmlDeviceGetPowerManagementLimitConstraints(dev, out var min, out var max) != NvmlNative.Success
+                    || NvmlNative.nvmlDeviceGetPowerManagementDefaultLimit(dev, out var standard) != NvmlNative.Success
+                    // The configured limit, not the enforced one: this value is written back after a sweep.
+                    || NvmlNative.nvmlDeviceGetPowerManagementLimit(dev, out var current) != NvmlNative.Success) return null;
+                return new GpuPowerLimits(min / 1000.0, max / 1000.0, standard / 1000.0, current / 1000.0);
+            }
+            catch (Exception) { return null; }
+        }
+    }
+
+    public PowerLimitResult SetPowerLimit(int deviceIndex, double watts)
+    {
+        lock (_gate)
+        {
+            if (!_open || deviceIndex < 0 || deviceIndex >= _handles.Count) return new(false, false, "GPU not available");
+            try
+            {
+                int rc = NvmlNative.nvmlDeviceSetPowerManagementLimit(_handles[deviceIndex], (uint)Math.Round(watts * 1000));
+                return new(rc == NvmlNative.Success, rc == NvmlNative.NoPermission, NvmlNative.DescribeError(rc));
+            }
+            catch (Exception ex) { return new(false, false, ex.Message); }
+        }
+    }
+
     private static string? TryProcessName(int pid)
     {
         try { return Process.GetProcessById(pid).ProcessName; } catch { return null; }

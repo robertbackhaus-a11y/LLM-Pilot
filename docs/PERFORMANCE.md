@@ -136,7 +136,8 @@ HistoryBuffer.Window, MetricsHistory-GpuPower-Puffer capacity 3600 / maxAge 1 h)
 
 - 0,005 Wh = 18 Wh*s. Bei 83 W entspricht das **0,22 s integrierter Zeit** - also etwa einem einzelnen
   Sample-Intervall, nicht "wenigen Minuten".
-- Erwartete Werte bei konstant 83 W: 3 min = 0,069 Wh, 5 min = 0,115 Wh, 1 h = 1,38 Wh.
+- Erwartete Werte bei konstant 83 W: 3 min = 4,15 Wh, 5 min = 6,9 Wh, 1 h = 83 Wh (korrigiert, hier standen
+  um den Faktor 60 zu kleine Werte).
 - Eine Wh/kWh-Verwechslung ist ausgeschlossen: FormatEnergy stellt unter 1000 Wh auf "0.000 Wh" um,
   die Umrechnung ist Wh = W*s/3600 und wird durch den Test Energy_integration_matches_manual_calculation
   gegen die Handrechnung abgesichert.
@@ -225,6 +226,13 @@ Schaetzung und wuerde die Regel "GPU-Leistung wird nie als Systemleistung bezeic
 
 
 ---
+
+### 11.4 Nachtrag: externe Messsteckdose über Home Assistant
+
+Die in 11.1 genannte externe Messung ist jetzt optional angebunden: LLM-PILOT liest alle 5 s einen
+Leistungssensor (W oder kW) über `GET /api/states/<entity>` (`Hardware/HomeAssistantPowerMeter.cs`). Der Wert
+wird getrennt als "Gesamter PC" geführt und nie mit der GPU-Leistung vermischt. Ohne Messsteckdose bleibt es
+bei "nur GPU".
 
 ## 12. v0.7.0 - Inference Analytics (IA01-IA07): Evaluierungen und Grenzen
 

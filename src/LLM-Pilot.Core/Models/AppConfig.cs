@@ -119,6 +119,24 @@ public sealed class AppConfig
     public double PowerPricePerKwh { get; set; } = 0.35;
     public string Currency { get; set; } = "EUR";
 
+    /// <summary>Optional cheaper time window (two-rate tariff). Times are local "HH:mm" and may cross midnight.</summary>
+    public bool OffPeakEnabled { get; set; }
+    public double OffPeakPricePerKwh { get; set; } = 0.28;
+    public string OffPeakStart { get; set; } = "22:00";
+    public string OffPeakEnd { get; set; } = "06:00";
+
+    /// <summary>Monthly budget in the configured currency; 0 = no budget.</summary>
+    public double MonthlyBudget { get; set; }
+
+    /// <summary>
+    /// Whole-PC power from a metering plug in Home Assistant: base URL and entity id of a power sensor (W or
+    /// kW). Empty = GPU only.
+    /// </summary>
+    public string HomeAssistantUrl { get; set; } = "";
+    public string HomeAssistantEntity { get; set; } = "";
+    /// <summary>Long-lived access token, encrypted for this Windows user (DPAPI). Never stored in clear text.</summary>
+    public string HomeAssistantTokenProtected { get; set; } = "";
+
     /// <summary>Visible time window of the history charts, in minutes.</summary>
     public int ChartWindowMinutes { get; set; } = 5;
 

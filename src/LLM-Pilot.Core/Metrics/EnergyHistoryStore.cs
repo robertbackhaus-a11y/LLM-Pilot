@@ -84,6 +84,45 @@ public sealed class EnergyHistoryEntry
         public double PricePerKwh { get; set; }
         public string Currency { get; set; } = "EUR";
         public double Wh { get; set; }
+
+        /// <summary>Part of <see cref="Wh"/> while the GPU was computing (own or foreign load).</summary>
+        public double ActiveWh { get; set; }
+        /// <summary>Part of <see cref="Wh"/> while a model was loaded but the GPU was idle.</summary>
+        public double IdleLoadedWh { get; set; }
+        /// <summary>Part of <see cref="Wh"/> while the GPU was idle and no model was loaded.</summary>
+        public double IdleEmptyWh { get; set; }
+
+        public double ActiveSeconds { get; set; }
+        public double IdleLoadedSeconds { get; set; }
+        public double IdleEmptySeconds { get; set; }
+
+        /// <summary>Whole-PC energy of the external power meter; null when none was configured.</summary>
+        public double? SystemWh { get; set; }
+
+        /// <summary>Adds GPU energy. An unknown activity counts towards the total only.</summary>
+        public void AddGpu(double wh, double seconds, GpuActivity activity)
+        {
+            Wh += wh;
+            switch (activity)
+            {
+                case GpuActivity.Active: ActiveWh += wh; ActiveSeconds += seconds; break;
+                case GpuActivity.IdleLoaded: IdleLoadedWh += wh; IdleLoadedSeconds += seconds; break;
+                case GpuActivity.IdleEmpty: IdleEmptyWh += wh; IdleEmptySeconds += seconds; break;
+            }
+        }
+
+        /// <summary>Adds the figures of another segment recorded at the same price.</summary>
+        internal void Merge(EnergyPriceSegment other)
+        {
+            Wh = Math.Max(0, Wh) + Math.Max(0, other.Wh);
+            ActiveWh += other.ActiveWh;
+            IdleLoadedWh += other.IdleLoadedWh;
+            IdleEmptyWh += other.IdleEmptyWh;
+            ActiveSeconds += other.ActiveSeconds;
+            IdleLoadedSeconds += other.IdleLoadedSeconds;
+            IdleEmptySeconds += other.IdleEmptySeconds;
+            if (other.SystemWh is double system) SystemWh = (SystemWh ?? 0) + system;
+        }
     }
 }
 
@@ -126,6 +165,7 @@ public static class EnergyHistoryStore
             doc ??= new EnergyHistoryDocument();
             doc.Entries ??= new List<EnergyHistoryEntry>();
             doc.Entries.RemoveAll(e => e is null || string.IsNullOrWhiteSpace(e.Key));
+            RepairWeekKeys(doc);
             return doc;
         }
         catch (JsonException)
@@ -196,22 +236,21 @@ public static class EnergyHistoryStore
             var legacyCurrency = string.IsNullOrWhiteSpace(existing.Currency) ? "EUR" : existing.Currency;
             existing.Segments.Add(new EnergyHistoryEntry.EnergyPriceSegment(existing.PricePerKwh, legacyCurrency, existing.EnergyWh));
         }
-        AddSegment(existing, entry);
+        if (entry.Segments is { Count: > 0 })
+            foreach (var segment in entry.Segments) AddSegment(existing, segment);
+        else
+            AddSegment(existing, new EnergyHistoryEntry.EnergyPriceSegment(entry.PricePerKwh,
+                string.IsNullOrWhiteSpace(entry.Currency) ? existing.Currency : entry.Currency, entry.EnergyWh));
     }
 
-    /// <summary>Adds one observation's energy to the segment matching its price/currency, or creates one.</summary>
-    private static void AddSegment(EnergyHistoryEntry entry, EnergyHistoryEntry observation)
+    /// <summary>Adds a segment to the one with the same price and currency, or appends it.</summary>
+    private static void AddSegment(EnergyHistoryEntry entry, EnergyHistoryEntry.EnergyPriceSegment added)
     {
-        var currency = string.IsNullOrWhiteSpace(observation.Currency) ? entry.Currency : observation.Currency;
-        var price = Math.Max(0, observation.PricePerKwh);
-        var wh = Math.Max(0, observation.EnergyWh);
         var match = entry.Segments.FirstOrDefault(s =>
-            string.Equals(s.Currency, currency, StringComparison.Ordinal) &&
-            Math.Abs(s.PricePerKwh - price) < 1e-12);
-        if (match is null)
-            entry.Segments.Add(new EnergyHistoryEntry.EnergyPriceSegment(price, currency, wh));
-        else
-            match.Wh = Math.Max(0, match.Wh) + wh;
+            string.Equals(s.Currency, added.Currency, StringComparison.Ordinal) &&
+            Math.Abs(s.PricePerKwh - added.PricePerKwh) < 1e-12);
+        if (match is null) entry.Segments.Add(added);
+        else match.Merge(added);
     }
 
     /// <summary>
@@ -233,11 +272,37 @@ public static class EnergyHistoryStore
         return period switch
         {
             EnergyPeriod.Day => local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            EnergyPeriod.Week => $"{local:yyyy}-W{ISOWeek(local.DateTime):00}",
+            // The ISO week year, not the calendar year: 2027-01-01 still belongs to 2026-W53.
+            EnergyPeriod.Week => WeekKey(local.DateTime),
             EnergyPeriod.Month => local.ToString("yyyy-MM", CultureInfo.InvariantCulture),
             EnergyPeriod.Year => local.ToString("yyyy", CultureInfo.InvariantCulture),
             _ => local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         };
+    }
+
+    /// <summary>ISO-8601 week key "yyyy-Www" with the week's own year.</summary>
+    public static string WeekKey(DateTime local)
+        => $"{System.Globalization.ISOWeek.GetYear(local.Date):0000}-W{ISOWeek(local):00}";
+
+    /// <summary>
+    /// Earlier versions combined the calendar year with the ISO week, which split or misplaced the week around
+    /// New Year. Such entries are recognised by their own time range and merged into the right week.
+    /// </summary>
+    private static void RepairWeekKeys(EnergyHistoryDocument document)
+    {
+        var wrong = document.Entries.Where(e => e.Period == EnergyPeriod.Week && IsMisplacedWeek(e)).ToList();
+        foreach (var entry in wrong)
+        {
+            document.Entries.Remove(entry);
+            entry.Key = KeyFor(EnergyPeriod.Week, entry.End);
+            Observe(document, entry, entry.UpdatedAt);
+        }
+    }
+
+    private static bool IsMisplacedWeek(EnergyHistoryEntry entry)
+    {
+        var end = entry.End.ToLocalTime().DateTime;
+        return entry.Key == $"{end:yyyy}-W{ISOWeek(end):00}" && entry.Key != WeekKey(end);
     }
 
     /// <summary>ISO-8601 week number (Monday-based week containing the Thursday of that week).</summary>

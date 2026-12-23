@@ -53,6 +53,12 @@ public sealed record GpuProcessInfo(int Pid, ulong UsedGpuMemoryBytes, string? P
     public string Describe() => ProcessName is null ? $"pid {Pid}" : $"{ProcessName} (pid {Pid})";
 }
 
+/// <summary>Power limits of one GPU in watts, as reported by the driver.</summary>
+public sealed record GpuPowerLimits(double MinWatts, double MaxWatts, double DefaultWatts, double CurrentWatts);
+
+/// <summary>Outcome of setting a power limit. <paramref name="NeedsAdmin"/>: the driver refused for lack of rights.</summary>
+public sealed record PowerLimitResult(bool Success, bool NeedsAdmin, string Message);
+
 /// <summary>Host CPU and main memory usage.</summary>
 public sealed record CpuRamSnapshot
 {

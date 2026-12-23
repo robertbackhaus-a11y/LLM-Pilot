@@ -156,6 +156,11 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Price per kWh" VerticalAlignment="Center"/>
                         <TextBox Grid.Row="0" Grid.Column="1" x:Name="PriceBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
@@ -165,6 +170,39 @@
                         <CheckBox Grid.Row="2" Grid.Column="1" x:Name="EnergyHistoryEnabledCheck" Margin="8,4,0,4"/>
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Energy history retention (days)" VerticalAlignment="Center"/>
                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="EnergyHistoryRetentionBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Monthly budget (0 = none)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="BudgetBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Cheaper night rate" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <CheckBox Grid.Row="5" Grid.Column="1" x:Name="OffPeakCheck" Margin="8,4,0,4"/>
+                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Night rate per kWh" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="6" Grid.Column="1" x:Name="OffPeakPriceBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="7" Grid.Column="0" Text="Night rate from (HH:mm)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="7" Grid.Column="1" x:Name="OffPeakStartBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Night rate until (HH:mm)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="8" Grid.Column="1" x:Name="OffPeakEndBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                    </Grid>
+                </GroupBox>
+
+                <GroupBox x:Name="PowerMeterGroup" Header="Whole PC (metering plug in Home Assistant)" Margin="0,0,0,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Address (http://...:8123)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="HomeAssistantUrlBox" Margin="8,4,0,4" Width="240" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Power sensor (entity in W)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="HomeAssistantEntityBox" Margin="8,4,0,4" Width="240" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Access token (empty = keep)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <PasswordBox Grid.Row="2" Grid.Column="1" x:Name="HomeAssistantTokenBox" Margin="8,4,0,4" Width="240" HorizontalAlignment="Left" Padding="4,3"/>
+                        <Button Grid.Row="3" Grid.Column="0" x:Name="TestPowerMeterButton" Content="Test power sensor" Padding="10,4" HorizontalAlignment="Left" Click="TestPowerMeter_Click"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="PowerMeterTestText" Margin="8,4,0,4" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                     </Grid>
                 </GroupBox>
             </StackPanel>
