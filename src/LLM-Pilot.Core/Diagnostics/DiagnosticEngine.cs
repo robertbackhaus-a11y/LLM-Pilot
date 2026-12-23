@@ -198,7 +198,7 @@ public sealed class DiagnosticEngine
         if (window.Finite.Count < rule.MinSamples)
             return NotDetermineable(rule, window,
                 $"N: sample count {window.Finite.Count} below the documented minimum of {rule.MinSamples}");
-        return rule.TryEvaluate(window, _thresholds, out var finding) ? finding
+        return rule.TryEvaluate(window, _thresholds, out var finding) || finding.ConditionNotMet ? finding
             : NotDetermineable(rule, window, "N: rule declined to evaluate this window");
     }
 

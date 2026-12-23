@@ -8,7 +8,9 @@ Designed for local AI workstations, it provides visibility into resource usage a
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Multi](https://img.shields.io/badge/backends-multi--backend-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
-**Version:** v1.1.0 - energy and cost release (repaired energy measurement, idle cost, cost per request and model, whole-PC consumption via Home Assistant, budget and off-peak rate, power limit measurement; start/stop of the local Ollama server in the Backends view) on top of v1.0.0 - consolidation & stabilization release (ST01 UI/UX consolidation: one shared formatting source for number formats, units, currency and culture, a single navigation source for section titles, completed DE/EN strings; ST02 resource efficiency: `PollingCadence` derives the UI and background cadence from the window state so a hidden/minimized window polls less; configuration compatibility: unknown JSON members are captured and written back unchanged; autostart option no longer disabled on a first install) on top of v0.9.2 - bugfix release (the installer no longer starts LLM-PILOT several times in a row during installation: the duplicated `[Run]` launch entries are gone, the single launch is gated by the "Start LLM-PILOT now" task) on top of v0.9.1 - bugfix release (energy/cost figures no longer collapse to 0.0000 €; Diagnostics view startup crash fixed) on top of the runtime diagnostics of v0.9.0 - runtime diagnostics ("Diagnostics" section: deterministic, documented rules for GPU bottleneck, system resources, model lifecycle and backend health; every finding labelled confirmed / presumed cause / **N**, no automatic change of model, backend or hardware) on top of the multi-backend support of v0.8.0; Ollama remains the only fully supported reference backend, further backends are shown as supported only where their server verifiably provides the value (everything else **N**). Previous: v0.8.0 - multi-backend support (backend abstraction `IBackendClient`, configurable backend endpoint list with per-backend status, per-value backend source labelling, hardware telemetry polled once globally) on top of the inference analytics of v0.7.0.
+**Version:** v1.2.0 - bottleneck metrics, model activity of all programs, load test, 90-day history and a corrected tokens/s calculation. All versions are described in the [changelog](CHANGELOG.md).
+
+![LLM-PILOT overview](docs/images/overview.png)
 
 ## Why LLM-PILOT?
 
@@ -66,8 +68,27 @@ The dashboard combines hardware telemetry, model information, client connections
 
 Since v0.4.0 the dashboard is a compact KPI view: GPU utilization, VRAM, GPU temperature, GPU power, CPU utilization and RAM are shown as prominent tiles, the surrounding group boxes are removed and spacing, font sizes and the visual hierarchy are kept consistent. Percentage charts use a fixed 0–100 % range; temperature and power scale dynamically. The dark theme covers tables, buttons, drop-downs, input fields and scrollbars; the light theme remains available.
 
-<!-- Add current application screenshots here.
-Suggested paths: docs/images/dashboard.png and docs/images/tray.png -->
+The screenshots were taken from v1.2.0 with example data; GPU, models, costs and history are invented.
+
+**History over 7 days and client connections**
+
+![History over 7 days and client connections](docs/images/history.png)
+
+**Energy and costs**
+
+![Energy and costs](docs/images/energy.png)
+
+**Models and backend**
+
+![Models and backend](docs/images/backends.png)
+
+**Analytics of own requests**
+
+![Analytics of own requests](docs/images/analytics.png)
+
+**Diagnostics**
+
+![Diagnostics](docs/images/diagnostics.png)
 
 ### Windows integration
 
@@ -136,6 +157,7 @@ Missing telemetry intervals are excluded, and unavailable measurements are shown
 - **Cost per request:** Energy is measured over exactly the time of each request sent by LLM-PILOT (probe or benchmark), with and without the idle share. Other programs using the GPU at the same time are included in that figure.
 - **Whole PC (optional):** A metering plug connected to Home Assistant can supply the consumption of the whole workstation. Address, power sensor (W or kW) and access token are entered in Settings; the token is stored encrypted for the current Windows user.
 - **Budget and tariff:** Monthly forecast, monthly budget and an optional second rate for off-peak hours.
+- **Load test:** On request, a loaded model answers 1, 2 and 4 parallel requests and prompts of growing length. It never starts on its own.
 - **Power limit measurement:** On request, the same prompts are measured at 100, 90, 80, 70 and 60 % of the default GPU power limit. The original limit is restored afterwards. Windows requires administrator rights for this.
 
 ## Compatibility
@@ -154,13 +176,13 @@ LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-
 
 Check the [GitHub Releases](https://github.com/robertbackhaus-a11y/LLM-Pilot/releases) page for published Windows installation packages and version-specific instructions.
 
-The v1.1.0 installer is built using Inno Setup 6:
+The v1.2.0 installer is built using Inno Setup 6:
 
-`LLM-PILOT-1.1.0-setup.exe`
+`LLM-PILOT-1.2.0-setup.exe`
 
 The installer supports German and English, per-user installation without administrator privileges, and optional Windows autostart. The framework-dependent application requires the .NET 10 Windows Desktop Runtime; install it if missing. An upgrade over an existing installation keeps `%APPDATA%\LLM-Pilot\config.json` unchanged (verified byte-identical over three real setup runs, see `docs/ANALYSIS.md` section 22 point 7).
 
-`build.cmd` additionally produces a portable package `LLM-PILOT-1.1.0-portable-win-x64.zip` containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
+`build.cmd` additionally produces a portable package `LLM-PILOT-1.2.0-portable-win-x64.zip` containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
 
 ### Portable package
 
@@ -205,7 +227,7 @@ LLM-Pilot.exe --selftest
 dotnet test tests\LLM-Pilot.Tests
 ```
 
-The self-test prints dashboard telemetry. The v1.0.0 test suite records 261 passing tests, 0 failed and 0 skipped (`dotnet test`), covering telemetry backends, missing NVML handling, bounded history and polling cadence, energy integration and cost calculation, configuration migration/downgrade, single-instance config guard, installer script pins and the formatting/navigation consolidation.
+The self-test prints dashboard telemetry. The v1.2.0 test suite records 354 passing tests on a Windows runner (`dotnet test`), covering telemetry backends, missing NVML handling, bounded history and polling cadence, energy integration and cost calculation, configuration migration/downgrade, single-instance config guard, installer script pins and the formatting/navigation consolidation.
 
 ### Source layout
 

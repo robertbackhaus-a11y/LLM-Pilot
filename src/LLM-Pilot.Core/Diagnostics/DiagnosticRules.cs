@@ -137,6 +137,7 @@ public static class DiagnosticRules
             Values = dict,
             SampleCount = w.Count,
             NotDetermineableReason = conditionMet ? null : "condition not met",
+            ConditionNotMet = !conditionMet,
         };
     }
 }

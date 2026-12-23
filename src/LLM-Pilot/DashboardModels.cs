@@ -119,10 +119,10 @@ public sealed class DiagnosticFindingRow
     {
         LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Confirmed => Strings.Get("diag.state.confirmed"),
         LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Suspected => Strings.Get("diag.state.suspected"),
-        _ => Strings.Get("diag.state.n")
+        _ => Strings.Get(_f.ConditionNotMet ? "diag.state.notmet" : "diag.state.n")
     };
 
-    public string FindingText => string.IsNullOrWhiteSpace(_f.NotDetermineableReason)
+    public string FindingText => _f.ConditionNotMet ? Strings.Get("diag.condition.notmet") : string.IsNullOrWhiteSpace(_f.NotDetermineableReason)
         ? Strings.Get(_f.MessageKey)
         : Strings.Get("diag.state.n") + ": " + _f.NotDetermineableReason;
 

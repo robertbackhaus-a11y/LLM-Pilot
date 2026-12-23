@@ -45,6 +45,11 @@ public sealed record DiagnosticFinding
     public int SampleCount { get; init; }
     /// <summary>Documented reason for an N finding (missing source, sample below minimum, ...).</summary>
     public string? NotDetermineableReason { get; init; }
+    /// <summary>
+    /// True when enough samples were evaluated and the condition was not met. The status stays
+    /// <see cref="DiagnosticFindingStatus.NotDetermineable"/>, because one unmet condition is no proof of health.
+    /// </summary>
+    public bool ConditionNotMet { get; init; }
     public DateTimeOffset ObservedAt { get; init; } = DateTimeOffset.Now;
 
     public bool IsConfirmed => Status == DiagnosticFindingStatus.Confirmed;

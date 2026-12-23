@@ -65,8 +65,7 @@ public static class RuntimeDiagnosticRules
         rules.Add(new DiagnosticRule
         {
             Id = "DG04.unused.vram",
-            Condition = $"a loaded model holds >= {t.UnusedModelVramSharePercent}% of the reported VRAM and shows no observed " +
-                        "inference usage -> suspected only",
+            Condition = "NOT EVALUABLE: the usage of a single model is not reported",
             Target = DiagnosticTarget.Backend(backendId),
             SeriesId = "",
             Window = t.Window,
@@ -104,7 +103,7 @@ public static class RuntimeDiagnosticRules
     public static DiagnosticFinding Thrashing(RuntimeThresholds t, ModelLifecycleHistory lifecycle, string backendId)
     {
         var events = lifecycle.Transitions(t.Window);
-        var polls = lifecycle.Count;
+        var polls = lifecycle.Polls;
         var worst = events.GroupBy(e => e.Model, StringComparer.OrdinalIgnoreCase)
             .Select(g => (Model: g.Key, Count: g.Count())).OrderByDescending(x => x.Count).FirstOrDefault();
         var count = worst.Count;
@@ -119,14 +118,12 @@ public static class RuntimeDiagnosticRules
 
     public static DiagnosticFinding UnusedModelVram(RuntimeThresholds t, ModelLifecycleHistory lifecycle, string backendId)
     {
-        var loaded = lifecycle.Models(t.Window);
-        var met = loaded.Count > 0 && t.UnusedModelVramSharePercent > 0;
-        return Finding("DG04.unused.vram", DiagnosticTarget.Backend(backendId), met,
+        // A loaded model alone is no evidence, so this stays N until the usage of a single model can be observed.
+        return Finding("DG04.unused.vram", DiagnosticTarget.Backend(backendId), false,
             DiagnosticFindingStatus.Suspected,
-            met ? null : "N: no per-model usage telemetry exists; 'unused' is not determinable from /api/ps alone",
-            ("vram.share.percent", met ? 100.0 : (double?)null),
+            "N: no per-model usage telemetry exists; 'unused' is not determinable from /api/ps alone",
             ("share.threshold", (double)t.UnusedModelVramSharePercent),
-            ("state.changes", (double)loaded.Count), ("min.samples", (double)t.MinSamples));
+            ("state.changes", (double)lifecycle.Models(t.Window).Count), ("min.samples", (double)t.MinSamples));
     }
 
     public static DiagnosticFinding BackendAvailability(RuntimeThresholds t, BackendAvailabilityHistory availability, string backendId)
@@ -166,6 +163,7 @@ public static class RuntimeDiagnosticRules
             Status = met ? status : DiagnosticFindingStatus.NotDetermineable,
             MessageKey = met ? "diag.condition.met" : "diag.not.determineable",
             NotDetermineableReason = note,
+            ConditionNotMet = !met && note is null,
             Values = dict,
             SampleCount = dict.TryGetValue("samples", out var s) ? (int)(s ?? 0) : dict.TryGetValue("polls", out var p) ? (int)(p ?? 0) : 0,
         };

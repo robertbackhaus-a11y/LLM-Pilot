@@ -689,7 +689,7 @@ mit Begruendung - nie "unauffaellig", nie `0`.
 | DG03 PCIe (HW05) | `MetricSeriesId.PcieThroughput` | siehe §14 | ja | keine Regel, nur Anzeige |
 | DG03 Prozessspeicher (HW06) | `MetricSeriesId.OllamaMemory` | siehe §14 | ja | keine Regel, nur Anzeige |
 | `DG04.thrashing` | `ModelLifecycleHistory.Transitions(window)` | abgeleitet aus `/api/ps`-Polling (`Diagnostics/ModelLifecycleHistory.cs`) | ja (Ereignisse) | bestaetigt, polling-begrenzt |
-| `DG04.unused.vram` | geladene Modelle im Fenster | `ModelLifecycleHistory.Models(window)`; Nutzung pro Modell existiert nicht | Momentwert je Poll | **vermutet** |
+| `DG04.unused.vram` | geladene Modelle im Fenster | `ModelLifecycleHistory.Models(window)`; Nutzung pro Modell existiert nicht | Momentwert je Poll | **N** |
 | `DG05.backend.availability` | `BackendAvailabilityHistory.Samples(backendId, window)` | `Backends/BackendMonitor.cs:59` | ja, **je Backend getrennt** | bestaetigt |
 | `DG05.backend.latency` | wie oben, nur `LatencyMs`-Samples | wie oben | ja, je Backend | **vermutet** |
 
@@ -710,7 +710,7 @@ nie als `0` gewertet. Luecken in einer Zeitreihe werden **nicht interpoliert**, 
 | `DG03.ram` | `mean(RamUsed) >= Schwellwert` | 90 % (`DiagnosticRamHighPercent`) | 5 min | 30 |
 | `DG03.paging` | `mean(CommittedMemory) >= Schwellwert` | 90 % (`DiagnosticRamHighPercent`) | 5 min | 30 |
 | `DG04.thrashing` | `polls >= MinSamples` **und** transitions(haeufigstes Modell) `>= ThrashingTransitions` | 6 transitions (`DiagnosticThrashingTransitions`) | 15 min (`DiagnosticRuntimeWindowMinutes`) | 20 polls (`DiagnosticRuntimeMinSamples`) |
-| `DG04.unused.vram` | geladenes Modell im Fenster **und** Schwellwert > 0 -> immer nur `vermutet` | 90 % VRAM-Anteil (`DiagnosticUnusedModelVramSharePercent`) | 15 min | 0 (Momentauswertung) |
+| `DG04.unused.vram` | nicht auswertbar, immer `N`: Nutzung je Modell wird nicht gemeldet | 90 % VRAM-Anteil (`DiagnosticUnusedModelVramSharePercent`) | 15 min | 0 (Momentauswertung) |
 | `DG05.backend.availability` | `available*100/samples < Schwellwert`, nur Samples **dieses** Backends | 50 % (`DiagnosticBackendAvailabilityLowPercent`) | 15 min | 20 |
 | `DG05.backend.latency` | `mean(LatencyMs) >= Schwellwert`, nur dieses Backend | 2000 ms (`DiagnosticBackendLatencyHighMs`) | 15 min | 20 |
 

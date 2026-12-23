@@ -304,7 +304,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleStyle}" Text="Analytics (own requests only)"/>
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
+                    <WrapPanel Grid.Row="1" Margin="{StaticResource CardGapTight}">
                         <Button x:Name="ProbeButton" Style="{StaticResource PrimaryButtonStyle}" Content="Probe generation" Click="Probe_Click"
                                 ToolTip="Run one non-streaming probe request. Non-streaming calls have no time to first token, so TTFT stays n/a."/>
                         <!-- IA06: TTFT is only measurable for streaming requests. This button is the only way to
@@ -317,7 +317,7 @@
                                  Text="Count to 20 using short words."/>
                         <TextBlock x:Name="InferenceSummaryText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
-                    </StackPanel>
+                    </WrapPanel>
                     <!-- IA05: persisted sample size, retention limit and p50/p95 per phase. Every mean is shown
                          together with its spread (n and sigma); cold and warm are never merged into one number. -->
                     <TextBlock x:Name="InferenceSampleStatsText" Grid.Row="6" Margin="{StaticResource CardGapTight}"
@@ -328,16 +328,16 @@
                               Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
                               GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*"/>
-                            <DataGridTextColumn Header="Result" Binding="{Binding StatusText}" Width="120"/>
+                            <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*" MinWidth="150"/>
+                            <DataGridTextColumn Header="Result" Binding="{Binding StatusText}" Width="60"/>
                             <!-- IA03: used context comes only from the context[] array of the own request;
                                  the configured window is a separate configuration column, never a usage figure. -->
-                            <DataGridTextColumn Header="Ctx used" Binding="{Binding ContextUsedText}" Width="80"/>
+                            <DataGridTextColumn Header="Ctx used" Binding="{Binding ContextUsedText}" Width="65"/>
                             <DataGridTextColumn Header="Ctx window" Binding="{Binding ContextWindowText}" Width="80"/>
                             <DataGridTextColumn Header="Ctx util" Binding="{Binding ContextUtilText}" Width="70"/>
                             <!-- IA04: done_reason as reported by Ollama and the four-state classification; missing stays "n/a". -->
-                            <DataGridTextColumn Header="done_reason" Binding="{Binding DoneReasonText}" Width="100"/>
-                            <DataGridTextColumn Header="Outcome" Binding="{Binding OutcomeText}" Width="110"/>
+                            <DataGridTextColumn Header="done_reason" Binding="{Binding DoneReasonText}" Width="85"/>
+                            <DataGridTextColumn Header="Outcome" Binding="{Binding OutcomeText}" Width="75"/>
                             <DataGridTextColumn Header="Prompt t/s" Binding="{Binding PromptTokensPerSecText}" Width="90"/>
                             <DataGridTextColumn Header="Gen t/s" Binding="{Binding GenTokensPerSecText}" Width="90"/>
                             <!-- IA06: TTFT is its own column, kept separate from the load and total durations. -->
@@ -429,9 +429,9 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <controls:LineChart x:Name="ChartEnergyDay" Grid.Column="0" Margin="0,0,6,0"/>
-                        <controls:LineChart x:Name="ChartEnergyWeek" Grid.Column="1" Margin="3,0,3,0"/>
-                        <controls:LineChart x:Name="ChartEnergyMonth" Grid.Column="2" Margin="6,0,0,0"/>
+                        <controls:LineChart x:Name="ChartEnergyDay" Height="110" Grid.Column="0" Margin="0,0,6,0"/>
+                        <controls:LineChart x:Name="ChartEnergyWeek" Height="110" Grid.Column="1" Margin="3,0,3,0"/>
+                        <controls:LineChart x:Name="ChartEnergyMonth" Height="110" Grid.Column="2" Margin="6,0,0,0"/>
                     </Grid>
                     <Grid Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
@@ -439,9 +439,9 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <controls:LineChart x:Name="ChartCostDay" Grid.Column="0" Margin="0,0,6,0"/>
-                        <controls:LineChart x:Name="ChartCostWeek" Grid.Column="1" Margin="3,0,3,0"/>
-                        <controls:LineChart x:Name="ChartCostMonth" Grid.Column="2" Margin="6,0,0,0"/>
+                        <controls:LineChart x:Name="ChartCostDay" Height="110" Grid.Column="0" Margin="0,0,6,0"/>
+                        <controls:LineChart x:Name="ChartCostWeek" Height="110" Grid.Column="1" Margin="3,0,3,0"/>
+                        <controls:LineChart x:Name="ChartCostMonth" Height="110" Grid.Column="2" Margin="6,0,0,0"/>
                     </Grid>
                     <TextBlock x:Name="EnergyNoteText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                Text="GPU values come from the NVIDIA driver and exclude CPU, display and other devices. Whole-PC values need a metering plug in Home Assistant. Charts show GPU values and only observed periods; a dashed marker marks a period without data."/>

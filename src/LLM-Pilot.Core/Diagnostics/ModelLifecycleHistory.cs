@@ -52,6 +52,7 @@ public sealed class ModelLifecycleHistory
 
     private readonly object _gate = new();
     private readonly List<ModelLifecycleEvent> _events = new();
+    private int _polls;
     private readonly Dictionary<string, Observation> _previous = new(StringComparer.OrdinalIgnoreCase);
 
     public ModelLifecycleHistory(int capacity = 512, TimeSpan? maxAge = null)
@@ -70,6 +71,9 @@ public sealed class ModelLifecycleHistory
         public DateTimeOffset LastSeen { get; set; }
         public DateTimeOffset? ExpiresAt { get; set; }
     }
+
+    /// <summary>Number of observed polls since the start, with or without a transition.</summary>
+    public int Polls { get { lock (_gate) return _polls; } }
 
     /// <summary>Total number of recorded transitions (bounded).</summary>
     public int Count { get { lock (_gate) return _events.Count; } }
@@ -97,8 +101,10 @@ public sealed class ModelLifecycleHistory
         List<ModelLifecycleEvent> produced = new();
         lock (_gate)
         {
+            _polls++;
             foreach (var name in names)
             {
+                var isNew = !_previous.ContainsKey(name);
                 if (!_previous.TryGetValue(name, out var obs))
                 {
                     obs = new Observation { FirstSeen = timestamp, LastSeen = timestamp };
@@ -108,6 +114,7 @@ public sealed class ModelLifecycleHistory
                 var (vram, expires) = detailMap.TryGetValue(name, out var d) ? d : (null, null);
                 if (vram is long v) obs.VramBytes = v;
                 if (expires is DateTimeOffset e) obs.ExpiresAt = e;
+                if (!isNew) continue; // still loaded: no transition
                 produced.Add(new ModelLifecycleEvent
                 {
                     Model = name,
@@ -180,6 +187,6 @@ public sealed class ModelLifecycleHistory
 
     public void Clear()
     {
-        lock (_gate) { _events.Clear(); _previous.Clear(); }
+        lock (_gate) { _events.Clear(); _previous.Clear(); _polls = 0; }
     }
 }

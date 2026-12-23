@@ -126,6 +126,8 @@ public static class Strings
         ["diag.state.confirmed"] = new() { [UiLanguage.German] = new("bestätigt"), [UiLanguage.English] = "confirmed" },
         ["diag.state.suspected"] = new() { [UiLanguage.German] = new("vermutete Ursache"), [UiLanguage.English] = "suspected cause" },
         ["diag.state.n"] = new() { [UiLanguage.German] = new("nicht ermittelbar (N)"), [UiLanguage.English] = "not determineable (N)" },
+        ["diag.state.notmet"] = new() { [UiLanguage.German] = new("nicht erfüllt"), [UiLanguage.English] = "not met" },
+        ["diag.condition.notmet"] = new() { [UiLanguage.German] = new("Bedingung nicht erfüllt: Messwerte im Fenster erreichen den dokumentierten Schwellwert nicht."), [UiLanguage.English] = "Rule condition not met: samples in the window do not reach the documented threshold." },
         ["diag.condition.met"] = new() { [UiLanguage.German] = new("Bedingung erfüllt: Messwerte im Fenster überschreiten den dokumentierten Schwellwert."), [UiLanguage.English] = "Rule condition met: samples in the window exceed the documented threshold." },
         ["diag.not.determineable"] = new() { [UiLanguage.German] = new("Nicht ermittelbar: zu wenige Messwerte im Fenster."), [UiLanguage.English] = "Not determineable: too few samples in the window." },
         ["diag.overview.none"] = new() { [UiLanguage.German] = new("keine Diagnose"), [UiLanguage.English] = "no finding" },
