@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [Unreleased]
+
+### Added
+- **Start/stop the Ollama server** from the Backends view, for an endpoint on this computer. The server is
+  identified by its listening port, so a parallel instance on another port is not touched; stopping asks for
+  confirmation (`src/LLM-Pilot.Core/Ollama/OllamaServerControl.cs`).
+
 ## [1.0.0] - 2026-12-21
 
 ### Added
