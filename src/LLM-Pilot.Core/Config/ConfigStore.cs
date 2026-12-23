@@ -60,6 +60,7 @@ public static class ConfigStore
         c.HomeAssistantTokenProtected ??= "";
         // EC03: retention days are clamped to a sane range; 0 means "keep everything".
         c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
+        c.MetricHistoryRetentionDays = Math.Clamp(c.MetricHistoryRetentionDays, 1, 730);
         SanitizeDiagnostics(c);
         c.Language = (c.Language ?? "").Trim().ToLowerInvariant().StartsWith("de") ? "de" : "en";
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";

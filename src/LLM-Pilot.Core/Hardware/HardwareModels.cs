@@ -7,6 +7,27 @@ namespace LLM_Pilot.Core.Hardware;
 /// </summary>
 public enum MetricAvailability { Available, NotSupported, Unavailable, Error }
 
+/// <summary>Why the GPU currently does not clock higher (nvmlClocksEventReasons bit mask).</summary>
+[Flags]
+public enum GpuClockLimits : ulong
+{
+    None = 0,
+    /// <summary>Nothing to do; not a limitation.</summary>
+    Idle = 0x1,
+    ApplicationClocks = 0x2,
+    PowerCap = 0x4,
+    /// <summary>Hardware slowdown: too hot, or an external power brake.</summary>
+    HardwareSlowdown = 0x8,
+    SyncBoost = 0x10,
+    ThermalSlowdown = 0x20,
+    HardwareThermalSlowdown = 0x40,
+    PowerBrake = 0x80,
+    DisplayClocks = 0x100,
+
+    AnyPower = PowerCap | PowerBrake,
+    AnyThermal = ThermalSlowdown | HardwareThermalSlowdown,
+}
+
 /// <summary>One NVIDIA GPU as reported by NVML. Null members mean "not reported".</summary>
 public sealed record GpuSnapshot
 {
@@ -32,6 +53,24 @@ public sealed record GpuSnapshot
     public int? GraphicsClockMhz { get; init; }
     public int? SmClockMhz { get; init; }
     public int? MemoryClockMhz { get; init; }
+
+    /// <summary>Active clock limits; null when the driver does not report them.</summary>
+    public GpuClockLimits? ClockLimits { get; init; }
+    /// <summary>True/false while limits are reported, otherwise null.</summary>
+    public bool? PowerLimited => ClockLimits is { } c ? (c & GpuClockLimits.AnyPower) != 0 : null;
+    public bool? ThermalLimited => ClockLimits is { } c ? (c & GpuClockLimits.AnyThermal) != 0 : null;
+
+    /// <summary>Intended fan speed in percent of its maximum.</summary>
+    public int? FanSpeedPercent { get; init; }
+
+    /// <summary>PCIe traffic to the GPU, read every two seconds over 20 ms.</summary>
+    public long? PcieReceiveBytesPerSecond { get; init; }
+    /// <summary>PCIe traffic from the GPU.</summary>
+    public long? PcieTransmitBytesPerSecond { get; init; }
+    public int? PcieGeneration { get; init; }
+    public int? PcieWidth { get; init; }
+    public int? PcieMaxGeneration { get; init; }
+    public int? PcieMaxWidth { get; init; }
 
     public MetricAvailability Availability { get; init; } = MetricAvailability.Available;
     public string? UnavailableReason { get; init; }
@@ -69,6 +108,13 @@ public sealed record CpuRamSnapshot
     public ulong? RamTotalBytes { get; init; }
     public ulong? RamFreeBytes { get; init; }
     public ulong? RamUsedBytes { get; init; }
+
+    /// <summary>Memory Windows can promise to programs: RAM plus page files.</summary>
+    public ulong? CommitLimitBytes { get; init; }
+    public ulong? CommittedBytes { get; init; }
+
+    public double? CommittedPercent =>
+        CommitLimitBytes is > 0 && CommittedBytes is ulong used ? used * 100.0 / CommitLimitBytes.Value : null;
 
     public MetricAvailability Availability { get; init; } = MetricAvailability.Available;
     public string? UnavailableReason { get; init; }

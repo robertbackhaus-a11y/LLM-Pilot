@@ -73,6 +73,14 @@ internal static class TcpTableNative
         return null;
     }
 
+    /// <summary>First IPv4 port a process listens on, or null.</summary>
+    internal static int? FindListeningPort(int pid)
+    {
+        foreach (var listener in ReadListeners(AfInet))
+            if (listener.Pid == pid) return listener.Port;
+        return null;
+    }
+
     private static List<(IPAddress Address, int Port, int Pid)> ReadListeners(int family)
     {
         const int insufficientBuffer = 122;

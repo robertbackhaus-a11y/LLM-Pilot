@@ -114,6 +114,36 @@ internal static class NvmlNative
     [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     public static extern int nvmlDeviceGetComputeRunningProcesses_v2(IntPtr device, ref uint infoCount, IntPtr infos);
 
+    // nvmlPcieUtilCounter_t
+    public const int PcieTxBytes = 0;
+    public const int PcieRxBytes = 1;
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetCurrentClocksEventReasons(IntPtr device, out ulong reasons);
+
+    /// <summary>Name of the call above in drivers before R535.</summary>
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetCurrentClocksThrottleReasons(IntPtr device, out ulong reasons);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetFanSpeed(IntPtr device, out uint percent);
+
+    /// <summary>KB/s over a 20 ms interval; the call blocks for that time.</summary>
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetPcieThroughput(IntPtr device, int counter, out uint kilobytesPerSecond);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetCurrPcieLinkGeneration(IntPtr device, out uint generation);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetCurrPcieLinkWidth(IntPtr device, out uint width);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetMaxPcieLinkGeneration(IntPtr device, out uint generation);
+
+    [DllImport(LibraryName, ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int nvmlDeviceGetMaxPcieLinkWidth(IntPtr device, out uint width);
+
     /// <summary>Human readable text for an NVML status code (used for the "unavailable" reason).</summary>
     public static string DescribeError(int code) => code switch
     {

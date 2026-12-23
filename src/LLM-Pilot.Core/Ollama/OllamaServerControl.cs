@@ -195,7 +195,7 @@ public sealed class OllamaServerControl
             : fallback;
     }
 
-    private static bool TryParse(string? endpoint, out IPAddress address, out int port)
+    internal static bool TryParse(string? endpoint, out IPAddress address, out int port)
     {
         address = IPAddress.Loopback;
         port = 0;

@@ -162,6 +162,10 @@ public sealed class NvmlGpuBackend : IHardwareBackend
         int? sm = Try(out uint s, () => NvmlNative.nvmlDeviceGetClockInfo(dev, NvmlNative.ClockSm, out s)) ? (int?)s : null;
         int? mem = Try(out uint mm, () => NvmlNative.nvmlDeviceGetClockInfo(dev, NvmlNative.ClockMem, out mm)) ? (int?)mm : null;
 
+        ulong? reasons = ReadClockReasons(dev);
+        int? fan = Try(out uint f, () => NvmlNative.nvmlDeviceGetFanSpeed(dev, out f)) ? (int?)f : null;
+        var pcie = ReadPcie(dev, gpu);
+
         bool any = util is not null || total is not null || temp is not null || power is not null;
 
         return gpu with
@@ -177,8 +181,50 @@ public sealed class NvmlGpuBackend : IHardwareBackend
             GraphicsClockMhz = gfx,
             SmClockMhz = sm,
             MemoryClockMhz = mem,
+            ClockLimits = reasons is ulong bits ? (GpuClockLimits)bits : null,
+            FanSpeedPercent = fan,
+            PcieReceiveBytesPerSecond = pcie.PcieReceiveBytesPerSecond,
+            PcieTransmitBytesPerSecond = pcie.PcieTransmitBytesPerSecond,
+            PcieGeneration = pcie.PcieGeneration,
+            PcieWidth = pcie.PcieWidth,
+            PcieMaxGeneration = pcie.PcieMaxGeneration,
+            PcieMaxWidth = pcie.PcieMaxWidth,
             Availability = any ? MetricAvailability.Available : MetricAvailability.Unavailable,
             UnavailableReason = any ? null : (IsAvailable ? "no metric could be read" : _reason),
+        };
+    }
+
+    private bool _oldReasonsCall;
+
+    private ulong? ReadClockReasons(IntPtr dev)
+    {
+        ulong reasons;
+        if (!_oldReasonsCall)
+        {
+            try { return NvmlNative.nvmlDeviceGetCurrentClocksEventReasons(dev, out reasons) == NvmlNative.Success ? reasons : null; }
+            catch (EntryPointNotFoundException) { _oldReasonsCall = true; }
+        }
+        return Try(out reasons, () => NvmlNative.nvmlDeviceGetCurrentClocksThrottleReasons(dev, out reasons)) ? reasons : null;
+    }
+
+    /// <summary>Each throughput reading blocks for 20 ms, so it is taken at most every two seconds.</summary>
+    private static readonly TimeSpan PcieInterval = TimeSpan.FromSeconds(2);
+    private readonly Dictionary<int, long> _pcieReadAt = new();
+
+    private GpuSnapshot ReadPcie(IntPtr dev, GpuSnapshot previous)
+    {
+        if (_pcieReadAt.TryGetValue(previous.Index, out var at) && Stopwatch.GetElapsedTime(at) < PcieInterval) return previous;
+        _pcieReadAt[previous.Index] = Stopwatch.GetTimestamp();
+        // KB/s in NVML are units of 1000 bytes.
+        long? Bytes(int counter) => Try(out uint kb, () => NvmlNative.nvmlDeviceGetPcieThroughput(dev, counter, out kb)) ? kb * 1000L : null;
+        return previous with
+        {
+            PcieReceiveBytesPerSecond = Bytes(NvmlNative.PcieRxBytes),
+            PcieTransmitBytesPerSecond = Bytes(NvmlNative.PcieTxBytes),
+            PcieGeneration = Try(out uint gen, () => NvmlNative.nvmlDeviceGetCurrPcieLinkGeneration(dev, out gen)) ? (int)gen : null,
+            PcieWidth = Try(out uint width, () => NvmlNative.nvmlDeviceGetCurrPcieLinkWidth(dev, out width)) ? (int)width : null,
+            PcieMaxGeneration = Try(out uint maxGen, () => NvmlNative.nvmlDeviceGetMaxPcieLinkGeneration(dev, out maxGen)) ? (int)maxGen : null,
+            PcieMaxWidth = Try(out uint maxWidth, () => NvmlNative.nvmlDeviceGetMaxPcieLinkWidth(dev, out maxWidth)) ? (int)maxWidth : null,
         };
     }
 

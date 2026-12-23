@@ -14,6 +14,21 @@ public enum MetricSeriesId
     GpuPower,
     CpuUtilization,
     RamUsed,
+    MemoryController,
+    PcieThroughput,
+    FanSpeed,
+    /// <summary>100 while the power limit holds the clocks down, otherwise 0; the mean is the share of time.</summary>
+    PowerLimited,
+    /// <summary>100 while the temperature holds the clocks down, otherwise 0.</summary>
+    ThermalLimited,
+    /// <summary>Committed memory in percent of RAM plus page files.</summary>
+    CommittedMemory,
+    /// <summary>100 while an Ollama model computes for any program, otherwise 0.</summary>
+    ModelBusy,
+    /// <summary>RAM of the Ollama processes.</summary>
+    OllamaMemory,
+    /// <summary>Read speed of the drive that holds the models.</summary>
+    ModelDriveRead,
 }
 
 /// <summary>Selectable visible time windows (minutes).</summary>
@@ -63,6 +78,15 @@ public sealed class MetricsHistory
         MetricSeriesId.GpuPower => "GPU power",
         MetricSeriesId.CpuUtilization => "CPU utilisation",
         MetricSeriesId.RamUsed => "RAM used",
+        MetricSeriesId.MemoryController => "Memory controller",
+        MetricSeriesId.PcieThroughput => "PCIe throughput",
+        MetricSeriesId.FanSpeed => "GPU fan",
+        MetricSeriesId.PowerLimited => "Slowed by power limit",
+        MetricSeriesId.ThermalLimited => "Slowed by temperature",
+        MetricSeriesId.CommittedMemory => "Committed memory",
+        MetricSeriesId.ModelBusy => "Model busy",
+        MetricSeriesId.OllamaMemory => "Ollama RAM",
+        MetricSeriesId.ModelDriveRead => "Model drive read",
         _ => id.ToString(),
     };
 
@@ -72,6 +96,8 @@ public sealed class MetricsHistory
         MetricSeriesId.RamUsed => "%",
         MetricSeriesId.GpuTemperature => "°C",
         MetricSeriesId.GpuPower => "W",
+        MetricSeriesId.PcieThroughput or MetricSeriesId.ModelDriveRead => "MB/s",
+        MetricSeriesId.OllamaMemory => "GiB",
         _ => "%",
     };
 
@@ -92,10 +118,31 @@ public sealed class MetricsHistory
             if (gpu.VramUsedPercent is double v) _buffers[MetricSeriesId.VramUsed].Add(v, snapshot.Timestamp);
             if (gpu.TemperatureCelsius is double t) _buffers[MetricSeriesId.GpuTemperature].Add(t, snapshot.Timestamp);
             if (gpu.PowerDrawWatts is double p) _buffers[MetricSeriesId.GpuPower].Add(p, snapshot.Timestamp);
+            Add(MetricSeriesId.MemoryController, gpu.MemoryControllerUtilizationPercent, snapshot.Timestamp);
+            Add(MetricSeriesId.FanSpeed, gpu.FanSpeedPercent, snapshot.Timestamp);
+            Add(MetricSeriesId.PowerLimited, Share(gpu.PowerLimited), snapshot.Timestamp);
+            Add(MetricSeriesId.ThermalLimited, Share(gpu.ThermalLimited), snapshot.Timestamp);
+            Add(MetricSeriesId.PcieThroughput, (gpu.PcieReceiveBytesPerSecond + gpu.PcieTransmitBytesPerSecond) / 1e6, snapshot.Timestamp);
         }
         if (snapshot.CpuRam.CpuUtilizationPercent is double c) _buffers[MetricSeriesId.CpuUtilization].Add(c, snapshot.Timestamp);
         if (snapshot.CpuRam.RamUsedPercent is double r) _buffers[MetricSeriesId.RamUsed].Add(r, snapshot.Timestamp);
+        Add(MetricSeriesId.CommittedMemory, snapshot.CpuRam.CommittedPercent, snapshot.Timestamp);
     }
+
+    /// <summary>Record one snapshot of the host monitor. Missing values are skipped, never invented.</summary>
+    public void Record(HostSnapshot snapshot)
+    {
+        Add(MetricSeriesId.ModelBusy, Share(snapshot.Activity.Busy), snapshot.Timestamp);
+        Add(MetricSeriesId.OllamaMemory, snapshot.OllamaWorkingSetBytes / 1073741824.0, snapshot.Timestamp);
+        Add(MetricSeriesId.ModelDriveRead, snapshot.DriveReadBytesPerSecond / 1e6, snapshot.Timestamp);
+    }
+
+    private void Add(MetricSeriesId id, double? value, DateTimeOffset at)
+    {
+        if (value is double v) _buffers[id].Add(v, at);
+    }
+
+    private static double? Share(bool? active) => active is bool a ? (a ? 100 : 0) : null;
 
     public void ClearAll()
     {

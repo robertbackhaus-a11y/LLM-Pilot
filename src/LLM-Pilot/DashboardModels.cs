@@ -64,6 +64,9 @@ public sealed class ModelRow
     /// <summary>VRAM occupied by this model; "-" while the model is not resident.</summary>
     public string VramText => _loaded is not null ? Fmt.Bytes(_loaded.SizeVram) : "-";
 
+    /// <summary>Part of the model that did not fit into VRAM and runs on the CPU; "-" while it is not resident.</summary>
+    public string CpuShareText => _loaded is null ? "-" : Fmt.Pct(_loaded.CpuShare * 100);
+
     public string QuantText => (_loaded?.Details ?? _installed?.Details)?.QuantizationLevel ?? "-";
     public string ParamText => (_loaded?.Details ?? _installed?.Details)?.ParameterSize ?? "-";
     public string ContextText => Fmt.Count(_loaded?.ContextLength ?? _installed?.Details?.ContextLength);
@@ -122,6 +125,9 @@ public sealed class DiagnosticFindingRow
     public string FindingText => string.IsNullOrWhiteSpace(_f.NotDetermineableReason)
         ? Strings.Get(_f.MessageKey)
         : Strings.Get("diag.state.n") + ": " + _f.NotDetermineableReason;
+
+    /// <summary>Everything the row shows, to notice a change.</summary>
+    public string Text => string.Join("|", RuleId, TargetText, StateText, FindingText, SampleText);
 
     public string SampleText => _f.SampleCount <= 0 ? LLM_Pilot.Core.Formatting.Format.Na : Fmt.Count(_f.SampleCount);
 }

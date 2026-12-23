@@ -3,6 +3,35 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [Unreleased]
+
+### Added
+- **Bottlenecks and details** on the overview: what slows the GPU down (power limit, temperature), memory controller,
+  PCIe traffic and link, fan, RAM of the Ollama processes, page file, read speed and free space of the model drive,
+  ACPI board temperature.
+- **Model activity of all programs**: busy or idle, generation speed and a lower bound of the request count, read from
+  the slots of Ollama's local `llama-server` runner. Contents of requests are neither requested nor stored.
+- **CPU share per model** in the model table, with a note when a model does not fit into VRAM.
+- **Load test** with 1, 2 and 4 parallel requests and growing prompts. Only on an explicit click.
+- **Long-term history**: hourly averages of all metrics for 90 days, shown for 24 hours, 7, 30 or 90 days, with CSV export.
+- Diagnostic rules for memory bandwidth, power limit, temperature limit and committed memory, which were always "N".
+
+### Fixed
+- Generated tokens/s were divided by the total request time including loading and prompt processing. They now use the
+  pure generation time. Speeds stored by earlier versions cannot be corrected and are dropped; durations are kept.
+- Nearly every request counted as a cold start, because Ollama reports some milliseconds of load time for a loaded
+  model too. A request now counts as cold from 0.5 s of load time.
+- Failed requests counted as 0 tokens/s in the average speed.
+- Temperature and seed of the benchmark had no effect, because Ollama does not know the option names that were sent.
+- The first benchmark after a start overwrote all stored runs.
+- Benchmarks were always marked "not comparable", because occupied VRAM counted as foreign load.
+- The diagnostics table did not update after its first display.
+- Buttons with a translated tooltip kept their English caption in the German interface.
+
+### Known limits
+- The CPU core temperature needs a driver and is not available; many desktop boards report no ACPI temperature either.
+- Speed and tokens per program still need a proxy.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

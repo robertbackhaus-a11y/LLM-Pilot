@@ -30,10 +30,13 @@ public static class DiagnosticRules
                 w.Mean >= th.GpuUtilizationHighPercent, ("mean", w.Mean), ("threshold", th.GpuUtilizationHighPercent)),
         });
 
-        // DG02b memory-bandwidth bottleneck: MemoryControllerUtilizationPercent exists only as a snapshot
-        // (HardwareModels.cs GpuSnapshot), there is no HistoryBuffer series -> always N, never inferred.
-        rules.Add(SourceMissing("DG02.memory", target, t,
-            "MemoryControllerUtilizationPercent is only a snapshot (HardwareModels.cs GpuSnapshot); no time series exists."));
+        // DG02b memory-bandwidth bottleneck: mean memory controller utilisation over the window >= threshold.
+        rules.Add(MeanAtLeast("DG02.memory", target, t, MetricSeriesId.MemoryController, th => th.MemoryControllerHighPercent, "diag.memory.met"));
+
+        // DG02e/f: the driver itself names the reason, so the cause is confirmed. The series is 100 while the
+        // limit is active, so its mean is the share of the window in which the GPU was slowed down.
+        rules.Add(MeanAtLeast("DG02.throttle.power", target, t, MetricSeriesId.PowerLimited, _ => ThrottledSharePercent, "diag.throttle.power.met"));
+        rules.Add(MeanAtLeast("DG02.throttle.thermal", target, t, MetricSeriesId.ThermalLimited, _ => ThrottledSharePercent, "diag.throttle.thermal.met"));
 
         // DG02c VRAM pressure: mean VRAM used percent over the window >= threshold.
         rules.Add(new DiagnosticRule
@@ -48,8 +51,7 @@ public static class DiagnosticRules
                 w.Mean >= th.VramHighPercent, ("mean", w.Mean), ("threshold", th.VramHighPercent)),
         });
 
-        // DG02d thermal: mean GPU temperature >= threshold. Power limiting has no reason codes (HW04 is
-        // not implemented), so it is never reported as a confirmed diagnosis.
+        // DG02d thermal: mean GPU temperature >= threshold.
         rules.Add(new DiagnosticRule
         {
             Id = "DG02.thermal",
@@ -75,12 +77,31 @@ public static class DiagnosticRules
                 w.Mean >= th.RamHighPercent, ("mean", w.Mean), ("threshold", th.RamHighPercent)),
         });
 
-        // Paging / page-file pressure: no telemetry collected -> N with reason.
-        rules.Add(SourceMissing("DG03.paging", DiagnosticTarget.Host, t,
-            "No paging/page-file telemetry is collected (docs/ANALYSIS.md section 19)."));
+        // DG03 memory commitment: RAM and page files together are nearly used up.
+        rules.Add(MeanAtLeast("DG03.paging", DiagnosticTarget.Host, t, MetricSeriesId.CommittedMemory, th => th.RamHighPercent, "diag.paging.met"));
 
         return rules;
     }
+
+    /// <summary>Share of the window in which a clock limit has to be active before it is reported.</summary>
+    public const double ThrottledSharePercent = 50;
+
+    private static DiagnosticRule MeanAtLeast(string id, DiagnosticTarget target, DiagnosticThresholds t,
+        MetricSeriesId series, Func<DiagnosticThresholds, double> threshold, string messageKey) => new()
+        {
+            Id = id,
+            Condition = $"mean({series}) over {t.WindowMinutes} min >= {threshold(t)}% with >= {t.MinSamples} samples",
+            Target = target,
+            SeriesId = series.ToString(),
+            Window = t.Window,
+            MinSamples = t.MinSamples,
+            Evaluate = (w, th) =>
+            {
+                var finding = From(id, target, w, th, DiagnosticFindingStatus.Confirmed, w.Mean >= threshold(th),
+                    ("mean", w.Mean), ("threshold", threshold(th)));
+                return finding.IsConfirmed ? finding with { MessageKey = messageKey } : finding;
+            },
+        };
 
     /// <summary>A rule whose signal has no time series: it always produces an "N" finding.</summary>
     public static DiagnosticRule SourceMissing(string id, DiagnosticTarget target, DiagnosticThresholds t, string reason) =>

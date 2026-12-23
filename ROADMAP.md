@@ -231,18 +231,8 @@ Rules from `docs/DATA-SOURCES.md` bind every task above:
 Third-party inference metrics stay explicitly **N** as long as no suitable data source exists.
 
 ## Open points carried over (unscheduled)
-- **HW04 – Throttling reasons (`ClocksEventReasons` / `nvmlDeviceGetCurrentClocksThrottleReasons`)** –
-  not declared in `src/LLM-Pilot.Core/Hardware/Native/NvmlNative.cs` (P/Invoke list ends at line 102);
-  a full-text search for `Throttle` over `src` and `tests` returns **0 hits**. Until it exists, DG02 can only
-  state a **presumed cause** and the throttling share stays **N** (evidence: `docs/ANALYSIS.md` §19.2).
-- **HW05 – PCIe throughput / link state (`PcieThroughput`, `PcieLink*`)** – **0 hits** for `Pcie` in `src`
-  and `tests`; no NVML declaration. DG03 therefore reports PCIe as **N**, never as 0 %.
-- **HW06 – process memory** – only `GpuProcessInfo(Pid, UsedGpuMemoryBytes, ProcessName)` exists
-  (`src/LLM-Pilot.Core/Hardware/HardwareModels.cs:51`, read in `NvmlGpuBackend.cs:205-208`); no own-process
-  working set is collected anywhere. DG03 process-memory statements stay **N**.
-- **Paging / page-file utilisation** – `TotalPageFile`/`AvailPageFile` exist only inside the private
-  marshalling struct `src/LLM-Pilot.Core/Hardware/CpuRamTelemetry.cs:25-26` and are not mapped into
-  `CpuRamSnapshot` (`HardwareModels.cs:57-79`). Paging is **N** until it is mapped and persisted.
+- HW04 (throttling reasons), HW05 (PCIe), HW06 (process memory) and paging are implemented, see
+  `docs/DATA-SOURCES.md` §14.
 - **RT01 – model lifecycle history** – `/api/ps` is polled into a volatile snapshot only
   (`OllamaClient.cs:94-98`, `OllamaMonitor.cs:37,130`); no load/unload event history exists, so DG04
   thrashing detection has no data basis yet. Polling limit: an unload between two polls is invisible.

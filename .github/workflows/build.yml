@@ -40,12 +40,17 @@ jobs:
         timeout-minutes: 5
         run: |
           $version = ([xml](Get-Content src\LLM-Pilot\LLM-Pilot.csproj)).Project.PropertyGroup.Version
-          .\tools\Test-ReleaseBuild.ps1 -Version $version
+          .\tools\Test-ReleaseBuild.ps1 -Version $version -Screenshots screenshots
       - uses: actions/upload-artifact@v4
         with:
           name: LLM-PILOT
           path: artifacts/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

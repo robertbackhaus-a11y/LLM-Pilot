@@ -34,7 +34,9 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Model management | Load, unload, unload all, observed VRAM recovery |
 | Server control | Start and stop the local Ollama server from the Backends view (loopback endpoints only) |
 | Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
-| History | Live charts with bounded history of up to one hour |
+| Bottlenecks | GPU clock limits (power, temperature), memory controller, PCIe, fan, CPU share per model, Ollama RAM, page file, model drive |
+| Model activity | Busy/idle and generation speed of the local Ollama runner for all programs |
+| History | Live charts of up to one hour, hourly averages for up to 90 days, CSV export |
 | Inference analytics | Metrics from inference requests issued by LLM-PILOT itself |
 | Energy monitoring | GPU board power, session and daily energy consumption, estimated electricity costs |
 | Release artifacts (new in v0.4.0) | Windows installer, portable ZIP, `LLM-Pilot.exe` that starts by double-click without a console window |
@@ -221,7 +223,8 @@ Technical documentation in the source tree includes `docs/DATA-SOURCES.md`, `doc
 
 LLM-PILOT distinguishes directly available telemetry from information that cannot be reliably obtained through its current interfaces.
 
-- **Inference metrics:** Only requests issued by LLM-PILOT itself are covered. Inference throughput and timing from unrelated Ollama clients are not automatically available.
+- **Inference metrics:** Only requests issued by LLM-PILOT itself are measured completely. For other clients the overview shows whether a model is computing and how fast, but not which program asked.
+- **Temperatures:** CPU core temperature needs a driver and is not shown.
 - **Energy consumption:** Energy figures represent GPU consumption unless they are labelled as whole PC, which requires a metering plug in Home Assistant.
 - **Client connections:** A TCP connection does not necessarily indicate an active inference. Process attribution may be unavailable, particularly for remote clients.
 - **VRAM recovery:** Observed changes in device-wide VRAM usage can be influenced by other applications.

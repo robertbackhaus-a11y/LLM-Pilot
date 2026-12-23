@@ -130,6 +130,7 @@ public partial class MainWindow : Window
             new LLM_Pilot.Core.Diagnostics.RuntimeThresholds().FromConfig(config),
             _ollama.Lifecycle, _backendAvailability, PrimaryBackendId(config));
         _net = new ConnectionMonitor(config.OllamaEndpoint, config.UpdateIntervalMs);
+        SetupHostMetrics();
 
         // Bounded history buffers are filled on the monitor thread, never in the UI thread.
         _hardware.Sampled += snap => { try { _history.Record(snap); } catch { /* never break polling */ } };
@@ -148,6 +149,9 @@ public partial class MainWindow : Window
         // IA05: load the persisted sample file once; a missing or unreadable file simply starts with n=0.
         try { _samples = LLM_Pilot.Core.Metrics.InferenceSampleStore.Load(); }
         catch { _samples = new LLM_Pilot.Core.Metrics.InferenceSampleDocument(); }
+        // Without this the first new run would overwrite all earlier ones.
+        try { _benchmarks = LLM_Pilot.Core.Metrics.BenchmarkStore.Load(); }
+        catch { _benchmarks = new LLM_Pilot.Core.Metrics.BenchmarkDocument(); }
         RenderSampleStats();
 
         _uiTimer.Tick += (_, _) => Render();
@@ -160,6 +164,7 @@ public partial class MainWindow : Window
             _closed = true;
             _uiTimer.Stop();
             _hardware.Stop();
+            _host.Stop();
             _net?.Stop();
             StopBackendMonitors();
             _benchmarkCts?.Cancel();
@@ -185,6 +190,7 @@ public partial class MainWindow : Window
         _hardware.Start();
         RestorePowerLimitAfterCrash();
         _ollama.Start();
+        _host.Start();
         _net?.Start();
         StartBackendMonitors();
         _uiTimer.Start();
@@ -204,6 +210,7 @@ public partial class MainWindow : Window
             _closed = false;
             _uiTimer.Start();
             _hardware.Start();
+            _host.Start();
             _net?.Start();
             StartBackendMonitors();
             _ollama.SetReducedPolling(false);
@@ -227,6 +234,7 @@ public partial class MainWindow : Window
             _uiTimer.Interval = TimeSpan.FromMilliseconds(PollingCadence.UiIntervalMs(visible, minimized, UiIntervalMs, UiIntervalMsHidden));
             int background = PollingCadence.BackgroundIntervalMs(visible, minimized, _config.UpdateIntervalMs, _config.BackgroundUpdateIntervalMs);
             _hardware.IntervalMs = background;
+            _host.IntervalMs = background;
             if (_energy is not null) _energy.SamplingIntervalSeconds = background / 1000.0;
             if (_net is not null) _net.IntervalMs = background;
             _ollama.SetReducedPolling(!active);
@@ -274,6 +282,7 @@ public partial class MainWindow : Window
     private void Render()
     {
         RenderHardware(_hardware.Latest);
+        RenderDetails();
         RenderOllama(_ollama.Latest);
         RenderConnections();
         RenderCharts();
@@ -291,12 +300,15 @@ public partial class MainWindow : Window
         ConfigureChart(ChartPower, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower, 0, double.NaN, fixedRange: false);
         ConfigureChart(ChartCpu, LLM_Pilot.Core.Metrics.MetricSeriesId.CpuUtilization, 0, 100, fixedRange: true);
         ConfigureChart(ChartRam, LLM_Pilot.Core.Metrics.MetricSeriesId.RamUsed, 0, 100, fixedRange: true);
+        ConfigureChart(ChartBusy, LLM_Pilot.Core.Metrics.MetricSeriesId.ModelBusy, 0, 100, fixedRange: true);
+        ConfigureChart(ChartMemoryController, LLM_Pilot.Core.Metrics.MetricSeriesId.MemoryController, 0, 100, fixedRange: true);
+        ConfigureChart(ChartPcie, LLM_Pilot.Core.Metrics.MetricSeriesId.PcieThroughput, 0, double.NaN, fixedRange: false);
     }
 
     private static void ConfigureChart(Controls.LineChart chart, LLM_Pilot.Core.Metrics.MetricSeriesId id,
         double min, double max, bool fixedRange)
     {
-        chart.Title = LLM_Pilot.Core.Metrics.MetricsHistory.Describe(id);
+        chart.Title = Strings.Get(LLM_Pilot.Core.Metrics.MetricsHistory.Describe(id));
         chart.Unit = LLM_Pilot.Core.Metrics.MetricsHistory.UnitOf(id);
         chart.SetRange(min, double.IsNaN(max) ? min + 1 : max);
         chart.AutoScaleY = !fixedRange;
@@ -305,13 +317,13 @@ public partial class MainWindow : Window
 
     private void RenderCharts()
     {
+        if (_historyDays > 0) { RenderLongHistory(); return; }
         var window = LLM_Pilot.Core.Metrics.ChartWindows.ToWindow(_chartWindowMinutes);
-        RenderChart(ChartGpu, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuUtilization, window, "%", "0");
-        RenderChart(ChartVram, LLM_Pilot.Core.Metrics.MetricSeriesId.VramUsed, window, "%", "0");
-        RenderChart(ChartTemp, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuTemperature, window, "°C", "0");
-        RenderChart(ChartPower, LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower, window, "W", "0.0");
-        RenderChart(ChartCpu, LLM_Pilot.Core.Metrics.MetricSeriesId.CpuUtilization, window, "%", "0");
-        RenderChart(ChartRam, LLM_Pilot.Core.Metrics.MetricSeriesId.RamUsed, window, "%", "0");
+        foreach (var (chart, id, format) in HistoryCharts())
+        {
+            chart.SetGaps(Array.Empty<DateTimeOffset>());
+            RenderChart(chart, id, window, LLM_Pilot.Core.Metrics.MetricsHistory.UnitOf(id), format);
+        }
     }
 
     private void RenderChart(Controls.LineChart chart, LLM_Pilot.Core.Metrics.MetricSeriesId id,
@@ -627,8 +639,7 @@ public partial class MainWindow : Window
 
         _benchmarkCts = new System.Threading.CancellationTokenSource();
         var ct = _benchmarkCts.Token;
-        BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = false;
-        BenchmarkAbortButton.IsEnabled = true;
+        SetMeasurementRunning(true);
         BenchmarkStatusText.Text = "Benchmark running...";
         try
         {
@@ -649,8 +660,7 @@ public partial class MainWindow : Window
         {
             _benchmarkCts?.Dispose();
             _benchmarkCts = null;
-            BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = true;
-            BenchmarkAbortButton.IsEnabled = false;
+            SetMeasurementRunning(false);
             BenchmarkStatusText.Text = "";
             _ollama.RefreshAsync();
         }
@@ -670,16 +680,14 @@ public partial class MainWindow : Window
                 Strings.Get("Power limit measurement"), MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
         _benchmarkCts = new System.Threading.CancellationTokenSource();
-        BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = false;
-        BenchmarkAbortButton.IsEnabled = true;
+        SetMeasurementRunning(true);
         try { await RunPowerLimitSweepAsync(model, _benchmarkCts.Token); }
         catch (Exception ex) { FooterText.Text = ex.Message; }
         finally
         {
             _benchmarkCts?.Dispose();
             _benchmarkCts = null;
-            BenchmarkButton.IsEnabled = PowerLimitButton.IsEnabled = true;
-            BenchmarkAbortButton.IsEnabled = false;
+            SetMeasurementRunning(false);
             BenchmarkStatusText.Text = "";
         }
     }
@@ -719,15 +727,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Foreign GPU load caveat: memory occupied on the GPU while this application issues no request of its own.
-    /// The application cannot attribute a process to a model, so any occupied VRAM outside its own run is a
-    /// documented caveat rather than a guess.
+    /// Foreign GPU load right before a benchmark, while LLM-PILOT issues no request of its own: the GPU computes or
+    /// an Ollama runner is busy. Occupied VRAM alone is no load - the desktop always occupies some.
     /// </summary>
     private bool ForeignGpuLoadObserved()
-    {
-        var gpu = _hardware.Latest.Gpus.FirstOrDefault();
-        return gpu?.VramUsedBytes is ulong used && used > 0;
-    }
+        => CurrentActivity() == GpuActivity.Active || _host.Latest.Activity.Busy == true;
 
     /// <summary>
     /// Shows the benchmark result: comparable models side by side, models that did not run under the same
@@ -874,7 +878,8 @@ public partial class MainWindow : Window
             ReplaceRows(_models, BuildModelRows(status));
             LoadedSummaryText.Text = status.Loaded.Count == 0
                 ? Strings.Get("No model is loaded.")
-                : $"{status.Loaded.Count} loaded · held by Ollama models: {Fmt.Bytes(status.TotalVramBytes)} VRAM / {Fmt.Bytes(status.TotalModelBytes)} model size · GPU capacity {Fmt.Bytes((long?)_hardware.Latest.Gpus.FirstOrDefault()?.VramTotalBytes)}";
+                : $"{status.Loaded.Count} loaded · held by Ollama models: {Fmt.Bytes(status.TotalVramBytes)} VRAM / {Fmt.Bytes(status.TotalModelBytes)} model size · GPU capacity {Fmt.Bytes((long?)_hardware.Latest.Gpus.FirstOrDefault()?.VramTotalBytes)}"
+                  + (status.Loaded.Any(m => m.CpuShare >= 0.01) ? " · " + Strings.Get("A model runs partly on the CPU and is therefore much slower.") : "");
         }
     }
 
@@ -952,6 +957,7 @@ public partial class MainWindow : Window
         _view = view;
         var overview = view == DashboardView.Overview;
         if (KpiCard is not null) KpiCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
+        if (DetailCard is not null) DetailCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         if (HistoryCard is not null) HistoryCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         if (ConnectionsCard is not null) ConnectionsCard.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         // EC01: the energy card is no longer part of the overview - it is the energy view's content.
@@ -1022,9 +1028,14 @@ public partial class MainWindow : Window
             catch { /* persistence must never break the UI */ }
         }
 
-        if (findings.Count == _diagnosticRows.Count) return;
-        _diagnosticRows.Clear();
-        foreach (var f in findings) _diagnosticRows.Add(new DiagnosticFindingRow(f));
+        // Replace only rows that changed, so that the table stays current without losing its scroll position.
+        while (_diagnosticRows.Count > findings.Count) _diagnosticRows.RemoveAt(_diagnosticRows.Count - 1);
+        for (int i = 0; i < findings.Count; i++)
+        {
+            var row = new DiagnosticFindingRow(findings[i]);
+            if (i == _diagnosticRows.Count) _diagnosticRows.Add(row);
+            else if (_diagnosticRows[i].Text != row.Text) _diagnosticRows[i] = row;
+        }
     }
 
     /// <summary>
@@ -1145,6 +1156,9 @@ public partial class MainWindow : Window
         System.Threading.Interlocked.Exchange(ref _pollingActive, -1);
         ApplyVisibilityPolling();
         if (_net is not null) _net.SetEndpoint(_config.OllamaEndpoint);
+        _host.Endpoint = _config.OllamaEndpoint;
+        SetupCharts(); // chart titles follow the language
+        _longHistoryRenderedAt = default;
         if (!string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal))
         {
             _ollama.SetEndpoint(_config.OllamaEndpoint);

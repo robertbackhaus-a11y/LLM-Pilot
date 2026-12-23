@@ -49,7 +49,7 @@ public sealed class CpuRamTelemetry : IDisposable
         uint wmiMemoryLoad = 0;
         double? cpu = null;
         int? cores = null;
-        ulong? total = null, free = null;
+        ulong? total = null, free = null, commitLimit = null, committed = null;
 
         try
         {
@@ -82,6 +82,9 @@ public sealed class CpuRamTelemetry : IDisposable
                 total = m.TotalPhys;
                 free = m.AvailPhys;
                 wmiMemoryLoad = m.MemoryLoadPercent;
+                // Despite their names these two are the commit limit and what is left of it (RAM + page files).
+                commitLimit = m.TotalPageFile;
+                committed = m.TotalPageFile - Math.Min(m.AvailPageFile, m.TotalPageFile);
             }
             else reasons.Add($"GlobalMemoryStatusEx failed (Win32 error {Marshal.GetLastWin32Error()})");
         }
@@ -96,6 +99,8 @@ public sealed class CpuRamTelemetry : IDisposable
             RamTotalBytes = total,
             RamFreeBytes = free,
             RamUsedBytes = used,
+            CommitLimitBytes = commitLimit,
+            CommittedBytes = committed,
             Availability = (cpu is not null || total is not null) ? MetricAvailability.Available : MetricAvailability.Unavailable,
             UnavailableReason = reasons.Count == 0 ? null : string.Join("; ", reasons),
         };

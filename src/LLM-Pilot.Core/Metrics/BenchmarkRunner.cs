@@ -104,7 +104,7 @@ public sealed class BenchmarkSample
     /// <summary>Time to first token in seconds; null when the server delivered no content chunk.</summary>
     public double? TtftSeconds { get; set; }
 
-    /// <summary>Generation throughput (eval tokens / total seconds); null without a basis.</summary>
+    /// <summary>Generation throughput (eval tokens / eval_duration); null without a basis.</summary>
     public double? TokensPerSecond { get; set; }
 
     /// <summary>Generated tokens; null when not reported.</summary>
@@ -258,7 +258,8 @@ public sealed class BenchmarkDocument
 /// </summary>
 public static class BenchmarkStore
 {
-    public const int Version = 1;
+    /// <summary>Version 2: tokens/s is based on eval_duration. Version 1 divided by the total duration.</summary>
+    public const int Version = 2;
 
     /// <summary>Upper bound of kept runs; older runs are dropped first.</summary>
     public const int DefaultMaxRuns = 50;
@@ -282,6 +283,12 @@ public static class BenchmarkStore
             doc.Runs ??= new List<BenchmarkRun>();
             doc.Runs.RemoveAll(r => r is null);
             doc.Runs.Sort((a, b) => a.Start.CompareTo(b.Start));
+            // The generation time was never stored, so an old speed cannot be corrected - it is dropped.
+            foreach (var run in doc.Runs.Where(r => r.Version < 2))
+            {
+                foreach (var sample in run.Models.SelectMany(m => m.Samples)) sample.TokensPerSecond = null;
+                run.Version = Version;
+            }
             return doc;
         }
         catch (JsonException)
@@ -565,7 +572,7 @@ public sealed class BenchmarkRunner
             TotalSeconds = r.TotalDurationNs is long tns ? tns / 1e9 : null,
             LoadSeconds = r.LoadDurationNs is long lns ? lns / 1e9 : null,
             TtftSeconds = r.FirstTokenMs is double ftm ? ftm / 1000.0 : null,
-            TokensPerSecond = r.EvalCount is long ec && r.TotalDurationNs is long tdn && tdn > 0 ? ec / (tdn / 1e9) : null,
+            TokensPerSecond = r.EvalCount is long ec && r.EvalDurationNs is long edn && ec > 0 && edn > 0 ? ec / (edn / 1e9) : null,
             FreeVramGiB = freeVram,
             Outcome = BenchmarkOutcome.Of(r.DoneReason, r.Success, r.Error),
             Error = r.Error,

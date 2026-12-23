@@ -122,6 +122,7 @@ public partial class MainWindow
     public void SaveEnergyHistory()
     {
         _historySavedAt = DateTimeOffset.Now;
+        SaveMetricLog();
         if (_energyHistory is null) return;
         try
         {
