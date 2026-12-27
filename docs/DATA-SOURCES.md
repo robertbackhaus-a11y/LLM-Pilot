@@ -820,6 +820,7 @@ Eine v0.9.x-Datei (inkl. v0.8.0-Herkunft) wird damit ohne Exception gelesen; kei
 | Auslagerungsdatei | `EnumPageFilesW` | - |
 | Lesetempo Modelllaufwerk | `IOCTL_DISK_PERFORMANCE`, Differenz zweier Abfragen | Enthaelt Zugriffe aller Programme; Netzlaufwerke: **N** |
 | VRAM-Schaetzung vor dem Laden | Dateigroesse aus `/api/tags`, Schichten, Koepfe und Kontext aus `POST /api/show`, freier VRAM aus NVML; Formel wie `PredictServerVRAM` in Ollama 0.40.26 plus 0,5 GiB pauschal | Grobe Obergrenze. Kontext aus der Ollama-Desktop-App ist nicht lesbar, dann gilt Ollamas Standardwert. Entfernte Server: **N** |
+| Neue Version | `GET https://api.github.com/repos/robertbackhaus-a11y/LLM-Pilot/releases/latest`, 10 s nach dem Start und dann alle 24 h | Einzige Abfrage ins Internet, die LLM-PILOT selbst stellt; uebertragen wird nur der Programmname. Abschaltbar (`UpdateCheckEnabled`) |
 | Board-Temperatur | `Win32_PerfRawData_Counters_ThermalZoneInformation` | ACPI-Zone, nicht die CPU-Kerntemperatur; viele Desktop-Boards melden keine |
 
 Der Langzeitverlauf (`%APPDATA%\LLM-Pilot\metric-history.json`) speichert je Stunde und Wert den zeitgewichteten

@@ -35,6 +35,7 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Ollama monitoring | Backend status, installed and loaded models, model metadata |
 | Model management | Download, update, delete, load, unload, unload all, VRAM estimate before loading, observed VRAM recovery |
 | Notifications | GPU temperature, VRAM, Ollama outage and monthly budget, each can be switched off |
+| Update hint | Asks GitHub once a day for a newer release, can be switched off; nothing is downloaded or installed |
 | Server control | Start and stop the local Ollama server from the Backends view (loopback endpoints only) |
 | Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
 | Bottlenecks | GPU clock limits (power, temperature), memory controller, PCIe, fan, CPU share per model, Ollama RAM, page file, model drive |
@@ -210,7 +211,7 @@ Once the installation package is published:
 
 Settings are stored in `%APPDATA%\LLM-Pilot\config.json` and written on exit. Invalid configuration files are preserved as `config.json.defekt` and defaults are used.
 
-Configurable options include the Ollama endpoint, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, notifications and their limits, chart window, client-connection filters and window placement.
+Configurable options include the Ollama endpoint, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, notifications and their limits, update hint, chart window, client-connection filters and window placement.
 
 ## Building from source
 

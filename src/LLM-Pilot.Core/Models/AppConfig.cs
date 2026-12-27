@@ -170,6 +170,11 @@ public sealed class AppConfig
     /// <summary>Month, budget and level of the last budget notification, so that a restart does not repeat it.</summary>
     public string BudgetAlertShown { get; set; } = "";
 
+    // ---- hint about a new version (one request to GitHub per day) ----
+    public bool UpdateCheckEnabled { get; set; } = true;
+    /// <summary>Version of the last notification, so that every version is reported once.</summary>
+    public string UpdateNotified { get; set; } = "";
+
     // ---- v0.9.0 runtime diagnostics (DG02/DG03) ----
     /// <summary>Mean GPU utilisation over the window above which compute is called a bottleneck.</summary>
     public double DiagnosticGpuUtilizationHighPercent { get; set; } = 90;
