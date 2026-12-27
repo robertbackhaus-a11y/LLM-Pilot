@@ -225,7 +225,7 @@ public sealed class InferenceRow
 
     /// <summary>GPU energy of this request; "n/a" when it was too short to measure.</summary>
     public string EnergyText => _r.Energy is { } e ? LLM_Pilot.Core.Formatting.Format.Number(e.ComparableWh, "0.0000") + " Wh" : LLM_Pilot.Core.Formatting.Format.Na;
-    public string WhenText => LLM_Pilot.Core.Formatting.Format.Time(DateTime.Now);
+    public string WhenText => LLM_Pilot.Core.Formatting.Format.Time(_r.Timestamp.LocalDateTime);
 
     /// <summary>IA06: "streamed" / "non-streaming" marker so the TTFT column is not read as missing data.</summary>
     public string StreamText => _r.Streamed ? "stream" : "no stream";

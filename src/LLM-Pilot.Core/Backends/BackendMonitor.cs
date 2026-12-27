@@ -79,11 +79,11 @@ public sealed class BackendMonitor : IDisposable
             if (_running) return;
             _running = true;
         }
-        Tick();
         lock (_gate)
         {
+            // The first probe runs on the timer thread too: an unreachable server would block the caller for seconds.
             _timer ??= new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
-            _timer.Change(IntervalMs, IntervalMs);
+            _timer.Change(0, IntervalMs);
         }
     }
 

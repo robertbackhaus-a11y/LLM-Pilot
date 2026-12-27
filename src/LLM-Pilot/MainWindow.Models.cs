@@ -100,7 +100,7 @@ public partial class MainWindow
             var result = await Task.Run(() => client.PullModelAsync(model, progress, pull.Token));
             var after = result.Success ? Digest(await Task.Run(() => client.ProbeAsync()), model) : null;
             _pull = null;
-            PullStatusText.Text = !result.Success ? $"{Strings.Get("Download failed")}: {model} – {result.Message}"
+            PullStatusText.Text = !result.Success ? $"{Strings.Get("Download failed")}: {model} – {Strings.Message(result.Message)}"
                 : string.Format(Strings.Get(before is null ? "{0} was downloaded." : before == after ? "{0} is already up to date." : "{0} was updated."), model);
             return result.Success;
         }
@@ -160,7 +160,7 @@ public partial class MainWindow
         });
         PullStatusText.Text = result.Success
             ? string.Format(Strings.Get("{0} was deleted."), model)
-            : $"{Strings.Get("Deleting failed")}: {model} – {result.Message}";
+            : $"{Strings.Get("Deleting failed")}: {model} – {Strings.Message(result.Message)}";
         _ollama.RefreshAsync();
     }
 }

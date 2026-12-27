@@ -55,6 +55,7 @@ public static class Strings
         ["models.confirmDelete"] = new() { [UiLanguage.German] = "{0} ({1}) von der Festplatte löschen? Zum erneuten Nutzen muss das Modell wieder heruntergeladen werden.", [UiLanguage.English] = "Delete {0} ({1}) from disk? To use the model again it has to be downloaded again." },
         ["{0} was deleted."] = new() { [UiLanguage.German] = "{0} wurde gelöscht.", [UiLanguage.English] = "{0} was deleted." },
         ["Deleting failed"] = new() { [UiLanguage.German] = "Löschen fehlgeschlagen", [UiLanguage.English] = "Deleting failed" },
+        ["The connection ended before the download was complete."] = new() { [UiLanguage.German] = "Die Verbindung endete, bevor der Download fertig war.", [UiLanguage.English] = "The connection ended before the download was complete." },
         ["vram.Fits"] = new() { [UiLanguage.German] = "passt", [UiLanguage.English] = "fits" },
         ["vram.FitsAfterUnload"] = new() { [UiLanguage.German] = "passt nach Entladen", [UiLanguage.English] = "fits after unloading" },
         ["vram.TooLarge"] = new() { [UiLanguage.German] = "zu groß", [UiLanguage.English] = "too large" },

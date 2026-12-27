@@ -159,7 +159,7 @@ public sealed partial class OllamaClient : IDisposable
                 return OllamaActionResult.Fail($"HTTP {(int)response.StatusCode}: {Trim(body)}");
             return OllamaActionResult.Ok($"Unloaded '{model}'.");
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return OllamaActionResult.Fail(Describe(ex));
@@ -195,7 +195,7 @@ public sealed partial class OllamaClient : IDisposable
                 return OllamaActionResult.Fail($"HTTP {(int)response.StatusCode}: {Trim(body)}");
             return OllamaActionResult.Ok($"Loaded '{model}' (keep-alive {keepAlive.TotalSeconds}s). Verify in /api/ps.");
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return OllamaActionResult.Fail(Describe(ex));

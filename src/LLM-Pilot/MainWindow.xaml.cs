@@ -47,8 +47,10 @@ public partial class MainWindow : Window
     private readonly List<LLM_Pilot.Core.Backends.BackendMonitor> _backendMonitors = new();
     private readonly LLM_Pilot.Core.Diagnostics.BackendAvailabilityHistory _backendAvailability = new();
     private LLM_Pilot.Core.Diagnostics.BackendDiagnosticScope? _backendScope;
+    /// <summary>State the model table was last built from.</summary>
     private OllamaStatus _lastStatus = new();
-    private ulong? _lastVramUsed;
+    private HardwareSnapshot? _chartSnapshot;
+    private LLM_Pilot.Core.Metrics.InferenceResult? _newestInferenceRow;
     private bool _closed;
     private readonly LLM_Pilot.Core.Metrics.MetricsHistory _history = new();
     private LLM_Pilot.Core.Metrics.EnergyMonitor? _energy;
@@ -61,7 +63,6 @@ public partial class MainWindow : Window
     private LLM_Pilot.Core.Metrics.InferenceSampleDocument _samples = new();
     private LLM_Pilot.Core.Metrics.BenchmarkDocument _benchmarks = new();
     private int _chartWindowMinutes = 5;
-    private ulong? _lastVramFreed;
 
     /// <summary>Bounded metric history, shared with the tray/compact view.</summary>
     public LLM_Pilot.Core.Metrics.MetricsHistory History => _history;
@@ -125,9 +126,9 @@ public partial class MainWindow : Window
             config.OllamaEndpoint,
             config.UpdateIntervalMs,
             config.BackgroundUpdateIntervalMs);
-        _backendScope = new LLM_Pilot.Core.Diagnostics.BackendDiagnosticScope(
-            new LLM_Pilot.Core.Diagnostics.RuntimeThresholds().FromConfig(config),
-            _ollama.Lifecycle, _backendAvailability, PrimaryBackendId(config));
+        _backendScope = CreateBackendScope();
+        // The active backend is already polled here; a second monitor would only double the requests.
+        _ollama.Probed += RecordAvailability;
         _net = new ConnectionMonitor(config.OllamaEndpoint, config.UpdateIntervalMs);
         SetupHostMetrics();
 
@@ -241,6 +242,7 @@ public partial class MainWindow : Window
             foreach (var monitor in _backendMonitors) monitor.SetReducedPolling(!active);
         }
         catch { /* cadence is an optimization; monitoring must keep running */ }
+        if (active && _monitoringStarted) Render(); // nothing was drawn while the window was hidden
     }
 
     /// <summary>Opens the settings window from the tray context menu (UX02).</summary>
@@ -252,16 +254,23 @@ public partial class MainWindow : Window
         Settings_Click(this, new RoutedEventArgs());
     }
 
+    /// <summary>Recording, diagnostics and notifications always run; only what is on screen is drawn.</summary>
     private void Render()
     {
+        if (_energy is not null) RecordEnergyHistory();
+        RenderDiagnostics();
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+
+        RenderOllama(_ollama.Latest);
+        RenderEnergy();
+        if (_view == DashboardView.Analytics) RenderInference();
+        if (_view != DashboardView.Overview) return;
         RenderHardware(_hardware.Latest);
         RenderDetails();
-        RenderOllama(_ollama.Latest);
         RenderConnections();
+        if (ReferenceEquals(_hardware.Latest, _chartSnapshot)) return; // no new samples since the last drawing
+        _chartSnapshot = _hardware.Latest;
         RenderCharts();
-        RenderInference();
-        RenderEnergy();
-        RenderDiagnostics();
     }
 
     private void SetupCharts()
@@ -306,12 +315,9 @@ public partial class MainWindow : Window
         var points = new (DateTimeOffset Time, double Value)[samples.Count];
         for (int i = 0; i < samples.Count; i++) points[i] = (samples[i].Timestamp, samples[i].Value);
         chart.SetPoints(points);
-        var avg = _history.Buffer(id).Average(window);
-        var max = _history.Buffer(id).Max(window);
         chart.ValueLabel = samples.Count == 0
             ? Strings.Get("no data yet")
-            : $"n={samples.Count} · Ø {LLM_Pilot.Core.Formatting.Format.Number(avg, format)} {unit} · max {LLM_Pilot.Core.Formatting.Format.Number(max, format)} {unit}";
-        chart.InvalidateVisual();
+            : $"n={samples.Count} · Ø {LLM_Pilot.Core.Formatting.Format.Number(samples.Average(s => s.Value), format)} {unit} · max {LLM_Pilot.Core.Formatting.Format.Number(samples.Max(s => s.Value), format)} {unit}";
     }
 
     private void RenderInference()
@@ -337,7 +343,10 @@ public partial class MainWindow : Window
         RenderSampleStats();
         if (InferenceContextText is not null)
             InferenceContextText.Text = RenderContextBasis(completed);
-        if (completed.Count == _inferenceRows.Count) return;
+        // The table is capped, so the newest request tells whether it is current, not the number of rows.
+        var newest = completed.Count == 0 ? null : completed[^1];
+        if (ReferenceEquals(newest, _newestInferenceRow) && _inferenceRows.Count > 0 == completed.Count > 0) return;
+        _newestInferenceRow = newest;
         _inferenceRows.Clear();
         for (int i = completed.Count - 1; i >= 0 && _inferenceRows.Count < 50; i--)
             _inferenceRows.Add(new InferenceRow(completed[i], ContextWindowFor(completed[i].Model)));
@@ -349,7 +358,7 @@ public partial class MainWindow : Window
     /// </summary>
     private long? ContextWindowFor(string model)
     {
-        foreach (var m in _lastStatus.Loaded)
+        foreach (var m in _ollama.Latest.Loaded)
             if (string.Equals(m.Name, model, System.StringComparison.OrdinalIgnoreCase)) return m.ContextLength;
         return null;
     }
@@ -852,7 +861,7 @@ public partial class MainWindow : Window
             SubtitleText.Text = Strings.Get("Ollama offline");
         }
 
-        if (!ReferenceEquals(status, _lastStatus))
+        if (_view == DashboardView.Backends && !ReferenceEquals(status, _lastStatus))
         {
             _lastStatus = status;
             UpdateModelRows(status);
@@ -955,6 +964,9 @@ public partial class MainWindow : Window
         MarkActiveTab(BackendsButton, view == DashboardView.Backends);
         if (ServerControlPanel is not null) ServerControlPanel.Visibility = view == DashboardView.Backends ? Visibility.Visible : Visibility.Collapsed;
         if (RootScroll is not null) RootScroll.ScrollToHome();
+        _chartSnapshot = null;
+        _energyDetailsRenderedAt = default;
+        if (_monitoringStarted) Render(); // the other views are not kept up to date
     }
 
     /// <summary>
@@ -1029,7 +1041,7 @@ public partial class MainWindow : Window
     {
         if (_backendMonitors.Count > 0) return;
         var endpoints = _config.Backends
-            .Where(b => !string.IsNullOrWhiteSpace(b.Endpoint))
+            .Where(b => !string.IsNullOrWhiteSpace(b.Endpoint) && !(PrimaryIsOllama && SameBackend(b.Endpoint, _config.OllamaEndpoint)))
             .GroupBy(b => b.Endpoint.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
@@ -1057,6 +1069,29 @@ public partial class MainWindow : Window
         }
         _backendMonitors.Clear();
     }
+
+    private bool PrimaryIsOllama => LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind) == LLM_Pilot.Core.Backends.BackendKind.Ollama;
+
+    private static bool SameBackend(string a, string b)
+        => string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Availability of the active backend; called on the polling thread, the history locks itself.</summary>
+    private void RecordAvailability(string endpoint, OllamaStatus status)
+    {
+        if (!PrimaryIsOllama) return; // another kind of server does not answer Ollama requests; that is no outage
+        _backendAvailability.Record(new LLM_Pilot.Core.Diagnostics.BackendAvailabilitySample
+        {
+            BackendId = LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(endpoint),
+            Timestamp = status.Timestamp,
+            Available = status.State == OllamaState.Online,
+            LatencyMs = status.LatencyMs,
+            FailureCount = status.FailureCount,
+            LoadedModels = status.Loaded.Select(m => m.Name).ToList(),
+        });
+    }
+
+    private LLM_Pilot.Core.Diagnostics.BackendDiagnosticScope CreateBackendScope()
+        => new(new LLM_Pilot.Core.Diagnostics.RuntimeThresholds().FromConfig(_config), _ollama.Lifecycle, _backendAvailability, PrimaryBackendId(_config));
 
     /// <summary>Backend id of the endpoint the Ollama monitor polls; "" when none is configured.</summary>
     private static string PrimaryBackendId(AppConfig config)
@@ -1101,12 +1136,17 @@ public partial class MainWindow : Window
         button.BorderThickness = new Thickness(active ? 2 : 1);
     }
 
+    private SettingsWindow? _settingsWindow;
+
     /// <summary>Opens the native settings window (endpoint, intervals, language, theme, tray, autostart, energy, filters).</summary>
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        var window = new SettingsWindow(ConfigStore.Clone(_config)) { Owner = this };
-        window.Applied += OnSettingsApplied;
-        window.ShowDialog();
+        // The tray menu stays usable while the dialog is open; a second one would save outdated values.
+        if (_settingsWindow is not null) { _settingsWindow.Activate(); return; }
+        _settingsWindow = new SettingsWindow(ConfigStore.Clone(_config)) { Owner = this };
+        _settingsWindow.Applied += OnSettingsApplied;
+        try { _settingsWindow.ShowDialog(); }
+        finally { _settingsWindow = null; }
     }
 
     /// <summary>
@@ -1126,7 +1166,6 @@ public partial class MainWindow : Window
         Strings.Parse(_config.Language);
         WindowTheme.Apply(this, _config.Theme);
         Strings.Apply(this);
-        SetView(_view); // keep the view consistent and re-apply the active-tab emphasis
         _lastStatus = new OllamaStatus(); // model and request rows carry translated texts
         _inferenceRows.Clear();
         _lastConnectionSnapshot = null; // UX03: re-apply the connection filter immediately
@@ -1139,10 +1178,16 @@ public partial class MainWindow : Window
         _diagnostics.Thresholds.FromConfig(_config);
         // EC04: a price change applies to energy recorded from now on; persisted entries keep their price.
         ApplyEnergySettings();
-        if (previousBackends != BackendKey(_config))
+        var endpointChanged = !string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal);
+        if (previousBackends != BackendKey(_config) || endpointChanged)
         {
             StopBackendMonitors();
             StartBackendMonitors();
+        }
+        foreach (var monitor in _backendMonitors)
+        {
+            monitor.IntervalMs = _config.UpdateIntervalMs;
+            monitor.BackgroundIntervalMs = _config.BackgroundUpdateIntervalMs;
         }
         _ollama.IntervalMs = _config.UpdateIntervalMs;
         _ollama.BackgroundIntervalMs = _config.BackgroundUpdateIntervalMs;
@@ -1152,15 +1197,17 @@ public partial class MainWindow : Window
         _host.Endpoint = _config.OllamaEndpoint;
         SetupCharts(); // chart titles follow the language
         _longHistoryRenderedAt = default;
-        if (!string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal))
+        if (endpointChanged)
         {
+            _backendScope = CreateBackendScope(); // the model history belongs to the active backend
             _outage.Reset(DateTimeOffset.Now);
             _ollama.SetEndpoint(_config.OllamaEndpoint);
+            _ollama.Lifecycle.Clear();
             _ollama.RefreshAsync();
         }
         if (_net is not null) _net.RefreshAsync();
         FooterText.Text = Strings.Get("Settings saved");
-        Render();
+        SetView(_view); // re-applies the active-tab emphasis and draws everything again
     }
 
     private static string BackendKey(AppConfig config)
@@ -1226,11 +1273,7 @@ public partial class MainWindow : Window
         if (sender is not System.Windows.Controls.Button { Tag: string tag } button) return;
         var before = VramUsed();
         button.IsEnabled = false;
-        var result = await Task.Run(() =>
-        {
-            using var client = NewBackend(TimeSpan.FromSeconds(60));
-            return client.UnloadModelAsync(tag).GetAwaiter().GetResult();
-        });
+        var result = await RunBackendAsync(TimeSpan.FromSeconds(60), client => client.UnloadModelAsync(tag));
         button.IsEnabled = true;
         FooterText.Text = DescribeAction(result, "Unloaded: {0}", tag) + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
@@ -1242,11 +1285,7 @@ public partial class MainWindow : Window
         var keepAlive = TimeSpan.FromSeconds(Math.Max(0, _config.DefaultKeepAliveSeconds));
         var before = VramUsed();
         button.IsEnabled = false;
-        var result = await Task.Run(() =>
-        {
-            using var client = NewBackend(TimeSpan.FromMinutes(10));
-            return client.LoadModelAsync(tag, keepAlive).GetAwaiter().GetResult();
-        });
+        var result = await RunBackendAsync(TimeSpan.FromMinutes(10), client => client.LoadModelAsync(tag, keepAlive));
         button.IsEnabled = true;
         FooterText.Text = DescribeAction(result, "Loaded: {0}", tag) + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
@@ -1256,11 +1295,7 @@ public partial class MainWindow : Window
     {
         UnloadAllButton.IsEnabled = false;
         var before = VramUsed();
-        var unloadAll = await Task.Run(() =>
-        {
-            using var client = NewBackend(TimeSpan.FromMinutes(10));
-            return client.UnloadAllAsync().GetAwaiter().GetResult();
-        });
+        var unloadAll = await RunBackendAsync(TimeSpan.FromMinutes(10), client => client.UnloadAllAsync());
         UnloadAllButton.IsEnabled = true;
         var text = unloadAll.UnloadedCount + unloadAll.FailedCount > 0
             ? Strings.Get("{0} models unloaded", unloadAll.UnloadedCount)
@@ -1273,6 +1308,24 @@ public partial class MainWindow : Window
     /// <summary>MB01: single place where this window obtains a backend client; an unknown backend type raises BackendNotSupportedException and the value stays N.</summary>
     private LLM_Pilot.Core.Backends.IBackendClient NewBackend(TimeSpan timeout)
         => LLM_Pilot.Core.Backends.BackendFactory.Create(_config.BackendKind, _config.OllamaEndpoint, timeout);
+
+    /// <summary>Runs one model action in the background. The click handlers cannot catch anything themselves, so every failure becomes a result.</summary>
+    private async Task<LLM_Pilot.Core.Backends.BackendActionResult> RunBackendAsync(TimeSpan timeout,
+        Func<LLM_Pilot.Core.Backends.IBackendClient, Task<LLM_Pilot.Core.Backends.BackendActionResult>> action)
+    {
+        try
+        {
+            return await Task.Run(async () =>
+            {
+                using var client = NewBackend(timeout);
+                return await action(client);
+            });
+        }
+        catch (Exception ex)
+        {
+            return new LLM_Pilot.Core.Backends.BackendActionResult { BackendId = "", Success = false, Message = ex.Message };
+        }
+    }
 
     private static string DescribeAction(LLM_Pilot.Core.Backends.BackendActionResult result, string success, string model)
         => result.Success ? Strings.Get(success, model) : $"{model}: {Strings.Message(result.Message)}";
