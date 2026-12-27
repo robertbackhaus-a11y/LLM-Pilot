@@ -124,13 +124,15 @@ public static class EnergyEfficiencyCalculator
     /// </summary>
     public static string? ForeignLoadCaveat(IEnumerable<LLM_Pilot.Core.Hardware.GpuProcessInfo>? processes, int? ownPid)
     {
-        var own = Environment.ProcessId;
-        var list = (processes ?? Enumerable.Empty<LLM_Pilot.Core.Hardware.GpuProcessInfo>())
-            .Where(p => ownPid is int pid ? p.Pid != pid : p.Pid != own)
-            .ToList();
-        if (list.Count == 0) return null;
-        var names = list.Select(p => p.ProcessName ?? ("pid " + p.Pid)).Distinct().Take(5);
+        var names = ForeignProcesses(processes, ownPid);
+        if (names.Count == 0) return null;
         return "caveat: other processes hold GPU memory (" + string.Join(", ", names) +
                ") - the energy of this GPU is shared, so the figures above are not attributable to LLM-PILOT alone";
     }
+
+    /// <summary>Names of up to five other processes that hold GPU memory.</summary>
+    public static IReadOnlyList<string> ForeignProcesses(IEnumerable<LLM_Pilot.Core.Hardware.GpuProcessInfo>? processes, int? ownPid)
+        => (processes ?? Enumerable.Empty<LLM_Pilot.Core.Hardware.GpuProcessInfo>())
+            .Where(p => p.Pid != (ownPid ?? Environment.ProcessId))
+            .Select(p => p.ProcessName ?? ("pid " + p.Pid)).Distinct().Take(5).ToList();
 }

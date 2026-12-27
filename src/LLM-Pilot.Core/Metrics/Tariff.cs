@@ -62,8 +62,10 @@ public sealed record MonthForecast
     public bool WholePc { get; init; }
     /// <summary>Cost so far in the current month; null without any observation.</summary>
     public double? CostSoFar { get; init; }
+    /// <summary>Cost so far per currency; more than one after a change of the currency within the month.</summary>
+    public IReadOnlyDictionary<string, double> CostsSoFar { get; init; } = new Dictionary<string, double>();
     public double? WhSoFar { get; init; }
-    /// <summary>Projected cost of the whole month; null until a full day has been observed.</summary>
+    /// <summary>Projected cost of the whole month; null until a full day has been observed, and in a month with two currencies.</summary>
     public double? ProjectedCost { get; init; }
 
     /// <summary>
@@ -83,6 +85,9 @@ public sealed record MonthForecast
         var segments = current.SelectMany(e => e.PriceSegments).ToList();
         var cost = segments.Where(s => s.Currency == currency).Sum(s => Wh(s) / 1000.0 * s.PricePerKwh);
 
+        var costs = segments.Where(s => Wh(s) > 0).GroupBy(s => s.Currency)
+            .ToDictionary(g => g.Key, g => g.Sum(s => Wh(s) / 1000.0 * s.PricePerKwh));
+
         // Observation that began before this month covers the month from its first hour.
         var first = days.Any(e => e.Start.ToLocalTime().DateTime < monthStart)
             ? monthStart
@@ -93,8 +98,9 @@ public sealed record MonthForecast
         {
             WholePc = wholePc,
             CostSoFar = cost,
+            CostsSoFar = costs,
             WhSoFar = segments.Sum(Wh),
-            ProjectedCost = elapsed >= 24 ? cost + cost / elapsed * remaining : null,
+            ProjectedCost = elapsed >= 24 && costs.Keys.All(c => c == currency) ? cost + cost / elapsed * remaining : null,
         };
     }
 }

@@ -46,7 +46,11 @@ public partial class App : Application
         {
             // A second start is not an error: ask the running instance to bring its dashboard
             // to the front. Only if that fails fall back to the tray notification.
-            if (!RequestActivateExistingInstance()) NotifyAlreadyRunning();
+            if (!RequestActivateExistingInstance())
+            {
+                Strings.Parse(ConfigStore.Load(ConfigStore.DefaultPath)?.Language);
+                NotifyAlreadyRunning();
+            }
             Shutdown();
             return;
         }
@@ -72,13 +76,20 @@ public partial class App : Application
         _window = new MainWindow(_config);
         _window.Closing += (_, a) =>
         {
+            _window.RememberPlacement();
+            SaveNow();
             if (_exiting) return;
             if (_config.MinimizeToTray)
             {
                 a.Cancel = true;
                 _window.Hide();
             }
-            else ExitApp();
+            else
+            {
+                // ExitApp closes the window itself, which WPF does not allow from inside Closing.
+                a.Cancel = true;
+                Dispatcher.BeginInvoke(new Action(ExitApp));
+            }
         };
 
         _tray = new TrayIcon(ShowWindow, ShowCompact, ExitApp, "LLM-PILOT", OpenSettings);
@@ -205,10 +216,10 @@ public partial class App : Application
             using var icon = new WinForms.NotifyIcon
             {
                 Icon = System.Drawing.SystemIcons.Warning,
-                Text = "LLM-PILOT is already running",
+                Text = Strings.Get("LLM-PILOT is already running."),
                 Visible = true,
             };
-            icon.ShowBalloonTip(3000, "LLM-PILOT", "LLM-PILOT is already running.", WinForms.ToolTipIcon.Info);
+            icon.ShowBalloonTip(3000, "LLM-PILOT", Strings.Get("LLM-PILOT is already running."), WinForms.ToolTipIcon.Info);
             var deadline = DateTime.UtcNow.AddSeconds(3);
             while (DateTime.UtcNow < deadline) Thread.Sleep(100);
         }
@@ -296,7 +307,7 @@ public partial class App : Application
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         _exiting = true;
-        try { _window?.SaveEnergyHistory(); } catch { /* never block the shutdown */ }
+        try { _window?.RememberPlacement(); SaveNow(); _window?.SaveEnergyHistory(); } catch { /* never block the shutdown */ }
         base.OnSessionEnding(e);
     }
 

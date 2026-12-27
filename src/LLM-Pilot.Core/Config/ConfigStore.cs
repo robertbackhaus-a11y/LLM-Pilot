@@ -173,7 +173,7 @@ public static class ConfigStore
         foreach (var property in typeof(AppConfig).GetProperties())
         {
             if (property.Name is nameof(AppConfig.WindowLeft) or nameof(AppConfig.WindowTop)
-                or nameof(AppConfig.WindowWidth) or nameof(AppConfig.WindowHeight)) continue;
+                or nameof(AppConfig.WindowWidth) or nameof(AppConfig.WindowHeight) or nameof(AppConfig.WindowMaximized)) continue;
             if (property.CanWrite) property.SetValue(target, property.GetValue(copy));
         }
     }

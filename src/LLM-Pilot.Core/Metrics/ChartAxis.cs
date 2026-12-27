@@ -84,7 +84,7 @@ public static class ChartAxis
     }
 
     public static string Format(DateTimeOffset time, string format = TimeFormat)
-        => time.ToLocalTime().ToString(format, CultureInfo.CurrentCulture);
+        => time.ToLocalTime().ToString(format, Formatting.Format.Culture);
 }
 
 /// <summary>One labelled position on the chart's time axis.</summary>

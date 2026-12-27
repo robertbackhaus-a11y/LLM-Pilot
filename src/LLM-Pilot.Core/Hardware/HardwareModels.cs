@@ -83,7 +83,7 @@ public sealed record GpuSnapshot
         ? $"{GiB(VramUsedBytes)}/{GiB(total)} GiB"
         : "n/a";
 
-    private static string GiB(ulong? bytes) => bytes is ulong b ? (b / 1073741824.0).ToString("0.0") : "n/a";
+    private static string GiB(ulong? bytes) => Formatting.Format.Number(bytes / 1073741824.0, "0.0");
 }
 
 /// <summary>A process that holds GPU memory on a device (NVML compute processes).</summary>
@@ -126,7 +126,7 @@ public sealed record CpuRamSnapshot
         ? $"{GiB(RamUsedBytes)}/{GiB(total)} GiB"
         : "n/a";
 
-    private static string GiB(ulong? bytes) => bytes is ulong b ? (b / 1073741824.0).ToString("0.0") : "n/a";
+    private static string GiB(ulong? bytes) => Formatting.Format.Number(bytes / 1073741824.0, "0.0");
 }
 
 /// <summary>One consistent poll of all hardware sources.</summary>

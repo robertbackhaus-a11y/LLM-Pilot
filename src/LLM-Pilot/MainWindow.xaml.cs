@@ -12,7 +12,6 @@ using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Models;
 using LLM_Pilot.Core.Ollama;
 using LLM_Pilot.Core.Network;
-using AppTheme = LLM_Pilot.Core.Models.ThemeMode;
 
 namespace LLM_Pilot;
 
@@ -82,8 +81,8 @@ public partial class MainWindow : Window
         var gpu = _hardware.Latest.Gpus.FirstOrDefault();
         var ollama = _ollama.Latest;
         var ollamaText = ollama.State == LLM_Pilot.Core.Ollama.OllamaState.Online
-            ? $"Ollama {ollama.Version ?? "?"} · {ollama.Loaded.Count} loaded"
-            : "Ollama offline";
+            ? $"Ollama {ollama.Version ?? "?"} · {Strings.Get("{0} loaded", ollama.Loaded.Count)}"
+            : Strings.Get("Ollama offline");
         return _config.TrayDisplay switch
         {
             TrayDisplayMode.GpuUtilization => gpu is null ? ollamaText : $"GPU {Fmt.Pct(gpu.UtilizationPercent)}",
@@ -114,9 +113,9 @@ public partial class MainWindow : Window
         ModelGrid.ItemsSource = _models;
         ConnectionGrid.ItemsSource = _connections;
         Strings.Parse(config.Language);
-        LLM_Pilot.Core.Formatting.Format.SetLanguage(config.Language);
         Title = "LLM-PILOT";
-        ApplyTheme(config.Theme);
+        WindowTheme.Apply(this, config.Theme);
+        RestorePlacement();
         // Lokalisierung der statischen XAML-Texte, sobald der visuelle Baum existiert.
         Loaded += (_, _) => Strings.Apply(this);
 
@@ -252,33 +251,6 @@ public partial class MainWindow : Window
         Settings_Click(this, new RoutedEventArgs());
     }
 
-    private void ApplyTheme(AppTheme mode)
-    {
-        var effective = mode == AppTheme.System ? SystemTheme() : mode;
-        var source = effective == AppTheme.Light ? "/Themes/Light.xaml" : "/Themes/Dark.xaml";
-        try
-        {
-            var dicts = Resources.MergedDictionaries;
-            while (dicts.Count > 0) dicts.RemoveAt(dicts.Count - 1);
-            dicts.Add(new ResourceDictionary { Source = new Uri(source, UriKind.Relative) });
-        }
-        catch
-        {
-            // A missing theme resource must not take the window down; keep the default.
-        }
-    }
-
-    private static AppTheme SystemTheme()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var v = key?.GetValue("AppsUseLightTheme");
-            return v is int i && i == 1 ? AppTheme.Light : AppTheme.Dark;
-        }
-        catch { return AppTheme.Dark; }
-    }
-
     private void Render()
     {
         RenderHardware(_hardware.Latest);
@@ -336,8 +308,8 @@ public partial class MainWindow : Window
         var avg = _history.Buffer(id).Average(window);
         var max = _history.Buffer(id).Max(window);
         chart.ValueLabel = samples.Count == 0
-            ? "no data yet"
-            : $"n={samples.Count} · avg {LLM_Pilot.Core.Formatting.Format.Number(avg, format)} {unit} · max {LLM_Pilot.Core.Formatting.Format.Number(max, format)} {unit}";
+            ? Strings.Get("no data yet")
+            : $"n={samples.Count} · Ø {LLM_Pilot.Core.Formatting.Format.Number(avg, format)} {unit} · max {LLM_Pilot.Core.Formatting.Format.Number(max, format)} {unit}";
         chart.InvalidateVisual();
     }
 
@@ -348,7 +320,7 @@ public partial class MainWindow : Window
         // two backends are never averaged into one population - each keeps its own n.
         var perBackend = _inference.SummaryByBackend();
         InferenceSummaryText.Text = perBackend.Count == 0
-            ? "no self-triggered request yet"
+            ? Strings.Get("no self-triggered request yet")
             : string.Join(" · ", perBackend.Select(b =>
                 $"{Strings.Get("Backend source")} {LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · gen {Fmt.Tps(b.GenerationTokensPerSecond)} · prompt {Fmt.Tps(b.PromptTokensPerSecond)}"));
         // IA06: TTFT has its own line, kept separate from load and total duration; non-streaming requests
@@ -356,9 +328,9 @@ public partial class MainWindow : Window
         var ttftByBackend = _inference.TtftSummaryByBackend();
         if (InferenceTtftText is not null)
             InferenceTtftText.Text = ttftByBackend.Count == 0
-                ? Strings.Get("TTFT") + ": n/a (no streaming request yet - non-streaming calls never deliver a first chunk)"
+                ? Strings.Get("TTFT") + ": n/a (" + Strings.Get("no streaming request yet") + ")"
                 : Strings.Get("TTFT") + ": " + string.Join(" · ", ttftByBackend.Select(b =>
-                    $"{LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · avg {Fmt.Ms(b.MeanMs)} · min {Fmt.Ms(b.MinMs)} · max {Fmt.Ms(b.MaxMs)}"));
+                    $"{LLM_Pilot.Core.Metrics.PerformanceStats.BackendKey(b.BackendId)}: n={b.N} · Ø {Fmt.Ms(b.MeanMs)} · min {Fmt.Ms(b.MinMs)} · max {Fmt.Ms(b.MaxMs)}"));
         if (InferenceOutcomeText is not null)
             InferenceOutcomeText.Text = RenderOutcomeRates(completed);
         RenderSampleStats();
@@ -393,8 +365,8 @@ public partial class MainWindow : Window
             if (r.ContextTokenCount is long t && t > 0) withBasis++;
             if (ContextWindowFor(r.Model) is long w && w > 0) withWindow++;
         }
-        return $"Context utilisation: measured context[] tokens in {withBasis}/{completed.Count} request(s); a configured window is known for {withWindow}. " +
-               "Used context is only ever the token count of the request's own context[] array; the model's context window is a configuration value and is never shown as usage. Missing basis stays n/a.";
+        return Strings.Get("Context utilisation: measured for {0} of {1} requests, context window known for {2}. Without a measurement the value stays n/a.",
+            withBasis, completed.Count, withWindow);
     }
 
     /// <summary>
@@ -427,19 +399,20 @@ public partial class MainWindow : Window
         var (coldTotal, coldTps) = LLM_Pilot.Core.Metrics.PerformanceStats.ForPhase(cold);
         var (warmTotal, warmTps) = LLM_Pilot.Core.Metrics.PerformanceStats.ForPhase(warm);
         string Phase(string name, LLM_Pilot.Core.Metrics.PerformanceSummary total, LLM_Pilot.Core.Metrics.PerformanceSummary tps)
-            => $"{name}: total {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(total, "s")} · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(tps, "t/s")}";
-        var retention = $"retention <= {LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxAgeDays} d and <= {LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxSamples} samples";
+            => $"{Strings.Get(name)}: {Strings.Get("total")} {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(total, "s")} · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(tps, "t/s")}";
+        var retention = Strings.Get("kept for at most {0} days and {1} requests",
+            LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxAgeDays, LLM_Pilot.Core.Metrics.InferenceSampleStore.DefaultMaxSamples);
         // v0.9.0: persisted samples are summarised per backend, so a backend that only served a few requests
         // does not dilute (or inflate) the population of another one. "n/a" stands for "n=0", never for 0.
         var perBackend = LLM_Pilot.Core.Metrics.PerformanceStats.ForPhasePerBackend(samples);
         var backendLines = perBackend.Count == 0
             ? new System.Collections.Generic.List<string>()
             : perBackend.Select(kv =>
-                $"{Strings.Get("Backend source")} {kv.Key}: cold {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(kv.Value.TotalSeconds, "s")} · warm {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(kv.Value.TokensPerSecond, "t/s")}").ToList();
+                $"{Strings.Get("Backend source")} {kv.Key}: {Strings.Get("cold")} {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(kv.Value.TotalSeconds, "s")} · {Strings.Get("warm")} {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(kv.Value.TokensPerSecond, "t/s")}").ToList();
         InferenceSampleStatsText.Text =
-            $"Samples (persisted, own requests): n={samples.Count} · {retention} · " +
+            Strings.Get("Stored own requests") + $": n={samples.Count} · {retention} · " +
             (backendLines.Count == 0 ? Phase("cold", coldTotal, coldTps) + " · " + Phase("warm", warmTotal, warmTps) : string.Join(" · ", backendLines)) +
-            (unknown.Count == 0 ? "" : $" · phase unknown (load_duration missing): n={unknown.Count}, not counted as warm");
+            (unknown.Count == 0 ? "" : " · " + Strings.Get("cold or warm unknown: {0}", unknown.Count));
     }
 
     /// <summary>
@@ -480,21 +453,26 @@ public partial class MainWindow : Window
             points[i] = (observed[i].Start, observed[i].EnergyWh);
         energyChart.SetPoints(points);
         energyChart.SetGaps(series.Where(p => p.IsGap).Select(p => p.Start).ToList());
-        energyChart.Title = $"energy per {label} (GPU only)";
+        energyChart.Title = Strings.Get($"Energy per {label} (GPU only)");
         energyChart.Unit = "Wh";
         energyChart.ValueLabel = observed.Count == 0
-            ? "no persisted period yet"
+            ? Strings.Get("no data yet")
             : $"n={observed.Count} · {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(LLM_Pilot.Core.Metrics.EnergyAnalysis.TotalWh(series))}";
 
-        var costPoints = new (DateTimeOffset Time, double Value)[observed.Count];
-        for (int i = 0; i < observed.Count; i++)
-            costPoints[i] = (observed[i].Start, double.IsNaN(observed[i].Cost) ? 0 : observed[i].Cost);
+        // One line can only show one currency; the total names all of them. Right after a change the new currency
+        // has no course yet, so the earlier one stays visible until there are two periods.
+        int Periods(string currency) => observed.Count(p => p.Costs?.ContainsKey(currency) == true);
+        var shown = Periods(_config.Currency) >= 2 ? _config.Currency
+            : observed.SelectMany(p => p.Costs?.Keys ?? Enumerable.Empty<string>()).Distinct().OrderByDescending(Periods).FirstOrDefault() ?? _config.Currency;
+        var costPoints = new List<(DateTimeOffset Time, double Value)>();
+        foreach (var p in observed)
+            if (p.Costs is not null && p.Costs.TryGetValue(shown, out var cost)) costPoints.Add((p.Start, cost));
         costChart.SetPoints(costPoints);
         costChart.SetGaps(series.Where(p => p.IsGap).Select(p => p.Start).ToList());
-        costChart.Title = $"cost per {label}";
-        costChart.Unit = "";
+        costChart.Title = Strings.Get($"Cost per {label}");
+        costChart.Unit = shown;
         costChart.ValueLabel = observed.Count == 0
-            ? "no persisted period yet"
+            ? Strings.Get("no data yet")
             : DescribeCosts(LLM_Pilot.Core.Metrics.EnergyAnalysis.CostByCurrency(series));
         energyChart.InvalidateVisual();
         costChart.InvalidateVisual();
@@ -504,23 +482,23 @@ public partial class MainWindow : Window
         => costs.Count == 0
             ? "n/a"
             : string.Join(" · ", costs.OrderBy(kv => kv.Key, StringComparer.Ordinal)
-                .Select(kv => $"{LLM_Pilot.Core.Formatting.Format.Number(kv.Value, "0.000000")} {kv.Key}"));
+                .Select(kv => $"{LLM_Pilot.Core.Formatting.Format.Number(kv.Value, "0.00")} {kv.Key}"));
 
     /// <summary>EC06: one-line summary of the persisted history, including how many periods are missing.</summary>
     private string DescribePeriodHistory()
     {
         var doc = _energyHistory?.Document;
-        if (doc is null) return "persisted history: disabled";
+        if (doc is null) return Strings.Get("Energy history is switched off");
         string Part(LLM_Pilot.Core.Metrics.EnergyPeriod period, string label)
         {
             var series = LLM_Pilot.Core.Metrics.EnergyAnalysis.Series(doc, period);
             var observed = series.Count(p => !p.IsGap);
             var gaps = LLM_Pilot.Core.Metrics.EnergyAnalysis.GapCount(series);
-            return $"{label}: {observed} period(s), {gaps} missing (not interpolated)";
+            return $"{Strings.Get(label)}: {observed}" + (gaps == 0 ? "" : $" ({Strings.Get("{0} gaps", gaps)})");
         }
-        return Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Day, "day") + " · " +
-               Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Week, "week") + " · " +
-               Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Month, "month");
+        return Strings.Get("Recorded periods") + " - " + Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Day, "Days") + " · " +
+               Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Week, "Weeks") + " · " +
+               Part(LLM_Pilot.Core.Metrics.EnergyPeriod.Month, "Months");
     }
 
     /// <summary>EC06: exports the persisted history as UTF-8 CSV; the separator is the only difference.</summary>
@@ -535,7 +513,7 @@ public partial class MainWindow : Window
         var period = LLM_Pilot.Core.Metrics.EnergyPeriod.Day;
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*",
+            Filter = "CSV (*.csv)|*.csv|" + Strings.Get("All files") + " (*.*)|*.*",
             FileName = $"llm-pilot-energy-history-{DateTime.Now:yyyy-MM-dd}.csv",
             DefaultExt = ".csv",
         };
@@ -544,11 +522,12 @@ public partial class MainWindow : Window
         {
             LLM_Pilot.Core.Metrics.EnergyCsvExporter.Write(dialog.FileName, _energyHistory?.Document, period, separator);
             if (CsvStatusText is not null)
-                CsvStatusText.Text = $"exported {LLM_Pilot.Core.Metrics.EnergyHistoryStore.Select(_energyHistory?.Document, period).Count} day row(s) to {System.IO.Path.GetFileName(dialog.FileName)} ({(separator == LLM_Pilot.Core.Metrics.CsvSeparator.Comma ? "comma" : "semicolon")} separated, UTF-8)";
+                CsvStatusText.Text = Strings.Get("{0} days exported to {1}",
+                    LLM_Pilot.Core.Metrics.EnergyHistoryStore.Select(_energyHistory?.Document, period).Count, System.IO.Path.GetFileName(dialog.FileName));
         }
         catch (Exception ex)
         {
-            if (CsvStatusText is not null) CsvStatusText.Text = "CSV export failed: " + ex.Message;
+            if (CsvStatusText is not null) CsvStatusText.Text = Strings.Get("CSV export failed") + ": " + ex.Message;
         }
     }
 
@@ -568,15 +547,15 @@ public partial class MainWindow : Window
             var loaded = _ollama.Latest.Loaded.FirstOrDefault();
             model = loaded?.Name ?? "";
         }
-        if (model.Length == 0) { ProbeButton.IsEnabled = true; FooterText.Text = "No model available for a probe request."; return; }
+        if (model.Length == 0) { ProbeButton.IsEnabled = true; FooterText.Text = Strings.Get("No model available for a probe request."); return; }
         var prompt = ProbePromptBox.Text;
         using var fast = _hardware.BoostSampling();
         var result = await _inference.RunAsync(_config.OllamaEndpoint, model, prompt, 64, TimeSpan.FromMinutes(5));
         RecordSample(result);
         ProbeButton.IsEnabled = true;
         FooterText.Text = result.Success
-            ? $"Probe on {model}: {Fmt.Count(result.EvalCount)} tokens in {Fmt.Seconds(result.TotalSeconds)}"
-            : $"Probe on {model} failed: {result.Error}";
+            ? Strings.Get("Probe with {0}: {1} tokens in {2}", model, Fmt.Count(result.EvalCount), Fmt.Seconds(result.TotalSeconds))
+            : Strings.Get("Probe with {0} failed", model) + ": " + Strings.Message(result.Error);
         _ollama.RefreshAsync();
     }
 
@@ -594,14 +573,14 @@ public partial class MainWindow : Window
             var loaded = _ollama.Latest.Loaded.FirstOrDefault();
             model = loaded?.Name ?? "";
         }
-        if (model.Length == 0) { ProbeStreamButton.IsEnabled = true; FooterText.Text = "No model available for a streaming probe request."; return; }
+        if (model.Length == 0) { ProbeStreamButton.IsEnabled = true; FooterText.Text = Strings.Get("No model available for a probe request."); return; }
         using var fast = _hardware.BoostSampling();
         var result = await _inference.RunStreamingAsync(_config.OllamaEndpoint, model, ProbePromptBox.Text, 64, TimeSpan.FromMinutes(5));
         RecordSample(result);
         ProbeStreamButton.IsEnabled = true;
         FooterText.Text = result.Success
-            ? $"Streaming probe on {model}: TTFT {Fmt.Ms(result.FirstTokenMs)} · total {Fmt.Seconds(result.TotalSeconds)}"
-            : $"Streaming probe on {model} failed: {result.Error}";
+            ? Strings.Get("Streaming probe with {0}: TTFT {1}, total {2}", model, Fmt.Ms(result.FirstTokenMs), Fmt.Seconds(result.TotalSeconds))
+            : Strings.Get("Probe with {0} failed", model) + ": " + Strings.Message(result.Error);
         _ollama.RefreshAsync();
     }
 
@@ -612,7 +591,7 @@ public partial class MainWindow : Window
 
     private async void Benchmark_Click(object sender, RoutedEventArgs e)
     {
-        if (_benchmarkCts is not null) { FooterText.Text = "A benchmark is already running."; return; }
+        if (_benchmarkCts is not null) { FooterText.Text = Strings.Get("A measurement is already running."); return; }
 
         var models = BenchmarkModelsBox.Text
             .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -624,7 +603,7 @@ public partial class MainWindow : Window
             var loaded = _ollama.Latest.Loaded.Select(m => m.Name).ToList();
             models = loaded.Count > 0 ? new List<string> { loaded[0] } : new List<string>();
         }
-        if (models.Count == 0) { FooterText.Text = "No model named for a benchmark run."; return; }
+        if (models.Count == 0) { FooterText.Text = Strings.Get("Enter a model for the benchmark."); return; }
 
         var runner = new LLM_Pilot.Core.Metrics.BenchmarkRunner
         {
@@ -633,14 +612,14 @@ public partial class MainWindow : Window
             FreeVram = FreeVramGiB,
             RequestEnergy = MeasureRequest,
             Price = () => (Tariff.From(_config).PriceAt(DateTimeOffset.Now), _config.Currency),
-            Progress = new Progress<string>(s => BenchmarkStatusText.Text = s),
+            Progress = new Progress<string>(s => BenchmarkStatusText.Text = Strings.Message(s)),
         };
         runner.ForeignGpuLoadObserved = ForeignGpuLoadObserved();
 
         _benchmarkCts = new System.Threading.CancellationTokenSource();
         var ct = _benchmarkCts.Token;
         SetMeasurementRunning(true);
-        BenchmarkStatusText.Text = "Benchmark running...";
+        BenchmarkStatusText.Text = Strings.Get("Benchmark running...");
         try
         {
             using var fast = _hardware.BoostSampling();
@@ -649,12 +628,12 @@ public partial class MainWindow : Window
             LLM_Pilot.Core.Metrics.BenchmarkStore.Save(_benchmarks);
             RenderBenchmark(run);
             FooterText.Text = ct.IsCancellationRequested
-                ? $"Benchmark aborted after {run.Models.Sum(m => m.MeasuredCount)} measured samples."
-                : $"Benchmark finished: {run.Models.Count} model(s), {run.Models.Sum(m => m.MeasuredCount)} measured samples.";
+                ? Strings.Get("Benchmark aborted after {0} measured requests.", run.Models.Sum(m => m.MeasuredCount))
+                : Strings.Get("Benchmark finished: {0} models, {1} measured requests.", run.Models.Count, run.Models.Sum(m => m.MeasuredCount));
         }
         catch (Exception ex)
         {
-            FooterText.Text = $"Benchmark failed: {ex.Message}";
+            FooterText.Text = Strings.Get("Benchmark failed") + ": " + ex.Message;
         }
         finally
         {
@@ -672,7 +651,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async void PowerLimitSweep_Click(object sender, RoutedEventArgs e)
     {
-        if (_benchmarkCts is not null) { FooterText.Text = "A benchmark is already running."; return; }
+        if (_benchmarkCts is not null) { FooterText.Text = Strings.Get("A measurement is already running."); return; }
         var model = BenchmarkModelsBox.Text.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
                     ?? _ollama.Latest.Loaded.FirstOrDefault()?.Name;
         if (string.IsNullOrEmpty(model)) { FooterText.Text = Strings.Get("Enter a model for the power limit measurement."); return; }
@@ -696,7 +675,7 @@ public partial class MainWindow : Window
     {
         _benchmarkCts?.Cancel();
         BenchmarkAbortButton.IsEnabled = false;
-        BenchmarkStatusText.Text = "Aborting benchmark...";
+        BenchmarkStatusText.Text = Strings.Get("Aborting...");
     }
 
     private void BenchmarkExport_Click(object sender, RoutedEventArgs e)
@@ -705,17 +684,17 @@ public partial class MainWindow : Window
         {
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
-                Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*",
+                Filter = "CSV (*.csv)|*.csv|" + Strings.Get("All files") + " (*.*)|*.*",
                 FileName = $"llm-pilot-benchmark-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             };
             if (dlg.ShowDialog(this) != true) return;
             LLM_Pilot.Core.Metrics.BenchmarkCsvExporter.Write(dlg.FileName, _benchmarks);
-            FooterText.Text = $"Benchmark CSV written: {dlg.FileName}";
+            FooterText.Text = dlg.FileName;
         }
         catch (Exception ex)
         {
-            FooterText.Text = $"Benchmark CSV export failed: {ex.Message}";
+            FooterText.Text = Strings.Get("CSV export failed") + ": " + ex.Message;
         }
     }
 
@@ -740,30 +719,30 @@ public partial class MainWindow : Window
     private void RenderBenchmark(LLM_Pilot.Core.Metrics.BenchmarkRun run)
     {
         var lines = new List<string>();
-        lines.Add($"Benchmark {run.Id} · parameters {run.ParameterFingerprint} · endpoint {run.Endpoint}");
+        lines.Add($"Benchmark {run.Id} · {Strings.Get("parameters")} {run.ParameterFingerprint} · {Strings.Get("Endpoint")} {run.Endpoint}");
         foreach (var model in run.Models)
         {
-            var comparable = model.Comparable ? "comparable" : "NOT COMPARABLE";
-            var stats = $"{model.Model}: n={model.MeasuredCount} (+{model.WarmupCount} warmup discarded, {model.FailedCount} failed)" +
-                $" · total {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TotalSeconds, "s")}" +
+            var comparable = Strings.Get(model.Comparable ? "comparable" : "NOT COMPARABLE");
+            var stats = $"{model.Model}: n={model.MeasuredCount} ({Strings.Get("{0} warm-up requests not counted, {1} failed", model.WarmupCount, model.FailedCount)})" +
+                $" · {Strings.Get("total")} {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TotalSeconds, "s")}" +
                 $" · TTFT {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.Ttft, "s")}" +
                 $" · gen {LLM_Pilot.Core.Metrics.PerformanceStats.Describe(model.TokensPerSecond, "t/s")}" +
-                $" · free VRAM {LLM_Pilot.Core.Formatting.Format.Number(model.MedianFreeVramGiB(), "0.0")} GiB" +
-                $" · t/s per GiB {LLM_Pilot.Core.Formatting.Format.Number(model.TokensPerGiBFreeVram, "0.00")}" +
-                $" · energy {LLM_Pilot.Core.Formatting.Format.Number(model.EnergyWh, "0.000")} Wh" +
-                $" · cost {Fmt.Price(model.Cost, model.Currency)}" +
+                $" · {Strings.Get("free VRAM")} {LLM_Pilot.Core.Formatting.Format.Number(model.MedianFreeVramGiB(), "0.0")} GiB" +
+                $" · {Strings.Get("t/s per GiB")} {LLM_Pilot.Core.Formatting.Format.Number(model.TokensPerGiBFreeVram, "0.00")}" +
+                $" · {Strings.Get("Energy")} {LLM_Pilot.Core.Formatting.Format.Number(model.EnergyWh, "0.000")} Wh" +
+                $" · {Strings.Get("Cost")} {Fmt.Price(model.Cost, model.Currency)}" +
                 $" · {LLM_Pilot.Core.Formatting.Format.Number(model.WhPer1kTokens, "0.000")} Wh/1k tokens" +
                 $" · {Fmt.Price(model.CostPer1mTokens, model.Currency)}/1M tokens" +
                 (model.WhPer1kTokens is null ? "" : " " + Strings.Get(model.EnergyIsNet ? "(without idle)" : "(including idle)"));
             lines.Add($"[{comparable}] {stats}");
-            foreach (var caveat in model.Caveats) lines.Add($"    caveat: {caveat}");
+            foreach (var caveat in model.Caveats) lines.Add($"    {Strings.Get("Note")}: {Strings.Get(caveat)}");
         }
         if (run.Models.Count > 1)
         {
             var comparableCount = run.ComparableModels.Count;
             lines.Add(comparableCount > 1
-                ? $"{comparableCount} models ran under the same conditions and can be compared; {run.NotComparableModels.Count} marked not comparable are excluded from a direct comparison."
-                : "Fewer than two comparable models - no direct model comparison is made.");
+                ? Strings.Get("{0} models ran under the same conditions and can be compared, {1} cannot.", comparableCount, run.NotComparableModels.Count)
+                : Strings.Get("Fewer than two comparable models, so there is no comparison."));
         }
         BenchmarkSummaryText.Text = string.Join(Environment.NewLine, lines);
     }
@@ -776,7 +755,7 @@ public partial class MainWindow : Window
         // IA05: a session reset only clears the in-session list; the persisted sample file keeps its own
         // retention (age/count limit) and is not emptied here.
         RenderSampleStats();
-        FooterText.Text = "Session statistics reset (energy integration and inference list; persisted samples keep their retention).";
+        FooterText.Text = Strings.Get("Session reset. Stored requests and the energy history are kept.");
     }
 
     /// <summary>
@@ -799,11 +778,11 @@ public partial class MainWindow : Window
         }
         var f = _lastConnectionFilter;
         ConnectionSummaryText.Text = !snap.Available
-            ? Strings.Get("Connection table unavailable: ") + (snap.Error ?? "unknown error")
+            ? Strings.Get("Connection table unavailable: ") + Strings.Message(snap.Error ?? "unknown error")
             : f is null
                 ? Strings.Get("No client connections.")
                 : string.Format(
-                    System.Globalization.CultureInfo.CurrentCulture,
+                    LLM_Pilot.Core.Formatting.Format.Culture,
                     Strings.Get("{0} connection(s) to port {1} · {2} shown · {3} hidden ({4} own, {5} not established) · {6} established · {7} with process name"),
                     f.Total, snap.Port, f.Visible.Count, f.HiddenTotal, f.HiddenOwn, f.HiddenNonEstablished, f.EstablishedVisible,
                     f.Visible.Count(c => c.ProcessResolved));
@@ -822,7 +801,7 @@ public partial class MainWindow : Window
         if (snap.Gpus.Count == 0)
         {
             KpiGpu.Value = _hardware.GpuAvailable ? Strings.Get("GPU: none detected") : Strings.Get("GPU telemetry unavailable");
-            KpiGpu.Detail = _hardware.GpuUnavailableReason ?? "";
+            KpiGpu.Detail = Strings.Message(_hardware.GpuUnavailableReason);
             KpiVram.Value = "-";
             KpiVram.Detail = "";
             KpiTemp.Value = "-";
@@ -834,18 +813,18 @@ public partial class MainWindow : Window
         {
             var g = snap.Gpus[0];
             KpiGpu.Value = Fmt.Pct(g.UtilizationPercent);
-            KpiGpu.Detail = $"GPU {g.Index} · {g.Name} · clocks {Fmt.Mhz(g.GraphicsClockMhz)} / mem {Fmt.Mhz(g.MemoryClockMhz)}";
+            KpiGpu.Detail = $"GPU {g.Index} · {g.Name} · {Strings.Get("clock")} {Fmt.Mhz(g.GraphicsClockMhz)} / {Strings.Get("memory")} {Fmt.Mhz(g.MemoryClockMhz)}";
             KpiVram.Value = Fmt.Pct(g.VramUsedPercent);
             KpiVram.Detail = g.DescribeVram();
             KpiTemp.Value = Fmt.Temp(g.TemperatureCelsius);
-            KpiTemp.Detail = Strings.Get("Temperature");
+            KpiTemp.Detail = "GPU";
             KpiPower.Value = Fmt.Watts(g.PowerDrawWatts);
             KpiPower.Detail = Strings.Get("Power limit") + " " + Fmt.Watts(g.PowerLimitWatts);
         }
 
         var cpu = snap.CpuRam;
         KpiCpu.Value = Fmt.Pct(cpu.CpuUtilizationPercent);
-        KpiCpu.Detail = $"{Fmt.Count(cpu.LogicalProcessorCount)} logical cores";
+        KpiCpu.Detail = Strings.Get("{0} logical cores", Fmt.Count(cpu.LogicalProcessorCount));
         KpiRam.Value = Fmt.Pct(cpu.RamUsedPercent);
         KpiRam.Detail = cpu.DescribeRam();
     }
@@ -859,16 +838,16 @@ public partial class MainWindow : Window
             OllamaStateText.Text = $"Online – Ollama {status.Version ?? "?"}";
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("OkBrush");
             // The endpoint itself is configured in Settings and is not repeated on the dashboard.
-            OllamaDetailText.Text = $"{status.Loaded.Count} loaded · {status.Installed.Count} installed · " +
+            OllamaDetailText.Text = $"{Strings.Get("{0} loaded", status.Loaded.Count)} · {Strings.Get("{0} installed", status.Installed.Count)} · " +
                                      $"{Fmt.Ms(status.LatencyMs)}";
-            SubtitleText.Text = $"Ollama online – {status.Loaded.Count} loaded model(s)";
+            SubtitleText.Text = $"Ollama online – {Strings.Get("{0} loaded", status.Loaded.Count)}";
         }
         else
         {
             BackendSourceText.Text = Strings.Get("Backend source") + ": " + LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind)) + " – " + _config.OllamaEndpoint;
             OllamaStateText.Text = status.State == OllamaState.Unknown ? Strings.Get("Offline / not probed yet") : Strings.Get("OFFLINE");
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("WarnBrush");
-            OllamaDetailText.Text = status.Error is string e ? e : "no probe yet";
+            OllamaDetailText.Text = Strings.Message(status.Error ?? "no probe yet");
             SubtitleText.Text = Strings.Get("Ollama offline");
         }
 
@@ -878,7 +857,8 @@ public partial class MainWindow : Window
             ReplaceRows(_models, BuildModelRows(status));
             LoadedSummaryText.Text = status.Loaded.Count == 0
                 ? Strings.Get("No model is loaded.")
-                : $"{status.Loaded.Count} loaded · held by Ollama models: {Fmt.Bytes(status.TotalVramBytes)} VRAM / {Fmt.Bytes(status.TotalModelBytes)} model size · GPU capacity {Fmt.Bytes((long?)_hardware.Latest.Gpus.FirstOrDefault()?.VramTotalBytes)}"
+                : Strings.Get("{0} loaded", status.Loaded.Count) + " · " + Strings.Get("{0} of {1} VRAM used by models", Fmt.Bytes(status.TotalVramBytes),
+                    Fmt.Bytes((long?)_hardware.Latest.Gpus.FirstOrDefault()?.VramTotalBytes))
                   + (status.Loaded.Any(m => m.CpuShare >= 0.01) ? " · " + Strings.Get("A model runs partly on the CPU and is therefore much slower.") : "");
         }
     }
@@ -1113,9 +1093,8 @@ public partial class MainWindow : Window
     {
         if (button is null) return;
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-        button.BorderBrush = active
-            ? (System.Windows.Media.Brush)Application.Current.Resources["AccentBrush"]
-            : (System.Windows.Media.Brush)Application.Current.Resources["BorderBrush"];
+        // The theme lives in the window's resources, not in the application's.
+        button.SetResourceReference(System.Windows.Controls.Control.BorderBrushProperty, active ? "AccentBrush" : "BorderBrush");
         button.BorderThickness = new Thickness(active ? 2 : 1);
     }
 
@@ -1142,9 +1121,11 @@ public partial class MainWindow : Window
         ConfigStore.Save(_config, ConfigStore.DefaultPath);
 
         Strings.Parse(_config.Language);
-        ApplyTheme(_config.Theme);
+        WindowTheme.Apply(this, _config.Theme);
         Strings.Apply(this);
         SetView(_view); // keep the view consistent and re-apply the active-tab emphasis
+        _lastStatus = new OllamaStatus(); // model and request rows carry translated texts
+        _inferenceRows.Clear();
         _lastConnectionSnapshot = null; // UX03: re-apply the connection filter immediately
         _chartWindowMinutes = Math.Clamp(_config.ChartWindowMinutes, 1, 60);
         if (_energy is not null)
@@ -1183,7 +1164,7 @@ public partial class MainWindow : Window
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {
         _ollama.RefreshAsync();
-        FooterText.Text = "Refreshing Ollama...";
+        FooterText.Text = Strings.Get("Refreshing...");
     }
 
     // ---- Ollama server start/stop ---------------------------------------------------
@@ -1245,7 +1226,7 @@ public partial class MainWindow : Window
             return client.UnloadModelAsync(tag).GetAwaiter().GetResult();
         });
         button.IsEnabled = true;
-        FooterText.Text = result.Message + await DescribeVramDeltaAsync(before);
+        FooterText.Text = DescribeAction(result, "Unloaded: {0}", tag) + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
     }
 
@@ -1261,7 +1242,7 @@ public partial class MainWindow : Window
             return client.LoadModelAsync(tag, keepAlive).GetAwaiter().GetResult();
         });
         button.IsEnabled = true;
-        FooterText.Text = result.Message + await DescribeVramDeltaAsync(before);
+        FooterText.Text = DescribeAction(result, "Loaded: {0}", tag) + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
     }
 
@@ -1275,15 +1256,20 @@ public partial class MainWindow : Window
             return client.UnloadAllAsync().GetAwaiter().GetResult();
         });
         UnloadAllButton.IsEnabled = true;
-        var unloaded = Fmt.Count(unloadAll.UnloadedCount);
-        var failed = Fmt.Count(unloadAll.FailedCount);
-        FooterText.Text = $"Unloaded {unloaded}, failed {failed}: {unloadAll.Message}" + await DescribeVramDeltaAsync(before);
+        var text = unloadAll.UnloadedCount + unloadAll.FailedCount > 0
+            ? Strings.Get("{0} models unloaded", unloadAll.UnloadedCount)
+            : Strings.Message(unloadAll.Message);
+        if (unloadAll.FailedCount > 0) text += " · " + Strings.Get("{0} failed", unloadAll.FailedCount) + ": " + unloadAll.Message;
+        FooterText.Text = text + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
     }
 
     /// <summary>MB01: single place where this window obtains a backend client; an unknown backend type raises BackendNotSupportedException and the value stays N.</summary>
     private LLM_Pilot.Core.Backends.IBackendClient NewBackend(TimeSpan timeout)
         => LLM_Pilot.Core.Backends.BackendFactory.Create(_config.BackendKind, _config.OllamaEndpoint, timeout);
+
+    private static string DescribeAction(LLM_Pilot.Core.Backends.BackendActionResult result, string success, string model)
+        => result.Success ? Strings.Get(success, model) : $"{model}: {Strings.Message(result.Message)}";
 
     private ulong? VramUsed()
     {
@@ -1313,12 +1299,12 @@ public partial class MainWindow : Window
             {
                 var delta = a >= before ? a - before : before - a;
                 return a < before
-                    ? $" · VRAM freed by unload: {Fmt.Bytes((long)delta)}"
-                    : $" · VRAM used by load: {Fmt.Bytes((long)delta)}";
+                    ? " · " + Strings.Get("{0} VRAM freed", Fmt.Bytes((long)delta))
+                    : " · " + Strings.Get("{0} VRAM taken", Fmt.Bytes((long)delta));
             }
             await Task.Delay(250);
         }
-        return " · VRAM change not observed (NVML telemetry unavailable or unchanged)";
+        return " · " + Strings.Get("no VRAM change measured");
     }
 
     private void Exit_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();

@@ -140,11 +140,12 @@ public sealed class AppConfig
     /// <summary>Visible time window of the history charts, in minutes.</summary>
     public int ChartWindowMinutes { get; set; } = 5;
 
-    /// <summary>Compact-window placement; null = centred.</summary>
+    /// <summary>Placement of the main window; null = centred with the default size.</summary>
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
 
     /// <summary>EC03: persist the aggregated energy history across restarts (energy-history.json).</summary>
     public bool EnergyHistoryEnabled { get; set; } = true;

@@ -209,23 +209,23 @@ public sealed class EnergyMonitor
         if (tokens is not long t || t <= 0) return "n/a";
         var wh = SessionWh;
         if (wh is not double v || v <= 0) return "n/a";
-        return (t / (v / 1000.0)).ToString("0.0") + " tokens/kWh";
+        return Formatting.Format.Number(t / (v / 1000.0), "0.0") + " tokens/kWh";
     }
 
     /// <summary>Average energy per self-triggered inference; null when nothing to average.</summary>
     public string FormatWhPerInference(long? requests, double? wh)
     {
         if (requests is not long n || n <= 0 || wh is not double v) return "n/a";
-        return (v / n).ToString("0.000") + " Wh/request";
+        return Formatting.Format.Number(v / n, "0.000") + " Wh/request";
     }
 
     public static string FormatEnergy(double? wh) => wh is double v
-        ? v < 1000 ? v.ToString("0.000") + " Wh" : (v / 1000).ToString("0.0000") + " kWh"
+        ? v < 1000 ? Formatting.Format.Number(v, "0.000") + " Wh" : Formatting.Format.Number(v / 1000, "0.0000") + " kWh"
         : "n/a";
 
     public string FormatCost(double? wh)
     {
         if (wh is not double v) return "n/a";
-        return (v / 1000.0 * _pricePerKwh).ToString("0.0000") + " " + Currency;
+        return Formatting.Format.Number(v / 1000.0 * _pricePerKwh, "0.0000") + " " + Currency;
     }
 }

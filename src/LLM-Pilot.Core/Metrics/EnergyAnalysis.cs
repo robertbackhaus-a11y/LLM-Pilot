@@ -25,11 +25,17 @@ public readonly record struct EnergyPeriodPoint
     /// <summary>Integrated energy of the period in Wh; <see cref="NaN"/> for a gap marker.</summary>
     public double EnergyWh { get; init; }
 
-    /// <summary>Cost of the period in the entry's currency; <see cref="NaN"/> for a gap marker.</summary>
+    /// <summary>
+    /// Cost of the period in the entry's currency; <see cref="NaN"/> for a gap marker and for a period with
+    /// several currencies, see <see cref="Costs"/>.
+    /// </summary>
     public double Cost { get; init; }
 
     /// <summary>Currency of <see cref="Cost"/>; empty for a gap marker.</summary>
     public string Currency { get; init; }
+
+    /// <summary>Cost per currency; amounts of different currencies are never added up.</summary>
+    public IReadOnlyDictionary<string, double>? Costs { get; init; }
 
     /// <summary>Price per kWh that was in force for this period; <see cref="NaN"/> for a gap marker.</summary>
     public double PricePerKwh { get; init; }
@@ -58,7 +64,7 @@ public readonly record struct EnergyPeriodPoint
     {
         var costs = EnergyCostAggregator.CostByCurrency(entry);
         var currency = costs.Count == 1 ? costs.Keys.First() : string.Join("+", costs.Keys.OrderBy(k => k, StringComparer.Ordinal));
-        var cost = costs.Count == 0 ? double.NaN : costs.Values.Sum();
+        var cost = costs.Count == 1 ? costs.Values.First() : double.NaN;
         var prices = entry.PriceSegments.Select(s => Math.Max(0, s.PricePerKwh)).ToList();
         var price = prices.Count == 0 ? double.NaN : prices.Count == 1 ? prices[0] : double.NaN;
         return new EnergyPeriodPoint
@@ -68,6 +74,7 @@ public readonly record struct EnergyPeriodPoint
             End = entry.End,
             EnergyWh = Math.Max(0, entry.EnergyWh),
             Cost = cost,
+            Costs = costs,
             Currency = currency,
             PricePerKwh = price,
             IsGap = false,
@@ -132,6 +139,12 @@ public static class EnergyAnalysis
         var result = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var p in points ?? Array.Empty<EnergyPeriodPoint>())
         {
+            if (!p.IsGap && p.Costs is not null)
+            {
+                foreach (var (currency, cost) in p.Costs)
+                    result[currency] = result.TryGetValue(currency, out var known) ? known + cost : cost;
+                continue;
+            }
             if (p.IsGap || p.Currency.Length == 0 || double.IsNaN(p.Cost)) continue;
             result[p.Currency] = result.TryGetValue(p.Currency, out var c) ? c + p.Cost : p.Cost;
         }
