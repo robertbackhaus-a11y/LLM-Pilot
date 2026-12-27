@@ -64,21 +64,21 @@
                             ToolTip="Show the analytics view: own inference requests, sample size, n/a rules"/>
                     <Button x:Name="BackendsButton" Content="Backends" Click="BackendsView_Click"
                             ToolTip="Show the Ollama connection status and the model tables"/>
-                    <Button x:Name="SettingsButton" Style="{StaticResource PrimaryButtonStyle}" Content="Settings" Click="Settings_Click"
+                    <Button x:Name="SettingsButton" Style="{DynamicResource PrimaryButtonStyle}" Content="Settings" Click="Settings_Click"
                             ToolTip="Endpoint, intervals, language, theme, tray, autostart, energy and filters"/>
                     <Button Content="Exit" Margin="8,0,0,0" Click="Exit_Click"/>
                 </StackPanel>
             </DockPanel>
 
             <!-- Status / Ollama connection -->
-            <Border x:Name="OllamaStatusCard" Grid.Row="1" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="OllamaStatusCard" Grid.Row="1" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <TextBlock x:Name="OllamaStateText" Style="{StaticResource SectionTitleStyle}" Text="Ollama"/>
+                        <TextBlock x:Name="OllamaStateText" Style="{DynamicResource SectionTitleStyle}" Text="Ollama"/>
                         <TextBlock x:Name="StatusText" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         <TextBlock x:Name="OllamaDetailText" Margin="0,2,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedBrush}"/>
@@ -126,7 +126,7 @@
             </Grid>
 
             <!-- Unified model overview: one row per model name, load state, VRAM, actions in the row -->
-            <Border x:Name="ModelsCard" Grid.Row="3" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="ModelsCard" Grid.Row="3" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -134,7 +134,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionTitleStyle}" Text="Models"/>
+                        <TextBlock DockPanel.Dock="Left" Style="{DynamicResource SectionTitleStyle}" Text="Models"/>
                         <TextBlock x:Name="LoadedSummaryText" DockPanel.Dock="Left" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                         <Button x:Name="UnloadAllButton" DockPanel.Dock="Right" Content="Unload all loaded models" HorizontalAlignment="Right"
@@ -143,7 +143,7 @@
                     <DataGrid x:Name="ModelGrid" Grid.Row="1" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="True"
                               Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                              GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
+                              GridLinesVisibility="Horizontal" Style="{DynamicResource DataGridStyle}">
                         <!-- Loaded models are marked with a subtle background tint (UX03). -->
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow">
@@ -188,9 +188,9 @@
             </Border>
 
             <!-- Detail metrics; shares its row with the models card, only one of them is visible at a time. -->
-            <Border x:Name="DetailCard" Grid.Row="3" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="DetailCard" Grid.Row="3" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Bottlenecks and details"/>
+                    <TextBlock Style="{DynamicResource SectionTitleStyle}" Text="Bottlenecks and details"/>
                     <Grid Margin="{StaticResource CardGapTight}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -216,10 +216,10 @@
             </Border>
 
             <!-- Live history charts -->
-            <Border x:Name="HistoryCard" Grid.Row="4" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="HistoryCard" Grid.Row="4" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
                     <DockPanel LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionTitleStyle}" Text="History"/>
+                        <TextBlock DockPanel.Dock="Left" Style="{DynamicResource SectionTitleStyle}" Text="History"/>
                         <!-- Tag = days; 0 = live samples, otherwise hourly averages from metric-history.json. -->
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Button x:Name="HistoryLiveButton" Content="Live" Tag="0" Click="HistoryRange_Click"/>
@@ -255,18 +255,18 @@
             </Border>
 
             <!-- Client connections -->
-            <Border x:Name="ConnectionsCard" Grid.Row="5" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="ConnectionsCard" Grid.Row="5" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleStyle}" Text="Client connections (Windows TCP table)"/>
+                    <TextBlock Grid.Row="0" Style="{DynamicResource SectionTitleStyle}" Text="Client connections (Windows TCP table)"/>
                     <DataGrid x:Name="ConnectionGrid" Grid.Row="1" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="True"
                               Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                              GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
+                              GridLinesVisibility="Horizontal" Style="{DynamicResource DataGridStyle}">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="State" Binding="{Binding State}" Width="90"/>
                             <DataGridTextColumn Header="Scope" Binding="{Binding ScopeText}" Width="110"/>
@@ -284,7 +284,7 @@
             </Border>
 
             <!-- IA01: inference analytics is its own navigation area; the overview keeps only compact KPIs. -->
-            <Border x:Name="InferenceCard" Grid.Row="7" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="InferenceCard" Grid.Row="7" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -303,9 +303,9 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleStyle}" Text="Analytics (own requests only)"/>
+                    <TextBlock Grid.Row="0" Style="{DynamicResource SectionTitleStyle}" Text="Analytics (own requests only)"/>
                     <WrapPanel Grid.Row="1" Margin="{StaticResource CardGapTight}">
-                        <Button x:Name="ProbeButton" Style="{StaticResource PrimaryButtonStyle}" Content="Probe generation" Click="Probe_Click"
+                        <Button x:Name="ProbeButton" Style="{DynamicResource PrimaryButtonStyle}" Content="Probe generation" Click="Probe_Click"
                                 ToolTip="Run one non-streaming probe request. Non-streaming calls have no time to first token, so TTFT stays n/a."/>
                         <!-- IA06: TTFT is only measurable for streaming requests. This button is the only way to
                              start a streaming request; it never runs at start-up or in the background. -->
@@ -326,7 +326,7 @@
                     <DataGrid x:Name="InferenceGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="True"
                               Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                              GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
+                              GridLinesVisibility="Horizontal" Style="{DynamicResource DataGridStyle}">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*" MinWidth="150"/>
                             <DataGridTextColumn Header="Result" Binding="{Binding StatusText}" Width="60"/>
@@ -362,7 +362,7 @@
                          start-up or in the background. Fixed prompts and fixed parameters (temperature, seed,
                          num_ctx, equal request count, rotated order, warmup discarded). -->
                     <WrapPanel Grid.Row="8" Margin="{StaticResource CardGapTight}">
-                        <Button x:Name="BenchmarkButton" Style="{StaticResource PrimaryButtonStyle}" Content="Run model benchmark" Click="Benchmark_Click"
+                        <Button x:Name="BenchmarkButton" Style="{DynamicResource PrimaryButtonStyle}" Content="Run model benchmark" Click="Benchmark_Click"
                                 ToolTip="Runs the fixed prompt set against the models named below (comma separated) with fixed parameters. Only an explicit click starts a benchmark; nothing runs at start-up or in the background."/>
                         <Button x:Name="PowerLimitButton" Margin="8,0,0,0" Content="Find economical power limit" Click="PowerLimitSweep_Click"
                                 ToolTip="Measures speed and energy of the first model named here at 100, 90, 80, 70 and 60 % of the default power limit and restores the original limit. Needs administrator rights."/>
@@ -383,9 +383,9 @@
             </Border>
 
             <!-- Energy -->
-            <Border x:Name="EnergyCard" Grid.Row="8" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="EnergyCard" Grid.Row="8" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Energy &amp; Costs"/>
+                    <TextBlock Style="{DynamicResource SectionTitleStyle}" Text="Energy &amp; Costs"/>
                     <StackPanel Orientation="Horizontal" Margin="{StaticResource CardGapTight}">
                         <Button Content="Back" Click="OverviewView_Click"/>
                         <Button Content="Reset session" Margin="8,0,0,0" Click="ResetEnergy_Click"/>
@@ -449,17 +449,17 @@
             </Border>
 
             <!-- DG01: runtime diagnostics, one row per rule finding; hidden while no rule reports. -->
-            <Border x:Name="DiagnosticsCard" Grid.Row="9" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+            <Border x:Name="DiagnosticsCard" Grid.Row="9" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock x:Name="DiagnosticsCardHeader" Grid.Row="0" Text="Diagnostics" Style="{StaticResource SectionTitleStyle}"/>
+                    <TextBlock x:Name="DiagnosticsCardHeader" Grid.Row="0" Text="Diagnostics" Style="{DynamicResource SectionTitleStyle}"/>
                     <TextBlock x:Name="DiagnosticsSummaryText" Grid.Row="1" Text="n/a" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap"/>
                     <DataGrid x:Name="DiagnosticsGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
-                              IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Style="{StaticResource DataGridStyle}">
+                              IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Style="{DynamicResource DataGridStyle}">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Rule" Binding="{Binding RuleId}" Width="Auto"/>
                             <DataGridTextColumn Header="Target" Binding="{Binding TargetText}" Width="Auto"/>

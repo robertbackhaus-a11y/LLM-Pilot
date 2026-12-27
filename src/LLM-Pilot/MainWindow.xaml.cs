@@ -114,7 +114,6 @@ public partial class MainWindow : Window
         ModelGrid.ItemsSource = _models;
         ConnectionGrid.ItemsSource = _connections;
         Strings.Parse(config.Language);
-        LLM_Pilot.Core.Formatting.Format.SetLanguage(config.Language);
         Title = "LLM-PILOT";
         ApplyTheme(config.Theme);
         // Lokalisierung der statischen XAML-Texte, sobald der visuelle Baum existiert.
@@ -1113,9 +1112,8 @@ public partial class MainWindow : Window
     {
         if (button is null) return;
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-        button.BorderBrush = active
-            ? (System.Windows.Media.Brush)Application.Current.Resources["AccentBrush"]
-            : (System.Windows.Media.Brush)Application.Current.Resources["BorderBrush"];
+        // The theme lives in the window's resources, not in the application's.
+        button.SetResourceReference(System.Windows.Controls.Control.BorderBrushProperty, active ? "AccentBrush" : "BorderBrush");
         button.BorderThickness = new Thickness(active ? 2 : 1);
     }
 

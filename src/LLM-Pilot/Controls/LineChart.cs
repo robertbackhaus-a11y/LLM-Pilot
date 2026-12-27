@@ -37,6 +37,14 @@ public class LineChart : FrameworkElement
     public static readonly DependencyProperty UnitProperty = DependencyProperty.Register(
         nameof(Unit), typeof(string), typeof(LineChart), new PropertyMetadata(string.Empty));
 
+    /// <summary>Follows the theme, so that a theme change repaints the chart at once.</summary>
+    public static readonly DependencyProperty BackgroundProperty = DependencyProperty.Register(
+        nameof(Background), typeof(Brush), typeof(LineChart),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public LineChart() => SetResourceReference(BackgroundProperty, "PanelBrush");
+
+    public Brush? Background { get => (Brush?)GetValue(BackgroundProperty); set => SetValue(BackgroundProperty, value); }
     public Brush Stroke { get => (Brush)GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string ValueLabel { get => (string)GetValue(ValueLabelProperty); set => SetValue(ValueLabelProperty, value); }
@@ -77,7 +85,7 @@ public class LineChart : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        var bg = TryBrush("PanelBrush");
+        var bg = Background;
         if (bg is not null) dc.DrawRectangle(bg, null, new Rect(RenderSize));
 
         var border = TryBrush("BorderBrush");

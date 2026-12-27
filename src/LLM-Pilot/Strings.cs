@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -157,7 +158,6 @@ public static class Strings
         ["server.Failed"] = new() { [UiLanguage.German] = new("Serveraktion fehlgeschlagen: {0}"), [UiLanguage.English] = "Server action failed: {0}" },
         ["Settings saved"] = new() { [UiLanguage.German] = new("Einstellungen gespeichert"), [UiLanguage.English] = "Settings saved" },
         ["Endpoint required"] = new() { [UiLanguage.German] = new("Endpunkt erforderlich"), [UiLanguage.English] = "Endpoint required" },
-        ["Currency required"] = new() { [UiLanguage.German] = new("Währung erforderlich"), [UiLanguage.English] = "Currency required" },
         ["Price must be a non-negative number"] = new() { [UiLanguage.German] = new("Preis muss eine nicht-negative Zahl sein"), [UiLanguage.English] = "Price must be a non-negative number" },
         ["Update interval must be 250-60000 ms"] = new() { [UiLanguage.German] = new("Aktualisierungsintervall muss 250-60000 ms sein"), [UiLanguage.English] = "Update interval must be 250-60000 ms" },
         ["Background interval must be 500-120000 ms"] = new() { [UiLanguage.German] = new("Hintergrundintervall muss 500-120000 ms sein"), [UiLanguage.English] = "Background interval must be 500-120000 ms" },
@@ -374,6 +374,15 @@ public static class Strings
         ["diag.memory.met"] = new() { [UiLanguage.German] = "VRAM-Anbindung ist der Engpass", [UiLanguage.English] = "The VRAM interface is the bottleneck" },
         ["diag.throttle.power.met"] = new() { [UiLanguage.German] = "Das Power-Limit bremst die GPU", [UiLanguage.English] = "The power limit slows the GPU down" },
         ["diag.throttle.thermal.met"] = new() { [UiLanguage.German] = "Die Temperatur bremst die GPU", [UiLanguage.English] = "The temperature slows the GPU down" },
+        ["Active"] = new() { [UiLanguage.German] = "Aktiv", [UiLanguage.English] = "Active" },
+        ["Use this backend for the dashboard and analytics"] = new() { [UiLanguage.German] = "Dieses Backend für Dashboard und Analyse verwenden", [UiLanguage.English] = "Use this backend for the dashboard and analytics" },
+        ["Dark"] = new() { [UiLanguage.German] = "Dunkel", [UiLanguage.English] = "Dark" },
+        ["Light"] = new() { [UiLanguage.German] = "Hell", [UiLanguage.English] = "Light" },
+        ["Same as Windows"] = new() { [UiLanguage.German] = "Wie Windows", [UiLanguage.English] = "Same as Windows" },
+        ["Ollama status"] = new() { [UiLanguage.German] = "Ollama-Status", [UiLanguage.English] = "Ollama status" },
+        ["All connections"] = new() { [UiLanguage.German] = "Alle Verbindungen", [UiLanguage.English] = "All connections" },
+        ["Recommended (no own or inactive)"] = new() { [UiLanguage.German] = "Empfohlen (ohne eigene, inaktive)", [UiLanguage.English] = "Recommended (no own or inactive)" },
+        ["External, established only"] = new() { [UiLanguage.German] = "Nur externe, verbundene", [UiLanguage.English] = "External, established only" },
         ["diag.paging.met"] = new() { [UiLanguage.German] = "RAM und Auslagerungsdatei sind fast vollständig vergeben", [UiLanguage.English] = "RAM and page file are almost completely committed" },
     };
 
@@ -382,12 +391,14 @@ public static class Strings
     public static string Get(string key) =>
         Table.TryGetValue(key, out var byLang) && byLang.TryGetValue(Current, out var value) ? value : key;
 
+    public static bool IsKnown(string key) => Table.ContainsKey(key);
+
     public static string LangName() => Current == UiLanguage.German ? "Deutsch" : "English";
 
     public static string Parse(string? configured)
     {
         var target = string.Equals(configured, "de", StringComparison.OrdinalIgnoreCase) ? UiLanguage.German : UiLanguage.English;
-        Current = target;
+        Set(target);
         return target == UiLanguage.German ? "de" : "en";
     }
 
@@ -402,41 +413,56 @@ public static class Strings
         LLM_Pilot.Core.Formatting.Format.OffText = () => language == UiLanguage.German ? "aus" : "off";
     }
 
-    /// <summary>Ersetzt bekannte statische Texte im sichtbaren Baum (GroupBox-Header, Button-Inhalt).</summary>
+    /// <summary>
+    /// Key and last shown text per element and property. After the first translation the element no longer holds
+    /// its English source text, so without this a switch from German back to English would find nothing.
+    /// </summary>
+    private static readonly ConditionalWeakTable<object, Dictionary<string, (string Key, string Shown)>> Applied = new();
+
+    /// <summary>Text for the current language, or null when the element shows something that is not a known text.</summary>
+    public static string? Retranslate(object element, string slot, object? current)
+    {
+        if (current is not string text) return null;
+        var slots = Applied.GetOrCreateValue(element);
+        string key;
+        if (slots.TryGetValue(slot, out var known) && known.Shown == text) key = known.Key;
+        else if (Table.ContainsKey(text)) key = text;
+        else return null;
+        var translated = Get(key);
+        slots[slot] = (key, translated);
+        return translated;
+    }
+
+    /// <summary>
+    /// Ersetzt bekannte statische Texte im sichtbaren Baum (GroupBox-Header, Button-Inhalt). Der Baum entsteht
+    /// erst mit dem Layout, deshalb ab <see cref="FrameworkElement.Loaded"/> aufrufen, nicht im Konstruktor.
+    /// </summary>
     public static void Apply(DependencyObject root)
     {
         foreach (var element in Enumerate(root))
         {
+            if (element is FrameworkElement { ToolTip: string } tipped && Retranslate(tipped, "ToolTip", tipped.ToolTip) is string tip)
+                tipped.ToolTip = tip;
             switch (element)
             {
-                case GroupBox box when box.Header is string headerText:
-                    if (Table.ContainsKey(headerText)) box.Header = Get(headerText);
+                case GroupBox box:
+                    if (Retranslate(box, "Header", box.Header) is string header) box.Header = header;
                     break;
-                // IA01: navigation tooltips are translated like the button captions, so the German UI
-                // keeps the fixed order "Übersicht -> Energie & Kosten -> Analyse -> Ollama".
-                case Button button:
-                    if (button.ToolTip is string tooltipText && Table.ContainsKey(tooltipText)) button.ToolTip = Get(tooltipText);
-                    if (button.Content is string buttonText && Table.ContainsKey(buttonText)) button.Content = Get(buttonText);
+                // ST01: Button and CheckBox captions come from the XAML.
+                case System.Windows.Controls.Primitives.ButtonBase button:
+                    if (Retranslate(button, "Content", button.Content) is string caption) button.Content = caption;
                     break;
-                // UX01: section titles are plain TextBlocks now (GroupBox frames were removed).
-                case System.Windows.Controls.TextBlock text when text.Text is string caption && Table.ContainsKey(caption):
+                // UX01: section titles are plain TextBlocks. The ones a ContentPresenter creates follow their owner.
+                case System.Windows.Controls.TextBlock { TemplatedParent: not ContentPresenter } text:
                     // Keeps the binding of a KPI tile; a plain assignment would freeze the tile at this text.
-                    text.SetCurrentValue(System.Windows.Controls.TextBlock.TextProperty, Get(caption));
+                    if (Retranslate(text, "Text", text.Text) is string shown)
+                        text.SetCurrentValue(System.Windows.Controls.TextBlock.TextProperty, shown);
                     break;
-                // ST01: CheckBox captions come from the XAML and are not part of the Button/TextBlock
-                // cases above, so they are translated explicitly.
-                case System.Windows.Controls.CheckBox check when check.Content is string checkText && Table.ContainsKey(checkText):
-                    check.Content = Get(checkText);
-                    break;
-                // ST01: DataGrid columns are not visual children, they are reachable only through the
-                // grid's Columns collection; their headers are static XAML strings and were never
-                // translated before.
+                // ST01: DataGrid columns are not visual children, they are reachable only through the grid's
+                // Columns collection.
                 case System.Windows.Controls.DataGrid grid:
                     foreach (var column in grid.Columns)
-                    {
-                        if (column.Header is string columnHeader && Table.ContainsKey(columnHeader))
-                            column.Header = Get(columnHeader);
-                    }
+                        if (Retranslate(column, "Header", column.Header) is string columnHeader) column.Header = columnHeader;
                     break;
             }
         }

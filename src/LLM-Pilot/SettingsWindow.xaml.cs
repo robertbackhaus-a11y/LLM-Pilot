@@ -36,7 +36,10 @@ public partial class SettingsWindow : Window
         // IsEnabled() is false on a first run, which used to disable the option for good.
         try { _autostartAvailable = AutoStart.IsAvailable(); } catch { _autostartAvailable = false; }
         LoadValues();
-        Strings.Apply(this);
+        Title = Strings.Get("Settings");
+        VersionText.Text = "LLM-PILOT v" + typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3);
+        // The visual tree does not exist before the first layout; translating here in the constructor found nothing.
+        Loaded += (_, _) => Strings.Apply(this);
         SourceInitialized += (_, _) => ApplyTheme(_working.Theme);
     }
 
@@ -47,11 +50,11 @@ public partial class SettingsWindow : Window
         KeepAliveBox.Text = FormatKeepAlive(_working.DefaultKeepAliveSeconds);
         UpdateIntervalBox.Text = _working.UpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
-        PriceBox.Text = _working.PowerPricePerKwh.ToString("0.####", CultureInfo.InvariantCulture);
+        PriceBox.Text = LLM_Pilot.Core.Formatting.Format.Number(_working.PowerPricePerKwh, "0.####");
         EnergyHistoryEnabledCheck.IsChecked = _working.EnergyHistoryEnabled;
-        BudgetBox.Text = _working.MonthlyBudget.ToString("0.##", CultureInfo.InvariantCulture);
+        BudgetBox.Text = LLM_Pilot.Core.Formatting.Format.Number(_working.MonthlyBudget, "0.##");
         OffPeakCheck.IsChecked = _working.OffPeakEnabled;
-        OffPeakPriceBox.Text = _working.OffPeakPricePerKwh.ToString("0.####", CultureInfo.InvariantCulture);
+        OffPeakPriceBox.Text = LLM_Pilot.Core.Formatting.Format.Number(_working.OffPeakPricePerKwh, "0.####");
         OffPeakStartBox.Text = _working.OffPeakStart;
         OffPeakEndBox.Text = _working.OffPeakEnd;
         HomeAssistantUrlBox.Text = _working.HomeAssistantUrl;
@@ -64,26 +67,44 @@ public partial class SettingsWindow : Window
         AutoStartCheck.IsChecked = _autostartAvailable && _working.AutoStartEnabled;
         AutoStartCheck.IsEnabled = _autostartAvailable;
 
-        ChartWindowBox.ItemsSource = LLM_Pilot.Core.Metrics.ChartWindows.Minutes;
-        ChartWindowBox.SelectedItem = _working.ChartWindowMinutes;
-        if (ChartWindowBox.SelectedItem is null) ChartWindowBox.SelectedIndex = 0;
+        Fill(ChartWindowBox, _working.ChartWindowMinutes, LLM_Pilot.Core.Metrics.ChartWindows.Minutes
+            .Select(m => (m, m.ToString(CultureInfo.InvariantCulture))).ToArray());
+        Fill(LanguageBox, string.Equals(_working.Language, "de", StringComparison.OrdinalIgnoreCase) ? "de" : "en",
+            ("de", "Deutsch"), ("en", "English"));
+        Fill(ThemeBox, _working.Theme,
+            (AppTheme.Dark, Strings.Get("Dark")),
+            (AppTheme.Light, Strings.Get("Light")),
+            (AppTheme.System, Strings.Get("Same as Windows")));
+        Fill(TrayDisplayBox, _working.TrayDisplay,
+            (TrayDisplayMode.GpuUtilization, Strings.Get("GPU utilisation")),
+            (TrayDisplayMode.Vram, Strings.Get("VRAM used")),
+            (TrayDisplayMode.GpuTemperature, Strings.Get("GPU temperature")),
+            (TrayDisplayMode.GpuPower, Strings.Get("GPU power")),
+            (TrayDisplayMode.OllamaStatus, Strings.Get("Ollama status")));
+        Fill(FilterPresetBox, _working.ConnectionFilter,
+            (ConnectionFilterPreset.All, Strings.Get("All connections")),
+            (ConnectionFilterPreset.Recommended, Strings.Get("Recommended (no own or inactive)")),
+            (ConnectionFilterPreset.ExternalEstablishedOnly, Strings.Get("External, established only")));
 
-        LanguageBox.ItemsSource = new[] { "en", "de" };
-        LanguageBox.SelectedItem = string.Equals(_working.Language, "de", StringComparison.OrdinalIgnoreCase) ? "de" : "en";
-
-        ThemeBox.ItemsSource = Enum.GetValues<AppTheme>().Cast<object>().ToList();
-        ThemeBox.SelectedItem = _working.Theme;
-
-        TrayDisplayBox.ItemsSource = Enum.GetValues<TrayDisplayMode>().Cast<object>().ToList();
-        TrayDisplayBox.SelectedItem = _working.TrayDisplay;
-
-        CurrencyBox.ItemsSource = new[] { "EUR", "USD", "CHF", "GBP", "SEK" };
-        CurrencyBox.Text = _working.Currency;
-
-        FilterPresetBox.ItemsSource = Enum.GetValues<ConnectionFilterPreset>().Cast<object>().ToList();
-        FilterPresetBox.SelectedItem = _working.ConnectionFilter;
-        if (FilterPresetBox.SelectedItem is null) FilterPresetBox.SelectedIndex = 0;
+        // A code from the configuration file that is not in the list stays selectable.
+        var currencies = new[] { "EUR", "CHF", "USD", "GBP", "SEK", "NOK", "DKK", "PLN", "CZK" };
+        CurrencyBox.ItemsSource = currencies.Contains(_working.Currency) ? currencies : currencies.Prepend(_working.Currency).ToArray();
+        CurrencyBox.SelectedItem = _working.Currency;
     }
+
+    /// <summary>
+    /// Fills a drop-down with translated labels and keeps the values in Tag. The items are plain strings on purpose:
+    /// for other objects WPF creates a text that takes the theme's text colour and ignores the marked entry's white.
+    /// </summary>
+    private static void Fill<T>(ComboBox box, T selected, params (T Value, string Text)[] choices)
+    {
+        box.Tag = choices.Select(c => c.Value).ToArray();
+        box.ItemsSource = choices.Select(c => c.Text).ToArray();
+        box.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => Equals(c.Value, selected)));
+    }
+
+    private static T Selected<T>(ComboBox box, T fallback)
+        => box.Tag is T[] values && box.SelectedIndex >= 0 ? values[box.SelectedIndex] : fallback;
 
     private void ApplyTheme(AppTheme mode)
     {
@@ -213,13 +234,13 @@ public partial class SettingsWindow : Window
         _working.DefaultKeepAliveSeconds = ParseKeepAliveSeconds(KeepAliveBox.Text);
         _working.UpdateIntervalMs = int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) ? ui : _working.UpdateIntervalMs;
         _working.BackgroundUpdateIntervalMs = int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) ? bg : _working.BackgroundUpdateIntervalMs;
-        _working.ChartWindowMinutes = ChartWindowBox.SelectedItem is int minutes ? minutes : _working.ChartWindowMinutes;
+        _working.ChartWindowMinutes = Selected(ChartWindowBox, _working.ChartWindowMinutes);
         _working.ShowOwnConnections = ShowOwnConnectionsCheck.IsChecked == true;
         _working.ShowNonEstablishedConnections = ShowNonEstablishedCheck.IsChecked == true;
-        _working.ConnectionFilter = FilterPresetBox.SelectedItem is ConnectionFilterPreset preset ? preset : _working.ConnectionFilter;
-        _working.Language = LanguageBox.SelectedItem as string ?? _working.Language;
-        _working.Theme = ThemeBox.SelectedItem is AppTheme theme ? theme : _working.Theme;
-        _working.TrayDisplay = TrayDisplayBox.SelectedItem is TrayDisplayMode tray ? tray : _working.TrayDisplay;
+        _working.ConnectionFilter = Selected(FilterPresetBox, _working.ConnectionFilter);
+        _working.Language = Selected(LanguageBox, _working.Language);
+        _working.Theme = Selected(ThemeBox, _working.Theme);
+        _working.TrayDisplay = Selected(TrayDisplayBox, _working.TrayDisplay);
         // EC05: the price is a user-editable setting; it must be written back, not only validated.
         _working.PowerPricePerKwh = ParsePrice(PriceBox.Text, _working.PowerPricePerKwh);
         _working.MonthlyBudget = ParsePrice(BudgetBox.Text, _working.MonthlyBudget);
@@ -233,7 +254,7 @@ public partial class SettingsWindow : Window
         else if (!string.Equals(url, _working.HomeAssistantUrl, StringComparison.OrdinalIgnoreCase)) _working.HomeAssistantTokenProtected = "";
         _working.HomeAssistantUrl = url;
         _working.HomeAssistantEntity = HomeAssistantEntityBox.Text.Trim();
-        _working.Currency = (CurrencyBox.Text ?? "").Trim();
+        _working.Currency = CurrencyBox.SelectedItem as string ?? _working.Currency;
         _working.EnergyHistoryEnabled = EnergyHistoryEnabledCheck.IsChecked == true;
         if (int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention))
             _working.EnergyHistoryRetentionDays = retention;
@@ -280,7 +301,6 @@ public partial class SettingsWindow : Window
             || !LLM_Pilot.Core.Metrics.Tariff.TryParseTime(OffPeakStartBox.Text, out _)
             || !LLM_Pilot.Core.Metrics.Tariff.TryParseTime(OffPeakEndBox.Text, out _)))
             errors.Add(Strings.Get("Night rate needs a price and times such as 22:00"));
-        if ((CurrencyBox.Text ?? "").Trim().Length == 0) errors.Add(Strings.Get("Currency required"));
         if (!int.TryParse(EnergyHistoryRetentionBox.Text.Trim(), out var retention) || retention < 0 || retention > 36500)
             errors.Add(Strings.Get("Energy history retention must be 0-36500 days"));
         return errors;

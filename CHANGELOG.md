@@ -5,6 +5,22 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+### Added
+- The settings window shows the installed version at the top right.
+
+### Fixed
+- Drop-downs: the selected value became unreadable under the mouse, and the marked entry of an open list was white on
+  a pale background.
+- The currency field was always empty and could not be edited. It is now a list; a code from the configuration file
+  that is not in the list is kept.
+- The light theme kept the dark cards, tables and buttons, because they were tied to the theme loaded first.
+- The settings window stayed English in the German interface, including the entries of its drop-downs. Switching from
+  German back to English left German texts.
+- Numbers followed a changed language only after a restart.
+- The active navigation tab had no coloured border.
+- White double frames around the groups of the settings window in the dark theme.
+- A long error message pushed the Save button out of the settings window.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

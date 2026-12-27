@@ -18,6 +18,10 @@
                 <sys:String>lm-studio</sys:String>
                 <sys:String>llama.cpp</sys:String>
             </x:Array>
+            <Style x:Key="CenteredCellText" TargetType="TextBlock">
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="4,0"/>
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
     <Grid Margin="14">
@@ -27,7 +31,10 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" x:Name="HeaderTitle" Text="Settings" FontSize="18" FontWeight="Bold"/>
+        <DockPanel Grid.Row="0" LastChildFill="False">
+            <TextBlock x:Name="HeaderTitle" Text="Settings" FontSize="18" FontWeight="Bold"/>
+            <TextBlock x:Name="VersionText" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+        </DockPanel>
 
         <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="BodyPanel">
@@ -38,10 +45,11 @@
                         <TextBlock Text="Configured backends" Margin="0,0,0,4" Foreground="{DynamicResource MutedBrush}"/>
                         <DataGrid x:Name="BackendsGrid" AutoGenerateColumns="False" CanUserAddRows="False"
                                   CanUserDeleteRows="False" HeadersVisibility="Column" MaxHeight="170"
+                                  Style="{DynamicResource DataGridStyle}" IsReadOnly="False"
                                   SelectionMode="Single" SelectionUnit="FullRow"
                                   MouseDoubleClick="BackendsGrid_MouseDoubleClick">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="120"/>
+                                <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="120" ElementStyle="{StaticResource CenteredCellText}"/>
                                 <DataGridTemplateColumn Header="Type" Width="130">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -50,8 +58,8 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="Endpoint" Binding="{Binding Endpoint, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
-                                <DataGridTemplateColumn Header="" Width="70">
+                                <DataGridTextColumn Header="Endpoint" Binding="{Binding Endpoint, UpdateSourceTrigger=PropertyChanged}" Width="*" ElementStyle="{StaticResource CenteredCellText}"/>
+                                <DataGridTemplateColumn Header="Active" Width="70">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <RadioButton GroupName="ActiveBackend" IsChecked="{Binding Active, UpdateSourceTrigger=PropertyChanged}"
@@ -109,7 +117,7 @@
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Show non-established connections" VerticalAlignment="Center"/>
                         <CheckBox Grid.Row="1" Grid.Column="1" x:Name="ShowNonEstablishedCheck" Margin="8,4,0,4"/>
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Connection filter preset" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FilterPresetBox" Margin="8,4,0,4" Width="260" HorizontalAlignment="Left"/>
+                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FilterPresetBox" Margin="8,4,0,4" Width="220" HorizontalAlignment="Left"/>
                     </Grid>
                 </GroupBox>
 
@@ -165,7 +173,7 @@
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Price per kWh" VerticalAlignment="Center"/>
                         <TextBox Grid.Row="0" Grid.Column="1" x:Name="PriceBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Currency" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CurrencyBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" IsEditable="True"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CurrencyBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left"/>
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Keep energy history" VerticalAlignment="Center"/>
                         <CheckBox Grid.Row="2" Grid.Column="1" x:Name="EnergyHistoryEnabledCheck" Margin="8,4,0,4"/>
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Energy history retention (days)" VerticalAlignment="Center"/>
@@ -208,10 +216,12 @@
             </StackPanel>
         </ScrollViewer>
 
-        <DockPanel Grid.Row="2" Margin="0,10,0,0" LastChildFill="False">
-            <TextBlock x:Name="StatusText" DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
-            <Button x:Name="CancelButton" Content="Cancel" Margin="8,0,0,0" Padding="14,6" Click="Cancel_Click"/>
-            <Button x:Name="SaveButton" Content="Save" Margin="8,0,0,0" Padding="14,6" FontWeight="SemiBold" Click="Save_Click"/>
+        <!-- The buttons are docked first, so a long error text wraps instead of pushing them out of the window. -->
+        <DockPanel Grid.Row="2" Margin="0,10,0,0">
+            <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="Save" Margin="8,0,0,0" Padding="14,6"
+                    Style="{DynamicResource PrimaryButtonStyle}" Click="Save_Click"/>
+            <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" Margin="8,0,0,0" Padding="14,6" Click="Cancel_Click"/>
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap"/>
         </DockPanel>
     </Grid>
 </Window>
