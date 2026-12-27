@@ -73,6 +73,9 @@ public sealed class ModelRow
     public string ModifiedText => Fmt.Modified(_installed?.ModifiedAt);
     public string ExpiresText => _loaded?.SecondsUntilExpiry is double s ? Fmt.Duration(s) : "-";
 
+    public string LoadText => Strings.Get("Load");
+    public string UnloadText => Strings.Get("Unload");
+
     /// <summary>Row actions are only meaningful for the current state.</summary>
     public Visibility LoadVisibility => IsLoaded ? Visibility.Collapsed : Visibility.Visible;
     public Visibility UnloadVisibility => IsLoaded ? Visibility.Visible : Visibility.Collapsed;
@@ -93,7 +96,7 @@ public sealed class ConnectionRow
     };
     public string LocalText => $"{_c.LocalAddress}:{_c.LocalPort}";
     public string RemoteText => $"{_c.RemoteAddress}:{_c.RemotePort}";
-    public string ProcessText => _c.ProcessText;
+    public string ProcessText => Strings.Get(_c.ProcessText);
 
     /// <summary>True when the owning process is LLM-PILOT itself (hidden by the default filter).</summary>
     public bool IsOwnProcess => _c.IsOwnProcess;
@@ -113,7 +116,7 @@ public sealed class DiagnosticFindingRow
     public DiagnosticFindingRow(LLM_Pilot.Core.Diagnostics.DiagnosticFinding f) { _f = f; }
 
     public string RuleId => _f.RuleId;
-    public string TargetText => _f.Target.Describe();
+    public string TargetText => Strings.Get(_f.Target.Describe());
 
     public string StateText => _f.Status switch
     {
@@ -124,7 +127,17 @@ public sealed class DiagnosticFindingRow
 
     public string FindingText => _f.ConditionNotMet ? Strings.Get("diag.condition.notmet") : string.IsNullOrWhiteSpace(_f.NotDetermineableReason)
         ? Strings.Get(_f.MessageKey)
-        : Strings.Get("diag.state.n") + ": " + _f.NotDetermineableReason;
+        : Reason(_f.NotDetermineableReason);
+
+    /// <summary>The rules state their reason in English for logs and exports; the common ones are translated here.</summary>
+    private string Reason(string reason)
+    {
+        var text = reason.StartsWith("N: ", StringComparison.Ordinal) ? reason[3..] : reason;
+        var minimum = System.Text.RegularExpressions.Regex.Match(text, @"minimum of (\d+)$");
+        return minimum.Success
+            ? Strings.Get("too few samples: {0} of at least {1}", _f.SampleCount, minimum.Groups[1].Value)
+            : Strings.Message(text);
+    }
 
     /// <summary>Everything the row shows, to notice a change.</summary>
     public string Text => string.Join("|", RuleId, TargetText, StateText, FindingText, SampleText);
@@ -150,7 +163,7 @@ public sealed class InferenceRow
     }
 
     public string Model => _r.Model;
-    public string StatusText => _r.Success ? "ok" : "error: " + (_r.Error ?? "unknown");
+    public string StatusText => _r.Success ? "ok" : Strings.Get("error") + ": " + Strings.Message(_r.Error ?? "unknown");
 
     /// <summary>IA04: raw done_reason as reported by Ollama; "n/a" when the field is missing.</summary>
     public string DoneReasonText => string.IsNullOrWhiteSpace(_r.DoneReason) ? LLM_Pilot.Core.Formatting.Format.Na : _r.DoneReason;

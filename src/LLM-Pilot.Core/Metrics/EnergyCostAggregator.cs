@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 
 namespace LLM_Pilot.Core.Metrics;
@@ -46,7 +45,7 @@ public static class EnergyCostAggregator
         var costs = CostByCurrency(entries);
         if (costs.Count == 0) return "n/a";
         return string.Join(" + ", costs.OrderBy(kv => kv.Key, StringComparer.Ordinal)
-            .Select(kv => kv.Value.ToString("0.0000", CultureInfo.InvariantCulture) + " " + kv.Key));
+            .Select(kv => Formatting.Format.Number(kv.Value, "0.0000") + " " + kv.Key));
     }
 
     /// <summary>
@@ -64,9 +63,9 @@ public static class EnergyCostAggregator
             .ToList();
         if (prices.Count == 0) return "n/a";
         if (prices.Count == 1)
-            return prices[0].PricePerKwh.ToString("0.0000", CultureInfo.InvariantCulture) + " " + prices[0].Currency + "/kWh";
+            return Formatting.Format.Number(prices[0].PricePerKwh, "0.0000") + " " + prices[0].Currency + "/kWh";
         return string.Join(" + ", prices.Select(p =>
-            p.PricePerKwh.ToString("0.0000", CultureInfo.InvariantCulture) + " " + p.Currency + "/kWh"));
+            Formatting.Format.Number(p.PricePerKwh, "0.0000") + " " + p.Currency + "/kWh"));
     }
 
     private static IEnumerable<(string Currency, double Cost)> SegmentCosts(EnergyHistoryEntry entry)

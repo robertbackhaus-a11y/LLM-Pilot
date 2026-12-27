@@ -40,7 +40,7 @@ public partial class SettingsWindow : Window
         VersionText.Text = "LLM-PILOT v" + typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3);
         // The visual tree does not exist before the first layout; translating here in the constructor found nothing.
         Loaded += (_, _) => Strings.Apply(this);
-        SourceInitialized += (_, _) => ApplyTheme(_working.Theme);
+        WindowTheme.Apply(this, _working.Theme);
     }
 
     private void LoadValues()
@@ -106,37 +106,12 @@ public partial class SettingsWindow : Window
     private static T Selected<T>(ComboBox box, T fallback)
         => box.Tag is T[] values && box.SelectedIndex >= 0 ? values[box.SelectedIndex] : fallback;
 
-    private void ApplyTheme(AppTheme mode)
+    /// <summary>The marked row; without a mark the active one, or the first.</summary>
+    private BackendEndpointConfig? BackendToTest()
     {
-        var effective = mode == AppTheme.System ? SystemTheme() : mode;
-        var source = effective == AppTheme.Light ? "/Themes/Light.xaml" : "/Themes/Dark.xaml";
-        try
-        {
-            var dicts = Resources.MergedDictionaries;
-            while (dicts.Count > 0) dicts.RemoveAt(dicts.Count - 1);
-            dicts.Add(new ResourceDictionary { Source = new Uri(source, UriKind.Relative) });
-        }
-        catch { /* keep the default theme */ }
-    }
-
-    private static AppTheme SystemTheme()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var v = key?.GetValue("AppsUseLightTheme");
-            return v is int i && i == 1 ? AppTheme.Light : AppTheme.Dark;
-        }
-        catch { return AppTheme.Dark; }
-    }
-
-    /// <summary>MB03: endpoint of the row marked active, or of the first row when none is.</summary>
-    private string SelectedBackendEndpoint()
-    {
-        if (BackendsGrid.ItemsSource is not System.Collections.IEnumerable rows) return "";
-        BackendEndpointConfig? first = null;
-        foreach (var item in rows) if (item is BackendEndpointConfig b) { first ??= b; if (b.Active) return b.Endpoint.Trim(); }
-        return first?.Endpoint.Trim() ?? "";
+        if (BackendsGrid.SelectedItem is BackendEndpointConfig marked) return marked;
+        var rows = BackendsGrid.Items.OfType<BackendEndpointConfig>().ToList();
+        return rows.FirstOrDefault(b => b.Active) ?? rows.FirstOrDefault();
     }
 
     /// <summary>MB03: write the grid back into the working configuration, keeping exactly one active entry.</summary>
@@ -161,23 +136,28 @@ public partial class SettingsWindow : Window
     {
         if (BackendsGrid.ItemsSource is not System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig> rows) return;
         var selected = BackendsGrid.SelectedItem as BackendEndpointConfig;
-        if (selected is null) { ConnectionTestText.Text = Strings.Get("Endpoint required"); return; }
+        if (selected is null) { ConnectionTestText.Text = Strings.Get("Select a backend first"); return; }
+        BackendsGrid.CommitEdit(DataGridEditingUnit.Row, true);
         var wasActive = selected.Active;
         var index = rows.IndexOf(selected);
         rows.Remove(selected);
         if (rows.Count > 0 && wasActive) rows[Math.Clamp(index, 0, rows.Count - 1)].Active = true;
         if (rows.Count > 0 && !rows.Any(r => r.Active)) rows[0].Active = true;
+        BackendsGrid.Items.Refresh(); // the entries do not report the changed mark themselves
     }
-
-    private void BackendsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        => TestConnection_Click(sender, e);
 
     private async void TestConnection_Click(object sender, RoutedEventArgs e)
     {
-        var endpoint = SelectedBackendEndpoint();
+        var backend = BackendToTest();
+        var endpoint = backend?.Endpoint.Trim() ?? "";
         if (endpoint.Length == 0) { ConnectionTestText.Text = Strings.Get("Endpoint required"); return; }
+        if (backend!.Kind != LLM_Pilot.Core.Backends.BackendKinds.OllamaId)
+        {
+            ConnectionTestText.Text = Strings.Get("{0} is not supported", backend.Kind);
+            return;
+        }
         TestButton.IsEnabled = false;
-        ConnectionTestText.Text = Strings.Get("Testing connection...");
+        ConnectionTestText.Text = Strings.Get("Testing connection...") + " " + endpoint;
         string message;
         try
         {
@@ -190,14 +170,14 @@ public partial class SettingsWindow : Window
         catch (Exception ex)
         {
             message = null;
-            ConnectionTestText.Text = Strings.Get("Connection failed") + ": " + ex.Message;
+            ConnectionTestText.Text = $"{endpoint} - {Strings.Get("Connection failed")}: {ex.Message}";
             TestButton.IsEnabled = true;
             return;
         }
         TestButton.IsEnabled = true;
         ConnectionTestText.Text = message is null
-            ? Strings.Get("Connection failed")
-            : Strings.Get("Connection ok") + ": " + message;
+            ? $"{endpoint} - {Strings.Get("Connection failed")}"
+            : $"{endpoint} - {Strings.Get("Connection ok")}: Ollama {message}";
     }
 
     /// <summary>Reads the sensor once with the values in the form, without saving them.</summary>
@@ -213,9 +193,9 @@ public partial class SettingsWindow : Window
         {
             using var meter = new HomeAssistantPowerMeter(url, HomeAssistantEntityBox.Text, token);
             var reading = await meter.ReadAsync();
-            PowerMeterTestText.Text = reading.Error ?? Strings.Get("Connection ok") + ": " + Fmt.Watts(reading.Watts);
+            PowerMeterTestText.Text = reading.Error is string error ? Strings.Message(error) : Strings.Get("Connection ok") + ": " + Fmt.Watts(reading.Watts);
         }
-        catch (Exception ex) when (ex is ArgumentException or FormatException) { PowerMeterTestText.Text = ex.Message; }
+        catch (Exception ex) when (ex is ArgumentException or FormatException) { PowerMeterTestText.Text = Strings.Message(ex.Message); }
         finally { TestPowerMeterButton.IsEnabled = true; }
     }
 
@@ -293,7 +273,7 @@ public partial class SettingsWindow : Window
         {
             // Shown once: a second click on Save accepts the value.
             _highPriceConfirmed = true;
-            errors.Add(string.Format(CultureInfo.CurrentCulture, Strings.Get("{0} per kWh is unusually high. Click Save again to keep it."), price));
+            errors.Add(Strings.Get("{0} per kWh is unusually high. Click Save again to keep it.", price));
         }
         if (!TryParsePrice(BudgetBox.Text, out var budget) || budget < 0)
             errors.Add(Strings.Get("Budget must be a non-negative number"));

@@ -57,7 +57,7 @@ public partial class MainWindow
             false => Strings.Get("idle"),
             true => Strings.Get(own ? "busy (own request)" : "busy (other program)"),
         };
-        TileActivity.Detail = activity.Busy is null ? Strings.Get(activity.Reason ?? "") : string.Join(" · ", new[]
+        TileActivity.Detail = activity.Busy is null ? Strings.Message(activity.Reason) : string.Join(" · ", new[]
         {
             activity.TokensPerSecond is null ? null : Fmt.Tps(activity.TokensPerSecond),
             activity.PromptTokens is null ? null : $"{Fmt.Count(activity.PromptTokens)} {Strings.Get("prompt tokens")}",
@@ -138,7 +138,7 @@ public partial class MainWindow
             chart.SetPoints(series.Select(p => (p.Start, p.Value.Average)).ToArray());
             chart.SetGaps(MetricLog.Gaps(series));
             chart.ValueLabel = series.Count == 0 ? Strings.Get("no data yet")
-                : $"{Fmt.Duration(seconds)} · avg {Format.Number(series.Sum(p => p.Value.Average * p.Value.Seconds) / seconds, format)} {unit}"
+                : $"{Fmt.Duration(seconds)} · Ø {Format.Number(series.Sum(p => p.Value.Average * p.Value.Seconds) / seconds, format)} {unit}"
                   + (IsShareOfTime(id) ? "" : $" · max {Format.Number(series.Max(p => p.Value.Max), format)} {unit}");
         }
     }
@@ -163,7 +163,7 @@ public partial class MainWindow
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*",
+            Filter = "CSV (*.csv)|*.csv|" + Strings.Get("All files") + " (*.*)|*.*",
             FileName = $"llm-pilot-metric-history-{DateTime.Now:yyyy-MM-dd}.csv",
             DefaultExt = ".csv",
         };
@@ -201,7 +201,7 @@ public partial class MainWindow
             {
                 ContextWindow = window,
                 Request = (prompt, tokens, ct) => client.GenerateStreamAsync(model, prompt, tokens, ct, parameters),
-                Progress = new Progress<string>(s => BenchmarkStatusText.Text = s),
+                Progress = new Progress<string>(s => BenchmarkStatusText.Text = Strings.Message(s)),
             };
             RenderLoadTest(model, window, await test.RunAsync(_benchmarkCts.Token));
         }
@@ -234,7 +234,7 @@ public partial class MainWindow
                 : "Parallel requests raise the total speed."));
         foreach (var c in result.Context)
             lines.Add($"{Fmt.Count(c.PromptTokens)} {Strings.Get("prompt tokens")}: Prompt {Fmt.Tps(c.PromptTokensPerSecond)} · Gen. {Fmt.Tps(c.TokensPerSecond)} · TTFT {Fmt.Ms(c.TtftMs)}");
-        if (result.Error is not null) lines.Add($"{Strings.Get("Ended early")}: {result.Error}");
+        if (result.Error is not null) lines.Add($"{Strings.Get("Ended early")}: {Strings.Message(result.Error)}");
         BenchmarkSummaryText.Text = string.Join(Environment.NewLine, lines);
     }
 }

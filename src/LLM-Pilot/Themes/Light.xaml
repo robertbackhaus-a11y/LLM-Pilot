@@ -13,6 +13,7 @@
     <SolidColorBrush x:Key="OkBrush" Color="#FF1E7E34"/>
     <SolidColorBrush x:Key="WarnBrush" Color="#FFC0392B"/>
     <SolidColorBrush x:Key="HoverBrush" Color="#FFE9EDF2"/>
+    <SolidColorBrush x:Key="LoadedBrush" Color="#FFDCE9FD"/>
     <SolidColorBrush x:Key="DisabledBrush" Color="#FFA8B0B8"/>
 
     <!-- UX02: one spacing scale for every gap between cards; every card uses this margin. -->
@@ -316,11 +317,44 @@
             </Grid>
         </Border>
     </ControlTemplate>
+    <ControlTemplate x:Key="HorizontalScrollBarTemplate" TargetType="ScrollBar">
+        <Border Background="{StaticResource WindowBackground}" BorderThickness="0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <RepeatButton Grid.Column="0" Style="{StaticResource ScrollButtonStyle}" Width="14"
+                              Command="{x:Static ScrollBar.LineLeftCommand}"/>
+                <Track Grid.Column="1" x:Name="PART_Track">
+                    <Track.DecreaseRepeatButton>
+                        <RepeatButton Style="{StaticResource ScrollButtonStyle}" Command="{x:Static ScrollBar.PageLeftCommand}"/>
+                    </Track.DecreaseRepeatButton>
+                    <Track.Thumb>
+                        <Thumb Style="{StaticResource ThumbScrollBarStyle}"/>
+                    </Track.Thumb>
+                    <Track.IncreaseRepeatButton>
+                        <RepeatButton Style="{StaticResource ScrollButtonStyle}" Command="{x:Static ScrollBar.PageRightCommand}"/>
+                    </Track.IncreaseRepeatButton>
+                </Track>
+                <RepeatButton Grid.Column="2" Style="{StaticResource ScrollButtonStyle}" Width="14"
+                              Command="{x:Static ScrollBar.LineRightCommand}"/>
+            </Grid>
+        </Border>
+    </ControlTemplate>
     <Style TargetType="ScrollBar">
         <Setter Property="Background" Value="{StaticResource WindowBackground}"/>
         <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
         <Setter Property="Width" Value="12"/>
         <Setter Property="Template" Value="{StaticResource ScrollBarTemplate}"/>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto"/>
+                <Setter Property="Height" Value="12"/>
+                <Setter Property="Template" Value="{StaticResource HorizontalScrollBarTemplate}"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Tool tips -->

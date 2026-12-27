@@ -159,7 +159,7 @@ public class LineChart : FrameworkElement
 
         if (_points.Count == 0)
         {
-            var empty = new FormattedText("no data yet", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            var empty = new FormattedText(Strings.Get("no data yet"), CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 10, muted, 1);
             dc.DrawText(empty, new Point(left + (plotW - empty.Width) / 2, top + (plotH - empty.Height) / 2));
             DrawTitle(dc, fg, w, right);

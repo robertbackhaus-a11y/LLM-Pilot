@@ -47,6 +47,9 @@ public sealed record IdleBreakdown
     /// <summary>Cost of "loaded but idle" in the requested currency.</summary>
     public double IdleLoadedCost { get; init; }
 
+    /// <summary>The same cost per currency, for a period in which the currency was changed.</summary>
+    public IReadOnlyDictionary<string, double> IdleLoadedCosts { get; init; } = new Dictionary<string, double>();
+
     public bool HasData => ActiveWh > 0 || IdleLoadedWh > 0 || IdleEmptyWh > 0;
 
     /// <summary>
@@ -70,6 +73,8 @@ public sealed record IdleBreakdown
             IdleEmptyWh = emptyWh,
             IdleLoadedWatts = loadedSeconds > 0 ? loadedWh * 3600 / loadedSeconds : null,
             IdleEmptyWatts = emptySeconds > 0 ? emptyWh * 3600 / emptySeconds : null,
+            IdleLoadedCosts = segments.Where(s => s.IdleLoadedWh > 0).GroupBy(s => s.Currency)
+                .ToDictionary(g => g.Key, g => g.Sum(s => s.IdleLoadedWh / 1000.0 * s.PricePerKwh)),
             IdleLoadedCost = segments.Where(s => s.Currency == currency).Sum(s => s.IdleLoadedWh / 1000.0 * s.PricePerKwh),
         };
     }

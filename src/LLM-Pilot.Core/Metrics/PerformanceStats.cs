@@ -186,7 +186,7 @@ public static class PerformanceStats
     public static string Describe(PerformanceSummary s, string unit)
     {
         if (s is null || s.N == 0) return $"n/a (n=0)";
-        string F(double? v) => v is double d ? d.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "n/a";
-        return $"n={s.N} · p50 {F(s.P50)} {unit} · p95 {F(s.P95)} {unit} · avg {F(s.Mean)} {unit} · σ {F(s.StdDev)} {unit} · min {F(s.Min)} / max {F(s.Max)} {unit}";
+        string F(double? v) => Formatting.Format.Number(v, "0.##");
+        return $"n={s.N} · p50 {F(s.P50)} {unit} · p95 {F(s.P95)} {unit} · Ø {F(s.Mean)} {unit} · σ {F(s.StdDev)} {unit} · min {F(s.Min)} / max {F(s.Max)} {unit}";
     }
 }

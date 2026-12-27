@@ -18,13 +18,16 @@ public class SettingsWindowTests
         return File.ReadAllText(Path.Combine(dir!.FullName, "src", "LLM-Pilot", file));
     }
 
-    [Fact]
-    public void Every_text_of_the_settings_window_has_a_translation()
+    [Theory]
+    [InlineData("SettingsWindow.xaml")]
+    [InlineData("MainWindow.xaml")]
+    public void Every_text_of_a_window_has_a_translation(string file)
     {
-        var texts = Regex.Matches(Source("SettingsWindow.xaml"), @"\b(?:Text|Content|Header|ToolTip|Title)=""([^""{]+)""")
+        var sameInEveryLanguage = new[] { "LLM-PILOT", "GPU", "CPU", "RAM", "n/a" };
+        var texts = Regex.Matches(Source(file), @"\b(?:Text|Content|Header|ToolTip|Title|Label)=""([^""{]+)""")
             .Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
         Assert.True(texts.Count > 30);
-        Assert.Empty(texts.Where(t => !Strings.IsKnown(t)));
+        Assert.Empty(texts.Except(sameInEveryLanguage).Where(t => !Strings.IsKnown(t)));
     }
 
     /// <summary>A StaticResource style keeps the dark brushes after the change to the light theme.</summary>

@@ -1,7 +1,6 @@
 <Window x:Class="LLM_Pilot.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         Title="Settings" Width="560" Height="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -12,12 +11,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/Themes/Dark.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <!-- MB03: selectable backend types. Only "ollama" is supported; anything else stays N. -->
-            <x:Array x:Key="BackendKindItems" Type="sys:String">
-                <sys:String>ollama</sys:String>
-                <sys:String>lm-studio</sys:String>
-                <sys:String>llama.cpp</sys:String>
-            </x:Array>
             <Style x:Key="CenteredCellText" TargetType="TextBlock">
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Setter Property="Margin" Value="4,0"/>
@@ -46,18 +39,11 @@
                         <DataGrid x:Name="BackendsGrid" AutoGenerateColumns="False" CanUserAddRows="False"
                                   CanUserDeleteRows="False" HeadersVisibility="Column" MaxHeight="170"
                                   Style="{DynamicResource DataGridStyle}" IsReadOnly="False"
-                                  SelectionMode="Single" SelectionUnit="FullRow"
-                                  MouseDoubleClick="BackendsGrid_MouseDoubleClick">
+                                  SelectionMode="Single" SelectionUnit="FullRow">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="120" ElementStyle="{StaticResource CenteredCellText}"/>
-                                <DataGridTemplateColumn Header="Type" Width="130">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <ComboBox ItemsSource="{Binding Source={StaticResource BackendKindItems}}"
-                                                      SelectedItem="{Binding Kind, UpdateSourceTrigger=PropertyChanged}"/>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
+                                <!-- Read-only: only Ollama is supported, so there is nothing to choose. -->
+                                <DataGridTextColumn Header="Type" Binding="{Binding Kind, Mode=OneWay}" IsReadOnly="True" Width="90" ElementStyle="{StaticResource CenteredCellText}"/>
                                 <DataGridTextColumn Header="Endpoint" Binding="{Binding Endpoint, UpdateSourceTrigger=PropertyChanged}" Width="*" ElementStyle="{StaticResource CenteredCellText}"/>
                                 <DataGridTemplateColumn Header="Active" Width="70">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -74,7 +60,7 @@
                             <Button x:Name="RemoveBackendButton" Content="Remove" Margin="8,0,0,0" Padding="10,4" Click="RemoveBackend_Click"/>
                             <Button x:Name="TestButton" Content="Test connection" Margin="8,0,0,0" Padding="10,4" Click="TestConnection_Click"/>
                         </StackPanel>
-                        <TextBlock Text="An unsupported backend type is reported as N; it is never mapped onto Ollama. Values keep their backend source." Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                        <TextBlock Text="Only Ollama is supported. An entry of another type from an older configuration delivers no values. Test connection checks the marked row." Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                         <TextBlock x:Name="ConnectionTestText" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                         <TextBlock x:Name="DefaultKeepAliveLabel" Text="Default keep-alive (e.g. 5m, 30s, 1h)" Margin="0,10,0,4" Foreground="{DynamicResource MutedBrush}"/>
                         <TextBox x:Name="KeepAliveBox" Width="140" HorizontalAlignment="Left" Padding="4,3" VerticalContentAlignment="Center"/>

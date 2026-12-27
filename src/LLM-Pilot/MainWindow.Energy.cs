@@ -73,7 +73,7 @@ public partial class MainWindow
         _systemPowerProblem = null;
         if (_config.HomeAssistantUrl.Length == 0 || _config.HomeAssistantEntity.Length == 0) return;
         var token = TokenProtector.Unprotect(_config.HomeAssistantTokenProtected);
-        if (token.Length == 0) { _systemPowerProblem = Strings.Get("access token missing"); return; }
+        if (token.Length == 0) { _systemPowerProblem = "access token missing"; return; }
         try
         {
             _systemPower = new SystemPowerMonitor(new HomeAssistantPowerMeter(_config.HomeAssistantUrl, _config.HomeAssistantEntity, token));
@@ -141,6 +141,11 @@ public partial class MainWindow
 
     private string Money(double? value) => value is double v ? Format.Number(v, "0.00") + " " + _config.Currency : Format.Na;
 
+    /// <summary>Amounts of several currencies side by side; they are never added up.</summary>
+    private string Money(IReadOnlyDictionary<string, double> costs) => costs.Count == 0 ? Money(0)
+        : string.Join(" + ", costs.OrderBy(c => c.Key == _config.Currency ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal)
+            .Select(c => $"{Format.Number(c.Value, "0.00")} {c.Key}"));
+
     private void RenderEnergy()
     {
         if (_energy is null) return;
@@ -185,12 +190,13 @@ public partial class MainWindow
         var basis = Strings.Get(forecast.WholePc ? "whole PC" : "GPU only");
 
         TileMonth.Label = Strings.Get("This month");
-        TileMonth.Value = Money(forecast.CostSoFar);
+        TileMonth.Value = forecast.CostSoFar is null ? Format.Na : Money(forecast.CostsSoFar);
+        var mixed = forecast.CostsSoFar.Keys.Any(c => c != _config.Currency);
         TileMonth.Detail = $"{EnergyMonitor.FormatEnergy(forecast.WhSoFar)} · {basis}";
 
         TileForecast.Label = Strings.Get("Forecast for the month");
         TileForecast.Value = Money(forecast.ProjectedCost);
-        TileForecast.Detail = forecast.ProjectedCost is null ? Strings.Get("needs one day of data") : basis;
+        TileForecast.Detail = mixed ? Strings.Get("currency changed this month") : forecast.ProjectedCost is null ? Strings.Get("needs one day of data") : basis;
 
         TileBudget.Label = Strings.Get("Budget");
         if (_config.MonthlyBudget <= 0)
@@ -200,7 +206,7 @@ public partial class MainWindow
         }
         else
         {
-            TileBudget.Value = forecast.CostSoFar is double cost ? Fmt.Rate(cost / _config.MonthlyBudget) : Format.Na;
+            TileBudget.Value = !mixed && forecast.CostSoFar is double cost ? Fmt.Rate(cost / _config.MonthlyBudget) : Format.Na;
             TileBudget.Detail = Strings.Get("of") + " " + Money(_config.MonthlyBudget) +
                 (forecast.ProjectedCost > _config.MonthlyBudget ? " · " + Strings.Get("forecast exceeds the budget") : "");
         }
@@ -211,7 +217,7 @@ public partial class MainWindow
         var month = CurrentPeriod(EnergyPeriod.Month);
         var idle = IdleBreakdown.From(month is null ? null : new[] { month }, _config.Currency);
         TileIdle.Label = Strings.Get("Loaded but idle (month)");
-        TileIdle.Value = idle.HasData ? Money(idle.IdleLoadedCost) : Format.Na;
+        TileIdle.Value = idle.HasData ? Money(idle.IdleLoadedCosts) : Format.Na;
         TileIdle.Detail = $"Ø {Fmt.Watts(idle.IdleLoadedWatts)} · {Strings.Get("without a model")} Ø {Fmt.Watts(idle.IdleEmptyWatts)}";
 
         var lines = new List<string>();
@@ -236,14 +242,15 @@ public partial class MainWindow
         var segments = today?.PriceSegments.Where(s => s.SystemWh is not null).ToList();
         if (segments is { Count: > 0 })
         {
-            TilePc.Value = Money(segments.Where(s => s.Currency == _config.Currency).Sum(s => s.SystemWh!.Value / 1000.0 * s.PricePerKwh));
+            TilePc.Value = Money(segments.GroupBy(s => s.Currency)
+                .ToDictionary(g => g.Key, g => g.Sum(s => s.SystemWh!.Value / 1000.0 * s.PricePerKwh)));
             TilePc.Detail = EnergyMonitor.FormatEnergy(segments.Sum(s => s.SystemWh!.Value));
         }
         else { TilePc.Value = "–"; TilePc.Detail = ""; }
 
         var problem = _systemPowerProblem ?? _systemPower?.Latest.Error;
         var watts = _systemPower?.Latest.Watts;
-        var state = problem is not null ? "Home Assistant: " + problem
+        var state = problem is not null ? "Home Assistant: " + Strings.Message(problem)
             : watts is not null ? Strings.Get("now") + " " + Fmt.Watts(watts)
             : _systemPower is null ? Strings.Get("metering plug can be set in Settings") : "";
         TilePc.Detail = string.Join(" · ", new[] { TilePc.Detail, state }.Where(t => t.Length > 0));
@@ -267,9 +274,10 @@ public partial class MainWindow
         EfficiencyText.Text = measured.Requests == 0
             ? Strings.Get("Cost per request: start a probe or a benchmark in Analytics to measure it.")
             : $"{Strings.Get("Own requests")} (n={measured.Requests}, {Strings.Get(measured.NetWh is null ? "including idle" : "without idle")}): " +
-              $"{eff.FormatWhPerRequest()} · {eff.FormatWhPer1kTokens()} · {eff.FormatCostPer1mTokens()}";
-        var caveat = EnergyEfficiencyCalculator.ForeignLoadCaveat(SafeComputeProcesses(), ownPid: Environment.ProcessId);
-        EfficiencyCaveatText.Text = caveat is null || measured.Requests == 0 ? "" : Strings.Get("caveat: other processes hold GPU memory") + ": " + caveat;
+              $"{Format.Number(eff.WhPerRequest, "0.000")} Wh {Strings.Get("per request")} · {Format.Number(eff.WhPer1kTokens, "0.000")} Wh/1k tokens · " +
+              $"{Fmt.Price(eff.CostPer1mTokens, eff.Currency)}/1M tokens";
+        var others = EnergyEfficiencyCalculator.ForeignProcesses(SafeComputeProcesses(), ownPid: Environment.ProcessId);
+        EfficiencyCaveatText.Text = others.Count == 0 || measured.Requests == 0 ? "" : Strings.Get("caveat: other processes hold GPU memory") + ": " + string.Join(", ", others);
         EfficiencyCaveatText.Visibility = EfficiencyCaveatText.Text.Length == 0
             ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
     }
@@ -295,7 +303,7 @@ public partial class MainWindow
             SetLimit = watts => _hardware.SetPowerLimit(0, watts),
             Request = token => client.GenerateStreamAsync(model, PowerLimitSweep.Prompt, PowerLimitSweep.MaxTokens, token, parameters),
             EnergyBetween = (start, end) => _energy?.EnergyBetween(start, end),
-            Progress = new Progress<string>(s => BenchmarkStatusText.Text = Strings.Get("Power limit") + ": " + s),
+            Progress = new Progress<string>(s => BenchmarkStatusText.Text = Strings.Get("Power limit") + ": " + Strings.Message(s)),
         };
         using var fast = _hardware.BoostSampling();
         var result = await System.Threading.Tasks.Task.Run(() => sweep.RunAsync(ct));
@@ -313,7 +321,7 @@ public partial class MainWindow
         if (result.NeedsAdmin)
             lines.Add(Strings.Get("Windows only allows administrators to change the power limit. Exit LLM-PILOT and start it with \"Run as administrator\" for this measurement."));
         else if (result.Error is not null)
-            lines.Add(Strings.Get("Ended early") + ": " + result.Error);
+            lines.Add(Strings.Get("Ended early") + ": " + Strings.Message(result.Error));
         if (!result.Restored)
             lines.Add(Strings.Get("The original power limit could not be restored. Restart the PC to reset it."));
         BenchmarkSummaryText.Text = string.Join(Environment.NewLine, lines);

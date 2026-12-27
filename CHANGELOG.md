@@ -7,6 +7,13 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ### Added
 - The settings window shows the installed version at the top right.
+- Size and position of the main window are remembered.
+
+### Changed
+- Loaded models have a background of their own and bold text; before they looked like every second row.
+- The title bar follows the dark theme.
+- LM Studio and llama.cpp can no longer be chosen as a backend, because only Ollama is supported.
+- "Test connection" checks the marked row and names the address. A double click only edits the row.
 
 ### Fixed
 - Drop-downs: the selected value became unreadable under the mouse, and the marked entry of an open list was white on
@@ -20,6 +27,13 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - The active navigation tab had no coloured border.
 - White double frames around the groups of the settings window in the dark theme.
 - A long error message pushed the Save button out of the settings window.
+- With autostart on, every start reported that the autostart entry had been changed.
+- After a change of the currency the cost charts added both currencies into one number. Amounts are now kept apart; a
+  month with two currencies has no forecast.
+- Many texts stayed English in the German interface: tray menu, status lines, charts, analytics, diagnostics, tool tips.
+- Some energy and cost values ignored the number format of the chosen language.
+- Cut off in German: the button that unloads all models and several column headers. Horizontal scroll bars were unusable.
+- Closing the window with "minimize to tray" switched off could end in an error instead of a clean exit.
 
 ## [1.2.0] - 2026-12-23
 

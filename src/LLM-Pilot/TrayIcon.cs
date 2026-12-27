@@ -16,11 +16,17 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(Action open, Action showCompact, Action exit, string title = "LLM-PILOT", Action? settings = null)
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Open dashboard", null, (_, _) => open());
-        menu.Items.Add("Show status", null, (_, _) => showCompact());
-        if (settings is not null) menu.Items.Add("Settings…", null, (_, _) => settings());
+        menu.Items.Add(Item("Open dashboard", open));
+        menu.Items.Add(Item("Show status", showCompact));
+        if (settings is not null) menu.Items.Add(Item("Settings", settings));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => exit());
+        menu.Items.Add(Item("Exit", exit));
+        // Translated on every opening, so that a changed language needs no restart.
+        menu.Opening += (_, _) =>
+        {
+            foreach (ToolStripItem item in menu.Items)
+                if (item.Tag is string key) item.Text = Strings.Get(key);
+        };
 
         _icon = new NotifyIcon
         {
@@ -36,6 +42,9 @@ internal sealed class TrayIcon : IDisposable
             if (e.Button == WinForms.MouseButtons.Left) showCompact();
         };
     }
+
+    private static ToolStripMenuItem Item(string key, Action action)
+        => new(Strings.Get(key), null, (_, _) => action()) { Tag = key };
 
     /// <summary>Application icon from the WPF resources, scaled to the tray size.</summary>
     private static Icon LoadIcon()
