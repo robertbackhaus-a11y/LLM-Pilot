@@ -93,6 +93,7 @@ public partial class App : Application
         };
 
         _tray = new TrayIcon(ShowWindow, ShowCompact, ExitApp, "LLM-PILOT", OpenSettings);
+        _window.AlertRaised += text => _tray?.ShowWarning(text);
         _tray.SetText(StatusText());
 
         // Tray tooltip carries the configured live metric (GPU / VRAM / temperature / power / Ollama).

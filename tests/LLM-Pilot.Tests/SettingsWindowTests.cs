@@ -27,6 +27,7 @@ public class SettingsWindowTests
         var texts = Regex.Matches(Source(file), @"\b(?:Text|Content|Header|ToolTip|Title|Label)=""([^""{]+)""")
             .Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
         Assert.True(texts.Count > 30);
+        texts.RemoveAll(t => t.All(c => c is >= '\uE000' and <= '\uF8FF')); // icon glyphs, not texts
         Assert.Empty(texts.Except(sameInEveryLanguage).Where(t => !Strings.IsKnown(t)));
     }
 

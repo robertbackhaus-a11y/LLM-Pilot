@@ -167,6 +167,7 @@ public partial class MainWindow : Window
             _net?.Stop();
             StopBackendMonitors();
             _benchmarkCts?.Cancel();
+            _pull?.Cancel();
             // The process may end before a cancelled measurement gets to restore the limit itself.
             PowerLimitSweep.RestorePending(watts => _hardware.SetPowerLimit(0, watts));
             _systemPower?.Dispose();
@@ -854,7 +855,7 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(status, _lastStatus))
         {
             _lastStatus = status;
-            ReplaceRows(_models, BuildModelRows(status));
+            UpdateModelRows(status);
             LoadedSummaryText.Text = status.Loaded.Count == 0
                 ? Strings.Get("No model is loaded.")
                 : Strings.Get("{0} loaded", status.Loaded.Count) + " · " + Strings.Get("{0} of {1} VRAM used by models", Fmt.Bytes(status.TotalVramBytes),
@@ -1008,6 +1009,8 @@ public partial class MainWindow : Window
             catch { /* persistence must never break the UI */ }
         }
 
+        CheckAlerts(findings);
+
         // Replace only rows that changed, so that the table stays current without losing its scroll position.
         while (_diagnosticRows.Count > findings.Count) _diagnosticRows.RemoveAt(_diagnosticRows.Count - 1);
         for (int i = 0; i < findings.Count; i++)
@@ -1133,6 +1136,7 @@ public partial class MainWindow : Window
             _energy.PricePerKwh = _config.PowerPricePerKwh;
             _energy.Currency = _config.Currency; // cost labels follow the configured currency
         }
+        _diagnostics.Thresholds.FromConfig(_config);
         // EC04: a price change applies to energy recorded from now on; persisted entries keep their price.
         ApplyEnergySettings();
         if (previousBackends != BackendKey(_config))
@@ -1150,6 +1154,7 @@ public partial class MainWindow : Window
         _longHistoryRenderedAt = default;
         if (!string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal))
         {
+            _outage.Reset(DateTimeOffset.Now);
             _ollama.SetEndpoint(_config.OllamaEndpoint);
             _ollama.RefreshAsync();
         }
@@ -1194,6 +1199,7 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
         await RunServerActionAsync("Stopping the Ollama server...", endpoint => _server.StopAsync(endpoint));
+        _outage.Reset(DateTimeOffset.Now); // stopped on purpose
     }
 
     private async Task RunServerActionAsync(string progress, Func<string, Task<LLM_Pilot.Core.Ollama.OllamaServerResult>> action)

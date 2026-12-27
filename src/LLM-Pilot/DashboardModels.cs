@@ -54,15 +54,33 @@ public sealed class ModelRow
     /// <summary>Model identifier used for the load/unload actions.</summary>
     public string Name { get; }
 
+    public OllamaInstalledModel? Installed => _installed;
+
+    /// <summary>Expected VRAM of a model that is not loaded; null while unknown.</summary>
+    public VramEstimate? Estimate { get; set; }
+
+    public string UpdateTip => Strings.Get("Update this model");
+    public string DeleteTip => Strings.Get("Delete model");
+
+    public string? EstimateTooltip => Estimate is not { } e ? null
+        : string.Format(Strings.Get("vram.detail"), Fmt.Count(e.ContextTokens), Fmt.Bytes(e.WeightBytes), Fmt.Bytes(e.ContextBytes),
+              Fmt.Bytes(VramEstimate.WorkingBytes), Math.Round(e.AvailableBytes / 1073741824.0) + " GiB")
+          + (e.Fit == VramFit.TooLarge ? Environment.NewLine + Strings.Get("vram.partial") : "")
+          + (e.LargestContext > 0 ? Environment.NewLine + string.Format(Strings.Get("vram.largest"), Fmt.Count(e.LargestContext / 1024 * 1024)) : "");
+
+    /// <summary>Everything the row shows, to notice a change.</summary>
+    public string Signature => string.Join("|", DisplayName, StateText, SizeText, VramText, CpuShareText, QuantText, ParamText, ContextText,
+        ModifiedText, ExpiresText, EstimateTooltip);
+
     public bool IsLoaded => _loaded is not null;
     public bool IsInstalled => _installed is not null;
 
     public string DisplayName => _loaded?.DisplayName ?? _installed?.DisplayName ?? Name;
-    public string StateText => IsLoaded ? Strings.Get("loaded") : Strings.Get("not loaded");
+    public string StateText => Strings.Get(IsLoaded ? "loaded" : Estimate is { } e ? "vram." + e.Fit : "not loaded");
     public string SizeText => _loaded is not null ? Fmt.Bytes(_loaded.Size) : Fmt.Bytes(_installed?.Size);
 
-    /// <summary>VRAM occupied by this model; "-" while the model is not resident.</summary>
-    public string VramText => _loaded is not null ? Fmt.Bytes(_loaded.SizeVram) : "-";
+    /// <summary>VRAM occupied by this model, or the estimate ("≈") while it is not resident.</summary>
+    public string VramText => _loaded is not null ? Fmt.Bytes(_loaded.SizeVram) : Estimate is { } e ? "≈ " + Fmt.Bytes(e.TotalBytes) : "-";
 
     /// <summary>Part of the model that did not fit into VRAM and runs on the CPU; "-" while it is not resident.</summary>
     public string CpuShareText => _loaded is null ? "-" : Fmt.Pct(_loaded.CpuShare * 100);

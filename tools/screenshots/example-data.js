@@ -27,9 +27,17 @@ function server() {
         if (req.url === '/api/version') return json(res, { version: '0.40.21' });
         if (req.url === '/api/tags') return json(res, { models: installed });
         if (req.url === '/api/ps') return json(res, { models: loaded.map(m => ({ ...m, expires_at: new Date(Date.now() + 1.2e6).toISOString() })) });
-        if (req.url !== '/api/generate') { res.statusCode = 404; return res.end(); }
+        if (!['/api/generate', '/api/show', '/api/pull'].includes(req.url)) { res.statusCode = 404; return res.end(); }
         let body = '';
         req.on('data', d => body += d).on('end', () => {
+            if (req.url === '/api/show') return json(res, { capabilities: ['completion'], model_info: { 'general.architecture': 'x', 'x.block_count': 40,
+                'x.attention.head_count': 32, 'x.attention.head_count_kv': 8, 'x.embedding_length': 4096, 'x.context_length': 131072 } });
+            if (req.url === '/api/pull') {
+                const total = Math.round(8.6 * GiB);
+                let completed = 0.4 * total;
+                const timer = setInterval(() => res.write(JSON.stringify({ status: 'pulling a1b2', digest: 'sha256:a1b2', total, completed: Math.round(completed += total / 2000) }) + '\n'), 100);
+                return res.on('close', () => clearInterval(timer));
+            }
             const request = JSON.parse(body), speed = request.model.includes('24b') ? 21.7 : 118.4, tokens = 64;
             const result = {
                 model: request.model, response: '', done: true, done_reason: 'stop', load_duration: 21e6, prompt_eval_count: 26,

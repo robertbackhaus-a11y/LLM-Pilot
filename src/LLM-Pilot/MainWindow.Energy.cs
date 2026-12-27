@@ -185,8 +185,7 @@ public partial class MainWindow
 
     private void RenderMonth(DateTimeOffset now)
     {
-        var forecast = MonthForecast.Compute(_energyHistory?.Document, now, _config.Currency, wholePc: true);
-        if (forecast.CostSoFar is null) forecast = MonthForecast.Compute(_energyHistory?.Document, now, _config.Currency, wholePc: false);
+        var forecast = CurrentMonth(now);
         var basis = Strings.Get(forecast.WholePc ? "whole PC" : "GPU only");
 
         TileMonth.Label = Strings.Get("This month");

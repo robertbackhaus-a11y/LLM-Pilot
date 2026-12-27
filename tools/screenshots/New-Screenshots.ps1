@@ -93,7 +93,9 @@ try {
     Save 'analytics'
     Press 'DiagnosticsButton'; Save 'diagnostics'
     Press 'EnergyButton'; Save 'energy'
-    Press 'BackendsButton'; Save 'backends'
+    Press 'BackendsButton'
+    (Find 'PullModelBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('phi4:14b')
+    Press 'PullButton'; Save 'backends'; Press 'PullCancelButton'
     Press 'OverviewButton'
     while ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() % 40 -ne 10) { Start-Sleep -Milliseconds 200 } # while the example GPU computes
     Save 'overview'

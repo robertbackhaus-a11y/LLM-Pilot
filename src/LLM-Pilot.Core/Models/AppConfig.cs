@@ -161,6 +161,15 @@ public sealed class AppConfig
     /// <summary>How many days of hourly averages are kept (1..730).</summary>
     public int MetricHistoryRetentionDays { get; set; } = 90;
 
+    // ---- Windows notifications; the limits are the diagnostic thresholds below ----
+    public bool AlertTemperature { get; set; } = true;
+    public bool AlertVram { get; set; } = true;
+    public bool AlertOutage { get; set; } = true;
+    /// <summary>Only has an effect together with <see cref="MonthlyBudget"/>.</summary>
+    public bool AlertBudget { get; set; } = true;
+    /// <summary>Month, budget and level of the last budget notification, so that a restart does not repeat it.</summary>
+    public string BudgetAlertShown { get; set; } = "";
+
     // ---- v0.9.0 runtime diagnostics (DG02/DG03) ----
     /// <summary>Mean GPU utilisation over the window above which compute is called a bottleneck.</summary>
     public double DiagnosticGpuUtilizationHighPercent { get; set; } = 90;

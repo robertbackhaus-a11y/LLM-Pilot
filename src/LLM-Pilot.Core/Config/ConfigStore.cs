@@ -58,6 +58,7 @@ public static class ConfigStore
         c.HomeAssistantUrl = (c.HomeAssistantUrl ?? "").Trim().TrimEnd('/');
         c.HomeAssistantEntity = (c.HomeAssistantEntity ?? "").Trim();
         c.HomeAssistantTokenProtected ??= "";
+        c.BudgetAlertShown ??= "";
         // EC03: retention days are clamped to a sane range; 0 means "keep everything".
         c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
         c.MetricHistoryRetentionDays = Math.Clamp(c.MetricHistoryRetentionDays, 1, 730);

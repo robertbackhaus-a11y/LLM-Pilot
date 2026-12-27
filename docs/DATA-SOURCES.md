@@ -819,6 +819,7 @@ Eine v0.9.x-Datei (inkl. v0.8.0-Herkunft) wird damit ohne Exception gelesen; kei
 | RAM der Ollama-Prozesse | Working Set und Private Bytes von Server und Runnern | Ist ein Prozess nicht lesbar, bleibt die Summe leer |
 | Auslagerungsdatei | `EnumPageFilesW` | - |
 | Lesetempo Modelllaufwerk | `IOCTL_DISK_PERFORMANCE`, Differenz zweier Abfragen | Enthaelt Zugriffe aller Programme; Netzlaufwerke: **N** |
+| VRAM-Schaetzung vor dem Laden | Dateigroesse aus `/api/tags`, Schichten, Koepfe und Kontext aus `POST /api/show`, freier VRAM aus NVML; Formel wie `PredictServerVRAM` in Ollama 0.40.26 plus 0,5 GiB pauschal | Grobe Obergrenze. Kontext aus der Ollama-Desktop-App ist nicht lesbar, dann gilt Ollamas Standardwert. Entfernte Server: **N** |
 | Board-Temperatur | `Win32_PerfRawData_Counters_ThermalZoneInformation` | ACPI-Zone, nicht die CPU-Kerntemperatur; viele Desktop-Boards melden keine |
 
 Der Langzeitverlauf (`%APPDATA%\LLM-Pilot\metric-history.json`) speichert je Stunde und Wert den zeitgewichteten

@@ -16,6 +16,9 @@
             <Style x:Key="ModelNameCellStyle" TargetType="DataGridCell">
                 <Setter Property="ToolTip" Value="{Binding DisplayName}"/>
             </Style>
+            <Style x:Key="EstimateCellStyle" TargetType="DataGridCell">
+                <Setter Property="ToolTip" Value="{Binding EstimateTooltip}"/>
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -133,6 +136,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <!-- The button is docked before the summary, so a long summary wraps instead of cutting it off. -->
                     <DockPanel Grid.Row="0">
@@ -142,7 +146,20 @@
                         <TextBlock x:Name="LoadedSummaryText" Margin="12,3,12,3" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                     </DockPanel>
-                    <DataGrid x:Name="ModelGrid" Grid.Row="1" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
+                    <DockPanel Grid.Row="1" Margin="{StaticResource CardGapTight}">
+                        <TextBlock DockPanel.Dock="Left" Text="Download model" VerticalAlignment="Center"/>
+                        <TextBox x:Name="PullModelBox" DockPanel.Dock="Left" Margin="8,0,0,0" Width="220" VerticalContentAlignment="Center"
+                                 KeyDown="PullModelBox_KeyDown" ToolTip="Model name as listed on ollama.com/library, for example qwen3:8b"/>
+                        <Button x:Name="PullButton" DockPanel.Dock="Left" Margin="8,0,0,0" Content="Download" Click="Pull_Click"/>
+                        <Button x:Name="PullCancelButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="Cancel download" Click="PullCancel_Click"
+                                Visibility="Collapsed"/>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="PullStatusText" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                            <ProgressBar x:Name="PullProgressBar" Height="6" Margin="0,3,0,0" Visibility="Collapsed" BorderThickness="0"
+                                         Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource BorderBrush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DataGrid x:Name="ModelGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="True"
                               Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
                               GridLinesVisibility="Horizontal" Style="{DynamicResource DataGridStyle}">
@@ -162,16 +179,16 @@
                                  a fixed width so the name column stays readable. -->
                             <DataGridTextColumn Header="Model" Binding="{Binding DisplayName}" Width="2*" MinWidth="150"
                                                   CellStyle="{StaticResource ModelNameCellStyle}"/>
-                            <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="110" MinWidth="95"/>
-                            <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="80"/>
-                            <DataGridTextColumn Header="VRAM" Binding="{Binding VramText}" Width="80"/>
+                            <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="135" MinWidth="120" CellStyle="{StaticResource EstimateCellStyle}"/>
+                            <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="75"/>
+                            <DataGridTextColumn Header="VRAM" Binding="{Binding VramText}" Width="85" CellStyle="{StaticResource EstimateCellStyle}"/>
                             <DataGridTextColumn Header="On CPU" Binding="{Binding CpuShareText}" Width="80"/>
                             <DataGridTextColumn Header="Quant" Binding="{Binding QuantText}" Width="80"/>
                             <DataGridTextColumn Header="Params" Binding="{Binding ParamText}" Width="80"/>
                             <DataGridTextColumn Header="Context" Binding="{Binding ContextText}" Width="80"/>
                             <DataGridTextColumn Header="Expires" Binding="{Binding ExpiresText}" Width="70"/>
                             <DataGridTextColumn Header="Modified" Binding="{Binding ModifiedText}" Width="120"/>
-                            <DataGridTemplateColumn Header="" Width="130">
+                            <DataGridTemplateColumn Header="" Width="165">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
@@ -179,13 +196,17 @@
                                                     Visibility="{Binding LoadVisibility}"/>
                                             <Button Content="{Binding UnloadText}" Margin="4,0,0,0" Padding="6,1" Click="Unload_Click" Tag="{Binding Name}"
                                                     Visibility="{Binding UnloadVisibility}"/>
+                                            <Button Content="&#xE72C;" FontFamily="Segoe MDL2 Assets" Margin="4,0,0,0" Padding="6,1" Click="UpdateModel_Click"
+                                                    Tag="{Binding Name}" ToolTip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateTip}"/>
+                                            <Button Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" Margin="4,0,0,0" Padding="6,1" Click="DeleteModel_Click"
+                                                    Tag="{Binding Name}" ToolTip="{Binding DeleteTip}" AutomationProperties.Name="{Binding DeleteTip}"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <TextBlock x:Name="VramFreedText" Grid.Row="2" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap"
+                    <TextBlock x:Name="VramFreedText" Grid.Row="3" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap"
                                Foreground="{DynamicResource MutedBrush}"/>
                 </Grid>
             </Border>
