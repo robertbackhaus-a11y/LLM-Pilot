@@ -7,15 +7,31 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ### Added
 - The settings window shows the installed version at the top right.
+- **Windows notifications** when the GPU is too hot, the VRAM is almost full, Ollama stops responding, or 80 % and 100 % of
+  the monthly budget are used. Each one can be switched off in the settings, where the two limits can be changed too. A
+  lasting condition is reported once, and stopping the server with the button is not reported.
+- **Download, update and delete models** in the Backends view, with progress and cancel. A cancelled download continues
+  where it stopped.
+- **VRAM estimate before loading**: the model table shows whether a model fits, fits after unloading others, or is too
+  large, and how much context still fits.
 - Size and position of the main window are remembered.
 
 ### Changed
 - Loaded models have a background of their own and bold text; before they looked like every second row.
 - The title bar follows the dark theme.
 - LM Studio and llama.cpp can no longer be chosen as a backend, because only Ollama is supported.
+- Less work in the background: only the visible view is drawn, nothing is drawn while the window is hidden, and the
+  active Ollama server is asked once per interval instead of twice.
 - "Test connection" checks the marked row and names the address. A double click only edits the row.
 
 ### Fixed
+- LLM-PILOT ended when an Ollama server did not answer a load or unload request in time.
+- The window froze for some seconds at the start when a server could not be reached.
+- "Unload all" did not say how many models were unloaded.
+- The request table showed the time of the last redraw instead of the time of the request, and was rebuilt all the time
+  after more than 50 requests.
+- After a change of the active backend, model changes were still assigned to the previous one.
+- Loading a model from the dashboard failed: Ollama refuses the format in which the keep-alive time was sent.
 - Drop-downs: the selected value became unreadable under the mouse, and the marked entry of an open list was white on
   a pale background.
 - The currency field was always empty and could not be edited. It is now a list; a code from the configuration file

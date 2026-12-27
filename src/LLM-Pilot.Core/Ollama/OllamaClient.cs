@@ -19,7 +19,7 @@ public sealed record OllamaActionResult(bool Success, string Message)
 /// Endpoints used (all verified against Ollama 0.40.21, see docs/ANALYSIS.md):
 /// GET /api/version, GET /api/tags, GET /api/ps, POST /api/generate (keep_alive 0 = unload).
 /// </summary>
-public sealed class OllamaClient : IDisposable
+public sealed partial class OllamaClient : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;
@@ -159,7 +159,7 @@ public sealed class OllamaClient : IDisposable
                 return OllamaActionResult.Fail($"HTTP {(int)response.StatusCode}: {Trim(body)}");
             return OllamaActionResult.Ok($"Unloaded '{model}'.");
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return OllamaActionResult.Fail(Describe(ex));
@@ -181,7 +181,8 @@ public sealed class OllamaClient : IDisposable
             var payload = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 model,
-                keep_alive = keepAlive.ToString(),
+                // Seconds as a number: Ollama refuses the .NET text form "00:05:00" as an invalid duration.
+                keep_alive = keepAlive.TotalSeconds,
                 prompt = "",
                 stream = false,
                 options = new { num_predict = 0 },
@@ -194,7 +195,7 @@ public sealed class OllamaClient : IDisposable
                 return OllamaActionResult.Fail($"HTTP {(int)response.StatusCode}: {Trim(body)}");
             return OllamaActionResult.Ok($"Loaded '{model}' (keep-alive {keepAlive.TotalSeconds}s). Verify in /api/ps.");
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return OllamaActionResult.Fail(Describe(ex));

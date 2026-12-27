@@ -60,6 +60,12 @@ public partial class SettingsWindow : Window
         HomeAssistantUrlBox.Text = _working.HomeAssistantUrl;
         HomeAssistantEntityBox.Text = _working.HomeAssistantEntity;
         EnergyHistoryRetentionBox.Text = _working.EnergyHistoryRetentionDays.ToString(CultureInfo.InvariantCulture);
+        AlertTemperatureCheck.IsChecked = _working.AlertTemperature;
+        AlertVramCheck.IsChecked = _working.AlertVram;
+        AlertOutageCheck.IsChecked = _working.AlertOutage;
+        AlertBudgetCheck.IsChecked = _working.AlertBudget;
+        TemperatureLimitBox.Text = LLM_Pilot.Core.Formatting.Format.Number(_working.DiagnosticTemperatureHighCelsius, "0.#");
+        VramLimitBox.Text = LLM_Pilot.Core.Formatting.Format.Number(_working.DiagnosticVramHighPercent, "0.#");
         ShowOwnConnectionsCheck.IsChecked = _working.ShowOwnConnections;
         ShowNonEstablishedCheck.IsChecked = _working.ShowNonEstablishedConnections;
         StartMinimizedCheck.IsChecked = _working.StartMinimized;
@@ -224,6 +230,12 @@ public partial class SettingsWindow : Window
         // EC05: the price is a user-editable setting; it must be written back, not only validated.
         _working.PowerPricePerKwh = ParsePrice(PriceBox.Text, _working.PowerPricePerKwh);
         _working.MonthlyBudget = ParsePrice(BudgetBox.Text, _working.MonthlyBudget);
+        _working.AlertTemperature = AlertTemperatureCheck.IsChecked == true;
+        _working.AlertVram = AlertVramCheck.IsChecked == true;
+        _working.AlertOutage = AlertOutageCheck.IsChecked == true;
+        _working.AlertBudget = AlertBudgetCheck.IsChecked == true;
+        _working.DiagnosticTemperatureHighCelsius = ParsePrice(TemperatureLimitBox.Text, _working.DiagnosticTemperatureHighCelsius);
+        _working.DiagnosticVramHighPercent = ParsePrice(VramLimitBox.Text, _working.DiagnosticVramHighPercent);
         _working.OffPeakEnabled = OffPeakCheck.IsChecked == true;
         _working.OffPeakPricePerKwh = ParsePrice(OffPeakPriceBox.Text, _working.OffPeakPricePerKwh);
         _working.OffPeakStart = OffPeakStartBox.Text.Trim();
@@ -277,6 +289,10 @@ public partial class SettingsWindow : Window
         }
         if (!TryParsePrice(BudgetBox.Text, out var budget) || budget < 0)
             errors.Add(Strings.Get("Budget must be a non-negative number"));
+        if (!TryParsePrice(TemperatureLimitBox.Text, out var temperature) || temperature < 40 || temperature > 110)
+            errors.Add(Strings.Get("Temperature limit must be 40-110 °C"));
+        if (!TryParsePrice(VramLimitBox.Text, out var vram) || vram < 10 || vram > 100)
+            errors.Add(Strings.Get("VRAM limit must be 10-100 %"));
         if (OffPeakCheck.IsChecked == true && (!TryParsePrice(OffPeakPriceBox.Text, out var night) || night < 0
             || !LLM_Pilot.Core.Metrics.Tariff.TryParseTime(OffPeakStartBox.Text, out _)
             || !LLM_Pilot.Core.Metrics.Tariff.TryParseTime(OffPeakEndBox.Text, out _)))

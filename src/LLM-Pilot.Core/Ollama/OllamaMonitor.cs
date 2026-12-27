@@ -41,6 +41,9 @@ public sealed class OllamaMonitor : IDisposable
     /// </summary>
     public ModelLifecycleHistory Lifecycle { get; } = new();
 
+    /// <summary>Raised on the polling thread after every probe, with the endpoint that was asked.</summary>
+    public event Action<string, OllamaStatus>? Probed;
+
     public string Endpoint => _endpoint;
 
     /// <summary>Foreground polling interval; changing it restarts the timer.</summary>
@@ -63,11 +66,11 @@ public sealed class OllamaMonitor : IDisposable
             if (_running) return;
             _running = true;
         }
-        Tick();
         lock (_gate)
         {
+            // The first probe runs on the timer thread too: an unreachable server would block the caller for seconds.
             _timer ??= new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
-            _timer.Change(IntervalMs, IntervalMs);
+            _timer.Change(0, IntervalMs);
         }
     }
 
@@ -120,6 +123,18 @@ public sealed class OllamaMonitor : IDisposable
     private void Tick()
     {
         if (Interlocked.Exchange(ref _polling, 1) == 1) return; // never overlap
+        var endpoint = _endpoint;
+        try
+        {
+            Probe(endpoint);
+        }
+        finally { Volatile.Write(ref _polling, 0); }
+        // The endpoint changed during the probe: its answer was dropped, so ask the new one right away.
+        if (!string.Equals(endpoint, _endpoint, StringComparison.Ordinal)) Tick();
+    }
+
+    private void Probe(string endpoint)
+    {
         try
         {
             var status = Client().ProbeAsync().GetAwaiter().GetResult();
@@ -132,6 +147,7 @@ public sealed class OllamaMonitor : IDisposable
                 var f = Interlocked.Increment(ref _failures);
                 status = status with { FailureCount = f };
             }
+            if (!string.Equals(endpoint, _endpoint, StringComparison.Ordinal)) return;
             _latest = status;
             if (status.State == OllamaState.Online)
             {
@@ -143,6 +159,7 @@ public sealed class OllamaMonitor : IDisposable
         }
         catch (Exception ex)
         {
+            if (!string.Equals(endpoint, _endpoint, StringComparison.Ordinal)) return;
             var f = Interlocked.Increment(ref _failures);
             _latest = _latest with
             {
@@ -153,7 +170,8 @@ public sealed class OllamaMonitor : IDisposable
             };
             Lifecycle.Record(Array.Empty<string>(), _latest.Timestamp);
         }
-        finally { Volatile.Write(ref _polling, 0); }
+        try { Probed?.Invoke(endpoint, _latest); }
+        catch { /* a consumer must never break polling */ }
     }
 
     /// <summary>Force one immediate probe from the calling thread without blocking it.</summary>

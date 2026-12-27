@@ -85,6 +85,14 @@ public class AppBehaviourTests
         finally { Strings.Set(previous); }
     }
 
+    /// <summary>The table is rebuilt for every new request; the time must stay that of the request.</summary>
+    [Fact]
+    public void A_request_keeps_its_own_time()
+    {
+        var at = new DateTime(2026, 6, 1, 7, 8, 9, DateTimeKind.Local);
+        Assert.Equal("07:08:09", new InferenceRow(new InferenceResult { Model = "a", Timestamp = at }).WhenText);
+    }
+
     [Fact]
     public void Every_translation_keeps_the_placeholders()
     {

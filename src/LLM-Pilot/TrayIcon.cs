@@ -36,6 +36,7 @@ internal sealed class TrayIcon : IDisposable
             Visible = true,
         };
         _icon.DoubleClick += (_, _) => open();
+        _icon.BalloonTipClicked += (_, _) => open();
         // Left click shows the compact status window, double click opens the dashboard (F01).
         _icon.MouseClick += (_, e) =>
         {

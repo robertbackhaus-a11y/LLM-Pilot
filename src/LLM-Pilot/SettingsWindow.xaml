@@ -177,6 +177,38 @@
                     </Grid>
                 </GroupBox>
 
+                <GroupBox x:Name="AlertsGroup" Header="Alerts" Margin="0,0,0,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Notify when the GPU is too hot" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <CheckBox Grid.Row="0" Grid.Column="1" x:Name="AlertTemperatureCheck" Margin="8,4,0,4"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Temperature limit (°C)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="TemperatureLimitBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Notify when the VRAM is almost full" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <CheckBox Grid.Row="2" Grid.Column="1" x:Name="AlertVramCheck" Margin="8,4,0,4"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="VRAM limit (%)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="VramLimitBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Notify when Ollama stops responding" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <CheckBox Grid.Row="4" Grid.Column="1" x:Name="AlertOutageCheck" Margin="8,4,0,4"/>
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Notify at 80 % and 100 % of the monthly budget" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <CheckBox Grid.Row="5" Grid.Column="1" x:Name="AlertBudgetCheck" Margin="8,4,0,4"/>
+                        <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                                   Text="The limits apply to the average of the last minutes and are also used by the diagnostics."/>
+                    </Grid>
+                </GroupBox>
+
                 <GroupBox x:Name="PowerMeterGroup" Header="Whole PC (metering plug in Home Assistant)" Margin="0,0,0,12">
                     <Grid>
                         <Grid.ColumnDefinitions>

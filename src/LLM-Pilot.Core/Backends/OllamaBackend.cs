@@ -70,6 +70,8 @@ public sealed class OllamaBackend : IBackendClient
             Kind = Kind,
             Success = failed == 0 && ok > 0,
             Message = message,
+            UnloadedCount = ok,
+            FailedCount = failed,
             Failure = failed == 0 ? null : new BackendFailure
             {
                 BackendId = BackendId,

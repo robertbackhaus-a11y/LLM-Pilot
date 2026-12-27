@@ -33,7 +33,8 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Settings window (new in v0.4.0) | Separate native window for endpoint, connection test, keep-alive, update intervals, language, theme, tray, autostart, start minimized, minimize-to-tray, price/currency, chart window and connection filters |
 | Hardware telemetry | GPU utilization, VRAM, temperature, power, CPU and RAM |
 | Ollama monitoring | Backend status, installed and loaded models, model metadata |
-| Model management | Load, unload, unload all, observed VRAM recovery |
+| Model management | Download, update, delete, load, unload, unload all, VRAM estimate before loading, observed VRAM recovery |
+| Notifications | GPU temperature, VRAM, Ollama outage and monthly budget, each can be switched off |
 | Server control | Start and stop the local Ollama server from the Backends view (loopback endpoints only) |
 | Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
 | Bottlenecks | GPU clock limits (power, temperature), memory controller, PCIe, fan, CPU share per model, Ollama RAM, page file, model drive |
@@ -113,6 +114,16 @@ All configuration lives in a separate native settings window, opened by the gear
 LLM-PILOT uses the Ollama API to manage loaded models. Individual models can be loaded or unloaded, and all loaded models can be unloaded when GPU memory is needed for another workload.
 
 The observed change in GPU memory usage is displayed after unloading. This is a device-wide measurement, not an exact attribution of memory to an individual model. Other GPU processes can affect the result.
+
+Models can be downloaded by name, updated and deleted. Ollama does the download itself, so it only transfers what is missing, and a cancelled download continues later.
+
+### VRAM estimate
+
+For a model that is not loaded, the table shows the expected VRAM and whether it fits, fits after unloading other models, or is too large. The estimate adds the file size, the memory for the context and 0.5 GiB of working memory, the same way Ollama predicts it. It uses the context from the model or from `OLLAMA_CONTEXT_LENGTH`, otherwise Ollama's default for the size of the GPU. It is a rough upper value: models with a sliding window need less, and a context set only in the Ollama desktop app is not known. There is no estimate for an Ollama server on another computer.
+
+### Notifications
+
+LLM-PILOT shows a Windows notification when the average GPU temperature or VRAM use of the last minutes reaches its limit, when Ollama does not respond for 30 seconds, and at 80 % and 100 % of the monthly budget. A condition is reported again only after it was gone for ten minutes, and each budget level once per month.
 
 ### Starting and stopping the Ollama server
 
@@ -199,7 +210,7 @@ Once the installation package is published:
 
 Settings are stored in `%APPDATA%\LLM-Pilot\config.json` and written on exit. Invalid configuration files are preserved as `config.json.defekt` and defaults are used.
 
-Configurable options include the Ollama endpoint, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, chart window, client-connection filters and window placement.
+Configurable options include the Ollama endpoint, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, notifications and their limits, chart window, client-connection filters and window placement.
 
 ## Building from source
 

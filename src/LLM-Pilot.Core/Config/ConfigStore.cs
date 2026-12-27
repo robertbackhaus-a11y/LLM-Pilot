@@ -58,6 +58,7 @@ public static class ConfigStore
         c.HomeAssistantUrl = (c.HomeAssistantUrl ?? "").Trim().TrimEnd('/');
         c.HomeAssistantEntity = (c.HomeAssistantEntity ?? "").Trim();
         c.HomeAssistantTokenProtected ??= "";
+        c.BudgetAlertShown ??= "";
         // EC03: retention days are clamped to a sane range; 0 means "keep everything".
         c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
         c.MetricHistoryRetentionDays = Math.Clamp(c.MetricHistoryRetentionDays, 1, 730);
@@ -165,7 +166,8 @@ public static class ConfigStore
 
     /// <summary>
     /// Copies every setting of <paramref name="source"/> into the configuration object the application runs
-    /// with, so a newly added setting can never be forgotten. Window placement stays: the running window owns it.
+    /// with, so a newly added setting can never be forgotten. Window placement and the last budget notification
+    /// stay: they are no settings, and the running window may have changed them while the dialog was open.
     /// </summary>
     public static void CopyInto(AppConfig source, AppConfig target)
     {
@@ -173,7 +175,8 @@ public static class ConfigStore
         foreach (var property in typeof(AppConfig).GetProperties())
         {
             if (property.Name is nameof(AppConfig.WindowLeft) or nameof(AppConfig.WindowTop)
-                or nameof(AppConfig.WindowWidth) or nameof(AppConfig.WindowHeight) or nameof(AppConfig.WindowMaximized)) continue;
+                or nameof(AppConfig.WindowWidth) or nameof(AppConfig.WindowHeight) or nameof(AppConfig.WindowMaximized)
+                or nameof(AppConfig.BudgetAlertShown)) continue;
             if (property.CanWrite) property.SetValue(target, property.GetValue(copy));
         }
     }

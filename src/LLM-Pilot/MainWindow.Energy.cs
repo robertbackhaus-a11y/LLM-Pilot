@@ -22,6 +22,9 @@ public partial class MainWindow
     private readonly object _idleGate = new();
     private double? _idleWatts;
     private DateTimeOffset _historySavedAt = DateTimeOffset.Now;
+    /// <summary>The day, week and month charts read the whole history and hardly change within seconds.</summary>
+    private static readonly TimeSpan EnergyDetailInterval = TimeSpan.FromSeconds(5);
+    private DateTimeOffset _energyDetailsRenderedAt;
     private SystemPowerMonitor? _systemPower;
     private EnergyMonitor? _systemEnergy;
     private string _systemPowerKey = "";
@@ -149,7 +152,7 @@ public partial class MainWindow
     private void RenderEnergy()
     {
         if (_energy is null) return;
-        RecordEnergyHistory();
+        if (_view is not (DashboardView.Overview or DashboardView.Energy)) return;
 
         var now = DateTimeOffset.Now;
         var today = CurrentPeriod(EnergyPeriod.Day);
@@ -179,14 +182,15 @@ public partial class MainWindow
         var window = ChartWindows.ToWindow(_chartWindowMinutes);
         EnergyText.Text = $"{Strings.Get("GPU power")}: {Fmt.Watts(_energy.CurrentWatts)} · Ø {Fmt.Watts(_energy.AverageWatts(window))} · " +
                           $"max {Fmt.Watts(_energy.MaxWatts(window))} · {Strings.Get("Session")}: {EnergyMonitor.FormatEnergy(_energy.SessionWh)}";
+        if (now - _energyDetailsRenderedAt < EnergyDetailInterval) return;
+        _energyDetailsRenderedAt = now;
         RenderEfficiency(priceNow);
         RenderEnergyPeriodCharts();
     }
 
     private void RenderMonth(DateTimeOffset now)
     {
-        var forecast = MonthForecast.Compute(_energyHistory?.Document, now, _config.Currency, wholePc: true);
-        if (forecast.CostSoFar is null) forecast = MonthForecast.Compute(_energyHistory?.Document, now, _config.Currency, wholePc: false);
+        var forecast = CurrentMonth(now);
         var basis = Strings.Get(forecast.WholePc ? "whole PC" : "GPU only");
 
         TileMonth.Label = Strings.Get("This month");
@@ -276,8 +280,9 @@ public partial class MainWindow
             : $"{Strings.Get("Own requests")} (n={measured.Requests}, {Strings.Get(measured.NetWh is null ? "including idle" : "without idle")}): " +
               $"{Format.Number(eff.WhPerRequest, "0.000")} Wh {Strings.Get("per request")} · {Format.Number(eff.WhPer1kTokens, "0.000")} Wh/1k tokens · " +
               $"{Fmt.Price(eff.CostPer1mTokens, eff.Currency)}/1M tokens";
-        var others = EnergyEfficiencyCalculator.ForeignProcesses(SafeComputeProcesses(), ownPid: Environment.ProcessId);
-        EfficiencyCaveatText.Text = others.Count == 0 || measured.Requests == 0 ? "" : Strings.Get("caveat: other processes hold GPU memory") + ": " + string.Join(", ", others);
+        IReadOnlyList<string> others = measured.Requests == 0 ? Array.Empty<string>()
+            : EnergyEfficiencyCalculator.ForeignProcesses(SafeComputeProcesses(), ownPid: Environment.ProcessId);
+        EfficiencyCaveatText.Text = others.Count == 0 ? "" : Strings.Get("caveat: other processes hold GPU memory") + ": " + string.Join(", ", others);
         EfficiencyCaveatText.Visibility = EfficiencyCaveatText.Text.Length == 0
             ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
     }
