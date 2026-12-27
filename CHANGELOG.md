@@ -14,6 +14,8 @@ The format follows https://keepachangelog.com/en/1.1.0/.
   where it stopped.
 - **VRAM estimate before loading**: the model table shows whether a model fits, fits after unloading others, or is too
   large, and how much context still fits.
+- **Hint about a new version** in the window and once as a Windows notification. GitHub is asked once a day; nothing is
+  downloaded or installed, and the check can be switched off in the settings.
 - Size and position of the main window are remembered.
 
 ### Changed

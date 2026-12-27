@@ -259,6 +259,7 @@ public partial class MainWindow : Window
     {
         if (_energy is not null) RecordEnergyHistory();
         RenderDiagnostics();
+        CheckForUpdate();
         if (!IsVisible || WindowState == WindowState.Minimized) return;
 
         RenderOllama(_ollama.Latest);
@@ -1159,6 +1160,7 @@ public partial class MainWindow : Window
     {
         var previousEndpoint = _config.OllamaEndpoint;
         var previousBackends = BackendKey(_config);
+        var updateCheckBefore = _config.UpdateCheckEnabled;
         // Every setting, not a hand-kept list: forgotten ones used to be overwritten with their old value here.
         ConfigStore.CopyInto(updated, _config);
         ConfigStore.Save(_config, ConfigStore.DefaultPath);
@@ -1166,6 +1168,8 @@ public partial class MainWindow : Window
         Strings.Parse(_config.Language);
         WindowTheme.Apply(this, _config.Theme);
         Strings.Apply(this);
+        if (_config.UpdateCheckEnabled && !updateCheckBefore) _nextUpdateCheck = default; // switched on: check now
+        RenderUpdate();
         _lastStatus = new OllamaStatus(); // model and request rows carry translated texts
         _inferenceRows.Clear();
         _lastConnectionSnapshot = null; // UX03: re-apply the connection filter immediately
