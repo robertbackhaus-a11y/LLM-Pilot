@@ -1,6 +1,0 @@
-before: 130,40,900,760
-first: exited=True code=0 rect=130,40,900,760 max=False
-restored: 130,40,900,760
-maximized: exited=True code=0 rect=130,40,900,760 max=True
-max start: -8,-8,1936,1048
-third: exited=True code=0 rect=182,182,900,760 max=True

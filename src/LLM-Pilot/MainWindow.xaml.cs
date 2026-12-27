@@ -459,14 +459,18 @@ public partial class MainWindow : Window
             ? Strings.Get("no data yet")
             : $"n={observed.Count} · {LLM_Pilot.Core.Metrics.EnergyMonitor.FormatEnergy(LLM_Pilot.Core.Metrics.EnergyAnalysis.TotalWh(series))}";
 
-        // One line can only show one currency. Amounts of an earlier currency are named in the total, never added.
+        // One line can only show one currency; the total names all of them. Right after a change the new currency
+        // has no course yet, so the earlier one stays visible until there are two periods.
+        int Periods(string currency) => observed.Count(p => p.Costs?.ContainsKey(currency) == true);
+        var shown = Periods(_config.Currency) >= 2 ? _config.Currency
+            : observed.SelectMany(p => p.Costs?.Keys ?? Enumerable.Empty<string>()).Distinct().OrderByDescending(Periods).FirstOrDefault() ?? _config.Currency;
         var costPoints = new List<(DateTimeOffset Time, double Value)>();
         foreach (var p in observed)
-            if (p.Costs is not null && p.Costs.TryGetValue(_config.Currency, out var cost)) costPoints.Add((p.Start, cost));
+            if (p.Costs is not null && p.Costs.TryGetValue(shown, out var cost)) costPoints.Add((p.Start, cost));
         costChart.SetPoints(costPoints);
         costChart.SetGaps(series.Where(p => p.IsGap).Select(p => p.Start).ToList());
         costChart.Title = Strings.Get($"Cost per {label}");
-        costChart.Unit = _config.Currency;
+        costChart.Unit = shown;
         costChart.ValueLabel = observed.Count == 0
             ? Strings.Get("no data yet")
             : DescribeCosts(LLM_Pilot.Core.Metrics.EnergyAnalysis.CostByCurrency(series));

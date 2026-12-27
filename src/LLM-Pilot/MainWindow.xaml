@@ -42,10 +42,8 @@
             </Grid.RowDefinitions>
 
             <!-- Header -->
-            <DockPanel Grid.Row="0" LastChildFill="False">
+            <DockPanel Grid.Row="0">
                 <TextBlock DockPanel.Dock="Left" Text="LLM-PILOT" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
-                <TextBlock x:Name="SubtitleText" DockPanel.Dock="Left" Margin="12,4,0,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                 <!-- UX05/IA01: the navigation area is always visible - all tabs stay on screen in the
                      fixed order "Overview -> Energy & Costs -> Diagnostics -> Analytics -> Backends -> Settings";
                      the active tab is highlighted instead of being swapped for a "back" button.
@@ -68,6 +66,9 @@
                             ToolTip="Endpoint, intervals, language, theme, tray, autostart, energy and filters"/>
                     <Button Content="Exit" Margin="8,0,0,0" Click="Exit_Click"/>
                 </StackPanel>
+                <!-- Last child: in a narrow window the status gives way, not the navigation. -->
+                <TextBlock x:Name="SubtitleText" Margin="12,4,8,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
 
             <!-- Status / Ollama connection -->
@@ -159,7 +160,7 @@
                         <DataGrid.Columns>
                             <!-- The full model name is available as a tooltip; the state column keeps
                                  a fixed width so the name column stays readable. -->
-                            <DataGridTextColumn Header="Model" Binding="{Binding DisplayName}" Width="2*"
+                            <DataGridTextColumn Header="Model" Binding="{Binding DisplayName}" Width="2*" MinWidth="150"
                                                   CellStyle="{StaticResource ModelNameCellStyle}"/>
                             <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="110"/>
                             <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="80"/>
@@ -335,13 +336,13 @@
                             <!-- IA03: used context comes only from the context[] array of the own request;
                                  the configured window is a separate configuration column, never a usage figure. -->
                             <DataGridTextColumn Header="Ctx used" Binding="{Binding ContextUsedText}" Width="65"/>
-                            <DataGridTextColumn Header="Ctx window" Binding="{Binding ContextWindowText}" Width="70"/>
+                            <DataGridTextColumn Header="Ctx window" Binding="{Binding ContextWindowText}" Width="80"/>
                             <DataGridTextColumn Header="Ctx util" Binding="{Binding ContextUtilText}" Width="70"/>
                             <!-- IA04: done_reason as reported by Ollama and the four-state classification; missing stays "n/a". -->
                             <DataGridTextColumn Header="End reason" Binding="{Binding DoneReasonText}" Width="80"/>
                             <DataGridTextColumn Header="Outcome" Binding="{Binding OutcomeText}" Width="75"/>
-                            <DataGridTextColumn Header="Prompt t/s" Binding="{Binding PromptTokensPerSecText}" Width="80"/>
-                            <DataGridTextColumn Header="Gen t/s" Binding="{Binding GenTokensPerSecText}" Width="70"/>
+                            <DataGridTextColumn Header="Prompt t/s" Binding="{Binding PromptTokensPerSecText}" Width="90"/>
+                            <DataGridTextColumn Header="Gen t/s" Binding="{Binding GenTokensPerSecText}" Width="90"/>
                             <!-- IA06: TTFT is its own column, kept separate from the load and total durations. -->
                             <DataGridTextColumn Header="TTFT" Binding="{Binding TtftText}" Width="75"/>
                             <DataGridTextColumn Header="Load" Binding="{Binding LoadText}" Width="70"/>

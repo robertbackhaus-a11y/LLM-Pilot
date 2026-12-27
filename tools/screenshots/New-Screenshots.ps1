@@ -115,45 +115,11 @@ try {
     Set-Config @{ Language = 'de'; Theme = 'Dark'; Currency = 'CHF' }
     Launch
     Press 'AnalyticsButton'
-    Press 'ProbeButton' 4
     foreach ($i in 1..2) { Press 'ProbeStreamButton' 5 }
-    (Find 'BenchmarkModelsBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('qwen3-coder:30b, gemma3:12b')
-    Press 'BenchmarkButton' 60
-    Shot 'de-analytics'; Down 100; Shot 'de-analytics2'
-    Press 'DiagnosticsButton'; Shot 'de-diagnostics'
-    Press 'EnergyButton'; Shot 'de-energy'; Down 100; Shot 'de-energy2'
-    Press 'BackendsButton'; Shot 'de-backends'
-    Press 'OverviewButton'; Shot 'de-overview'; Down 100; Shot 'de-overview2'
+    Shot 'de-analytics'
+    Press 'EnergyButton'; Shot 'de-energy'
     [void][Native]::MoveWindow($handle, 130, 40, 900, 760, $true)
     Press 'BackendsButton'; Shot 'de-small'
-    "before: $($window.Current.BoundingRectangle)" | Add-Content $log
-    Close-App 'first'
-    Set-Config @{ Theme = 'Light' }
-    Launch
-    "restored: $($window.Current.BoundingRectangle)" | Add-Content $log
-    Press 'BackendsButton'; Shot 'light-backends'
-    Press 'EnergyButton'; Shot 'light-energy'
-    $main = $window
-    $b = Find 'SettingsButton'; $null = $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Start-Sleep -Seconds 3
-    $byProcess = New-Object Windows.Automation.PropertyCondition $automation::ProcessIdProperty, $app.Id
-    $script:window = $main.FindFirst('Children', (New-Object Windows.Automation.PropertyCondition $automation::ControlTypeProperty, ([Windows.Automation.ControlType]::Window)))
-    Press 'TestButton' 4
-    Shot 'light-settings'
-    Press 'AddBackendButton' 1
-    Press 'TestButton' 2
-    Shot 'light-settings2'
-    $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-    Start-Sleep -Seconds 1
-    $script:window = $main
-    $main.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Maximized')
-    Start-Sleep -Seconds 1
-    Close-App 'maximized'
-    Set-Config @{ Language = 'en'; WindowLeft = 5000.0 }
-    Launch
-    "max start: $($window.Current.BoundingRectangle)" | Add-Content $log
-    Press 'AnalyticsButton'; Shot 'en-max'
-    Close-App 'third'
 }
 catch { "$_ $($_.InvocationInfo.PositionMessage)" | Add-Content $log }
 finally {
