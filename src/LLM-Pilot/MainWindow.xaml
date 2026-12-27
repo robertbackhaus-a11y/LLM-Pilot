@@ -162,7 +162,7 @@
                                  a fixed width so the name column stays readable. -->
                             <DataGridTextColumn Header="Model" Binding="{Binding DisplayName}" Width="2*" MinWidth="150"
                                                   CellStyle="{StaticResource ModelNameCellStyle}"/>
-                            <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="110"/>
+                            <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="110" MinWidth="95"/>
                             <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="80"/>
                             <DataGridTextColumn Header="VRAM" Binding="{Binding VramText}" Width="80"/>
                             <DataGridTextColumn Header="On CPU" Binding="{Binding CpuShareText}" Width="80"/>
