@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
 ### Added
 - The settings window shows the installed version at the top right.
 - **Windows notifications** when the GPU is too hot, the VRAM is almost full, Ollama stops responding, or 80 % and 100 % of
@@ -52,6 +54,11 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - Some energy and cost values ignored the number format of the chosen language.
 - Cut off in German: the button that unloads all models and several column headers. Horizontal scroll bars were unusable.
 - Closing the window with "minimize to tray" switched off could end in an error instead of a clean exit.
+
+### Known limits
+- The VRAM estimate is a rough upper bound and is not shown for servers on other computers.
+- The automated tests do not cover a model download from the real Ollama library, loading on a real NVIDIA card or the
+  look of the Windows notifications.
 
 ## [1.2.0] - 2026-12-23
 
