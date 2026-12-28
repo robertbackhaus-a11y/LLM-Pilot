@@ -3,13 +3,14 @@ using LLM_Pilot.Core.Ollama;
 namespace LLM_Pilot.Core.Backends;
 
 /// <summary>
-/// MB01: known backend kinds. Only Ollama is supported in this version; anything else is
+/// MB01: known backend kinds, Ollama and Basalt; anything else is
 /// reported as <see cref="Unknown"/> ("N"), never guessed or silently mapped onto Ollama.
 /// </summary>
 public enum BackendKind
 {
     Unknown,
     Ollama,
+    Basalt,
 }
 
 /// <summary>
@@ -154,17 +155,20 @@ public interface IBackendClient : IDisposable
 public static class BackendKinds
 {
     public const string OllamaId = "ollama";
+    public const string BasaltId = "basalt";
 
     public static BackendKind Resolve(string? kind)
         => (kind ?? "").Trim().ToLowerInvariant() switch
         {
-            "ollama" => BackendKind.Ollama,
+            OllamaId => BackendKind.Ollama,
+            BasaltId => BackendKind.Basalt,
             _ => BackendKind.Unknown,
         };
 
     public static string Describe(BackendKind kind) => kind switch
     {
         BackendKind.Ollama => "Ollama",
+        BackendKind.Basalt => "Basalt",
         _ => "N (unknown backend)",
     };
 }

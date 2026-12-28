@@ -830,6 +830,22 @@ Pausen ueber 90 s zaehlen nicht als beobachtet. Stunden ohne Messung fehlen und 
 Der Lasttest (`LoadTest`) behaelt das Kontextfenster bei, mit dem ein Modell geladen ist, damit Ollama es nicht neu
 laedt. Jeder Prompt beginnt mit einer anderen Zahl, damit der Prompt-Cache die Messung nicht verfaelscht.
 
+### Basalt
+
+Am 28.12.2026 gegen einen laufenden Server 0.11.0 unter Windows geprueft (Feldnamen und Prozessbaum).
+
+| Wert | Quelle | Grenze |
+|---|---|---|
+| Erreichbarkeit | `GET /health`, `service` = `"basalt"` | Gilt auch bei 503 waehrend des Starts als erreichbar |
+| Version, Modelle | `engine` aus `GET /v1/status`, `GET /v1/models` | Geladen ist `status.value` = `loaded` ohne `asleep`. Dateigroesse und Quantisierung: **N** |
+| VRAM je Modell | `hardware.gpus[].vram_parts.experts + kv` aus `GET /metrics`, alle 10 s | Untergrenze ohne die uebrigen Gewichte; bei mehreren geladenen Modellen **N** |
+| Tokens/s, Prompt | `timings` aus `POST /v1/chat/completions` (`predicted_n/_ms`, `prompt_n/_ms`, `cache_n`) | `prompt_n` ohne Token aus dem Cache. Ladezeit: **N** |
+| TTFT | erster Text im Stream, auch `reasoning_content` | Denkende Modelle beginnen mit dem Denken |
+| Modellaktivitaet | `GET /slots` (`is_processing`, `started`, `prompt_tokens`, `generated`) | wie bei Ollama |
+
+Hintergrundabfragen senden keine Chat-Anfrage, denn die wuerde ein entladenes Modell wieder laden. Das Kontextfenster
+steht in `basalt_config.json`; `num_ctx` des Benchmarks wird nicht gesendet.
+
 ## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen
 
 Die folgenden Aussagen sind **nicht** durch einen Lauf in dieser Umgebung belegt und bleiben als offen gefuehrt:

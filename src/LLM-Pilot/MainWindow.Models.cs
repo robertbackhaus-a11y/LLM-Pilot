@@ -25,7 +25,7 @@ public partial class MainWindow
         var rows = BuildModelRows(status);
         var gpus = _hardware.Latest.Gpus;
         // Ollama splits a model across all GPUs; the memory of another computer is unknown.
-        var total = OllamaServerControl.IsLocal(_config.OllamaEndpoint) ? gpus.Sum(g => (long)(g.VramTotalBytes ?? 0)) : 0;
+        var total = !IsBasalt && OllamaServerControl.IsLocal(_config.OllamaEndpoint) ? gpus.Sum(g => (long)(g.VramTotalBytes ?? 0)) : 0;
         if (total > 0)
         {
             var free = gpus.Sum(g => (long)(g.VramFreeBytes ?? 0));

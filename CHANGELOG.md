@@ -5,6 +5,18 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+### Added
+- **Basalt as a second backend** ([Basalt](https://github.com/jesdga95/basalt), checked with 0.11.0): status, model list,
+  load and unload, live activity, requests, benchmark, load test, power limit measurement and energy per token. Add it in
+  the settings with "Add Basalt"; the address is usually `http://127.0.0.1:8080`.
+- **One tile per backend** at the top of the window: it shows which backend is online, how many models are loaded and
+  which one is active. A click on a tile switches.
+- The Basalt server can be started and stopped from the Backends view. Starting needs the Basalt folder in the settings.
+
+### Changed
+- After a change of the active backend its values no longer show those of the previous one until the first answer.
+- Downloading, updating and deleting models and the VRAM estimate are hidden for Basalt, which offers none of them.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
@@ -445,6 +457,18 @@ The format follows https://keepachangelog.com/en/1.1.0/.
   swap that truncated them to 0; ports are now decoded by `ToHostPort(uint)` and kept unsigned.
 
 ## [Unreleased]
+
+### Added
+- **Basalt as a second backend** ([Basalt](https://github.com/jesdga95/basalt), checked with 0.11.0): status, model list,
+  load and unload, live activity, requests, benchmark, load test, power limit measurement and energy per token. Add it in
+  the settings with "Add Basalt"; the address is usually `http://127.0.0.1:8080`.
+- **One tile per backend** at the top of the window: it shows which backend is online, how many models are loaded and
+  which one is active. A click on a tile switches.
+- The Basalt server can be started and stopped from the Backends view. Starting needs the Basalt folder in the settings.
+
+### Changed
+- After a change of the active backend its values no longer show those of the previous one until the first answer.
+- Downloading, updating and deleting models and the VRAM estimate are hidden for Basalt, which offers none of them.
 
 ### Accepted
 - **Task closed by manual client acceptance (final).** The client (Auftraggeber) reviewed and

@@ -41,7 +41,7 @@ public partial class MainWindow
 
         var status = _ollama.Latest;
         Check(AlertKind.Outage, _config.AlertOutage, _outage.IsOut(status.State, status.Timestamp), () =>
-            string.Format(Strings.Get("alert.outage"), _config.OllamaEndpoint));
+            string.Format(BackendText("alert.outage"), _config.OllamaEndpoint));
 
         CheckBudget(now, texts);
         if (texts.Count > 0) AlertRaised?.Invoke(string.Join(Environment.NewLine, texts));

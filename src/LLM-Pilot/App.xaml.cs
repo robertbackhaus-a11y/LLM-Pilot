@@ -240,7 +240,7 @@ public partial class App : Application
         var outp = new System.Text.StringBuilder();
         using var hw = new LLM_Pilot.Core.Hardware.HardwareMonitor(intervalMs: 500);
         using var oll = new LLM_Pilot.Core.Ollama.OllamaMonitor(
-            ep => new LLM_Pilot.Core.Ollama.OllamaClient(ep, TimeSpan.FromSeconds(10)), _config.OllamaEndpoint,
+            ep => LLM_Pilot.Core.Backends.BackendFactory.CreateClient(_config.BackendKind, ep, TimeSpan.FromSeconds(10)), _config.OllamaEndpoint,
             _config.UpdateIntervalMs, _config.BackgroundUpdateIntervalMs);
         hw.Start();
         oll.Start();
@@ -250,7 +250,7 @@ public partial class App : Application
         Thread.Sleep(600);
 
         LLM_Pilot.Core.Hardware.HostSnapshot? host = null;
-        using (var hostMonitor = new LLM_Pilot.Core.Hardware.HostMetricsMonitor(_config.OllamaEndpoint))
+        using (var hostMonitor = new LLM_Pilot.Core.Hardware.HostMetricsMonitor(_config.OllamaEndpoint) { Kind = LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind) })
         {
             hostMonitor.Sampled += s => host = s;
             hostMonitor.Start();

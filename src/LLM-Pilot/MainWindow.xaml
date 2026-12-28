@@ -65,7 +65,7 @@
                     <Button x:Name="AnalyticsButton" Content="Analytics" Click="AnalyticsView_Click"
                             ToolTip="Show the analytics view: own inference requests, sample size, n/a rules"/>
                     <Button x:Name="BackendsButton" Content="Backends" Click="BackendsView_Click"
-                            ToolTip="Show the Ollama connection status and the model tables"/>
+                            ToolTip="Show the connection status and the model tables"/>
                     <Button x:Name="SettingsButton" Style="{DynamicResource PrimaryButtonStyle}" Content="Settings" Click="Settings_Click"
                             ToolTip="Endpoint, intervals, language, theme, tray, autostart, energy and filters"/>
                     <Button Content="Exit" Margin="8,0,0,0" Click="Exit_Click"/>
@@ -93,6 +93,41 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
+                        <!-- One tile per configured server; the active one supplies every value below, a click switches. -->
+                        <ItemsControl x:Name="ProviderList" Margin="0,0,0,6" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="Provider_Click" Tag="{Binding Endpoint}" ToolTip="{Binding Tip}" Style="{DynamicResource ProviderTileStyle}"
+                                            AutomationProperties.Name="{Binding Label}">
+                                        <DockPanel MinWidth="210">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ActiveText}" FontSize="11" FontWeight="SemiBold"
+                                                       Margin="12,1,0,0" Foreground="{DynamicResource AccentBrush}"/>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="9" Height="9" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                        <Ellipse.Style>
+                                                            <Style TargetType="Ellipse">
+                                                                <Setter Property="Fill" Value="{DynamicResource DisabledBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Online}" Value="True">
+                                                                        <Setter Property="Fill" Value="{DynamicResource OkBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Ellipse.Style>
+                                                    </Ellipse>
+                                                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding StateText}" Margin="16,2,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock x:Name="OllamaStateText" Style="{DynamicResource SectionTitleStyle}" Text="Ollama"/>
                         <TextBlock x:Name="StatusText" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         <TextBlock x:Name="OllamaDetailText" Margin="0,2,0,0" TextWrapping="Wrap"
@@ -157,7 +192,7 @@
                         <TextBlock x:Name="LoadedSummaryText" Margin="12,3,12,3" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                     </DockPanel>
-                    <DockPanel Grid.Row="1" Margin="{StaticResource CardGapTight}">
+                    <DockPanel x:Name="PullPanel" Grid.Row="1" Margin="{StaticResource CardGapTight}">
                         <TextBlock DockPanel.Dock="Left" Text="Download model" VerticalAlignment="Center"/>
                         <TextBox x:Name="PullModelBox" DockPanel.Dock="Left" Margin="8,0,0,0" Width="220" VerticalContentAlignment="Center"
                                  KeyDown="PullModelBox_KeyDown" ToolTip="Model name as listed on ollama.com/library, for example qwen3:8b"/>
@@ -208,9 +243,9 @@
                                             <Button Content="{Binding UnloadText}" Margin="4,0,0,0" Padding="6,1" Click="Unload_Click" Tag="{Binding Name}"
                                                     Visibility="{Binding UnloadVisibility}"/>
                                             <Button Content="&#xE72C;" FontFamily="Segoe MDL2 Assets" Margin="4,0,0,0" Padding="6,1" Click="UpdateModel_Click"
-                                                    Tag="{Binding Name}" ToolTip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateTip}"/>
+                                                    Tag="{Binding Name}" ToolTip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateTip}" Visibility="{Binding ManageVisibility}"/>
                                             <Button Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" Margin="4,0,0,0" Padding="6,1" Click="DeleteModel_Click"
-                                                    Tag="{Binding Name}" ToolTip="{Binding DeleteTip}" AutomationProperties.Name="{Binding DeleteTip}"/>
+                                                    Tag="{Binding Name}" ToolTip="{Binding DeleteTip}" AutomationProperties.Name="{Binding DeleteTip}" Visibility="{Binding ManageVisibility}"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -347,7 +382,7 @@
                         <Button x:Name="ProbeStreamButton" Margin="8,0,0,0" Content="Probe (streaming)" Click="ProbeStream_Click"
                                 ToolTip="Run one streaming probe request (stream:true) to measure the time to the first content chunk (TTFT). Only triggered by an explicit click."/>
                         <TextBox x:Name="ProbeModelBox" Margin="8,0,0,0" Width="200" VerticalContentAlignment="Center"
-                                 ToolTip="Model used for the probe request (leave empty for the Ollama default)"/>
+                                 ToolTip="Model used for the probe request (leave empty for the default)"/>
                         <TextBox x:Name="ProbePromptBox" Margin="8,0,0,0" Width="260" VerticalContentAlignment="Center"
                                  Text="Count to 20 using short words."/>
                         <TextBlock x:Name="InferenceSummaryText" Margin="{StaticResource CardGapTight}" VerticalAlignment="Center"
@@ -383,7 +418,7 @@
                         </DataGrid.Columns>
                     </DataGrid>
                     <TextBlock x:Name="InferenceNoteText" Grid.Row="3" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
-                               Text="Only requests issued by LLM-PILOT are measured; client traffic to Ollama is not intercepted (see docs/DATA-SOURCES.md)."/>
+                               Text="Only requests issued by LLM-PILOT are measured; client traffic to the server is not intercepted (see docs/DATA-SOURCES.md)."/>
                     <!-- IA04: truncation rate and error rate per model, each with its sample size (n) and reference period. -->
                     <TextBlock x:Name="InferenceOutcomeText" Grid.Row="4" Margin="{StaticResource CardGapTight}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                     <!-- IA06: TTFT is reported separately from the load and total durations; non-streaming

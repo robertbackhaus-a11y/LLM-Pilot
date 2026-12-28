@@ -82,8 +82,8 @@ public partial class MainWindow : Window
         var gpu = _hardware.Latest.Gpus.FirstOrDefault();
         var ollama = _ollama.Latest;
         var ollamaText = ollama.State == LLM_Pilot.Core.Ollama.OllamaState.Online
-            ? $"Ollama {ollama.Version ?? "?"} · {Strings.Get("{0} loaded", ollama.Loaded.Count)}"
-            : Strings.Get("Ollama offline");
+            ? $"{BackendName} {ollama.Version ?? "?"} · {Strings.Get("{0} loaded", ollama.Loaded.Count)}"
+            : BackendText("Ollama offline");
         return _config.TrayDisplay switch
         {
             TrayDisplayMode.GpuUtilization => gpu is null ? ollamaText : $"GPU {Fmt.Pct(gpu.UtilizationPercent)}",
@@ -122,7 +122,7 @@ public partial class MainWindow : Window
 
         _hardware = new HardwareMonitor(intervalMs: config.UpdateIntervalMs);
         _ollama = new OllamaMonitor(
-            endpoint => new LLM_Pilot.Core.Ollama.OllamaClient(endpoint, TimeSpan.FromSeconds(5)), // MB01: monitoring keeps the proven Ollama path; write operations go through IBackendClient.
+            endpoint => NewClient(endpoint, TimeSpan.FromSeconds(5)),
             config.OllamaEndpoint,
             config.UpdateIntervalMs,
             config.BackgroundUpdateIntervalMs);
@@ -135,6 +135,7 @@ public partial class MainWindow : Window
         // Bounded history buffers are filled on the monitor thread, never in the UI thread.
         _hardware.Sampled += snap => { try { _history.Record(snap); } catch { /* never break polling */ } };
         _inference.EnergyProbe = MeasureRequest;
+        _inference.ClientFactory = NewClient;
         _energy = new LLM_Pilot.Core.Metrics.EnergyMonitor(
             _history.Buffer(LLM_Pilot.Core.Metrics.MetricSeriesId.GpuPower),
             config.PowerPricePerKwh,
@@ -619,6 +620,7 @@ public partial class MainWindow : Window
         var runner = new LLM_Pilot.Core.Metrics.BenchmarkRunner
         {
             Endpoint = _config.OllamaEndpoint,
+            ClientFactory = NewClient,
             Timeout = TimeSpan.FromMinutes(5),
             FreeVram = FreeVramGiB,
             RequestEnergy = MeasureRequest,
@@ -798,8 +800,8 @@ public partial class MainWindow : Window
                     f.Total, snap.Port, f.Visible.Count, f.HiddenTotal, f.HiddenOwn, f.HiddenNonEstablished, f.EstablishedVisible,
                     f.Visible.Count(c => c.ProcessResolved));
         ConnectionFilterNoteText.Text = f is null || f.Total == 0
-            ? Strings.Get("A TCP connection is not a running inference - it only shows an open socket to the Ollama port.")
-            : Strings.Get("Shown are TCP connections to the Ollama port, not running inferences. Inferences are counted separately below.");
+            ? Strings.Get("A TCP connection is not a running inference - it only shows an open socket to the backend's port.")
+            : Strings.Get("Shown are TCP connections to the backend's port, not running inferences. Inferences are counted separately below.");
     }
 
     private ConnectionFilterResult? _lastConnectionFilter;
@@ -843,29 +845,31 @@ public partial class MainWindow : Window
     private void RenderOllama(OllamaStatus status)
     {
         RenderServerControl(status);
+        RenderProviders(status);
         if (status.State == OllamaState.Online)
         {
-            BackendSourceText.Text = Strings.Get("Backend source") + ": " + LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind)) + " – " + _config.OllamaEndpoint;
-            OllamaStateText.Text = $"Online – Ollama {status.Version ?? "?"}";
-            OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("OkBrush");
-            // The endpoint itself is configured in Settings and is not repeated on the dashboard.
-            OllamaDetailText.Text = $"{Strings.Get("{0} loaded", status.Loaded.Count)} · {Strings.Get("{0} installed", status.Installed.Count)} · " +
-                                     $"{Fmt.Ms(status.LatencyMs)}";
-            SubtitleText.Text = $"Ollama online – {Strings.Get("{0} loaded", status.Loaded.Count)}";
+            // The active tile already says "online" and how many models are loaded.
+            BackendSourceText.Visibility = OllamaStateText.Visibility = Visibility.Collapsed;
+            var loaded = status.Loaded.Count == 0 ? Strings.Get("No model is loaded.").TrimEnd('.') : string.Join(", ", status.Loaded.Select(m => m.DisplayName));
+            OllamaDetailText.Text = $"{BackendName} {status.Version ?? "?"} · {loaded} · {Strings.Get("{0} installed", status.Installed.Count)} · " +
+                                     $"{Fmt.Ms(status.LatencyMs)} · {_config.OllamaEndpoint}";
+            SubtitleText.Text = $"{BackendName} online – {Strings.Get("{0} loaded", status.Loaded.Count)}";
         }
         else
         {
-            BackendSourceText.Text = Strings.Get("Backend source") + ": " + LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind)) + " – " + _config.OllamaEndpoint;
+            BackendSourceText.Visibility = OllamaStateText.Visibility = Visibility.Visible;
+            BackendSourceText.Text = Strings.Get("Backend source") + ": " + BackendName + " – " + _config.OllamaEndpoint;
             OllamaStateText.Text = status.State == OllamaState.Unknown ? Strings.Get("Offline / not probed yet") : Strings.Get("OFFLINE");
             OllamaStateText.Foreground = (System.Windows.Media.Brush)FindResource("WarnBrush");
             OllamaDetailText.Text = Strings.Message(status.Error ?? "no probe yet");
-            SubtitleText.Text = Strings.Get("Ollama offline");
+            SubtitleText.Text = BackendText("Ollama offline");
         }
 
         if (_view == DashboardView.Backends && !ReferenceEquals(status, _lastStatus))
         {
             _lastStatus = status;
             UpdateModelRows(status);
+            PullPanel.Visibility = IsBasalt ? Visibility.Collapsed : Visibility.Visible; // Basalt has no download of its own
             LoadedSummaryText.Text = status.Loaded.Count == 0
                 ? Strings.Get("No model is loaded.")
                 : Strings.Get("{0} loaded", status.Loaded.Count) + " · " + Strings.Get("{0} of {1} VRAM used by models", Fmt.Bytes(status.TotalVramBytes),
@@ -878,7 +882,7 @@ public partial class MainWindow : Window
     /// UX01: merges the installed and the loaded model list into one row per model name,
     /// so load state, VRAM occupancy and the row actions live in the same table.
     /// </summary>
-    private static System.Collections.Generic.List<ModelRow> BuildModelRows(OllamaStatus status)
+    private System.Collections.Generic.List<ModelRow> BuildModelRows(OllamaStatus status)
     {
         var rows = new System.Collections.Generic.List<ModelRow>();
         var loaded = new System.Collections.Generic.Dictionary<string, OllamaLoadedModel>(System.StringComparer.OrdinalIgnoreCase);
@@ -894,7 +898,7 @@ public partial class MainWindow : Window
         {
             installed.TryGetValue(name, out var inst);
             loaded.TryGetValue(name, out var load);
-            rows.Add(new ModelRow(name, inst, load));
+            rows.Add(new ModelRow(name, inst, load) { CanManageFiles = !IsBasalt });
         }
         return rows;
     }
@@ -1042,7 +1046,7 @@ public partial class MainWindow : Window
     {
         if (_backendMonitors.Count > 0) return;
         var endpoints = _config.Backends
-            .Where(b => !string.IsNullOrWhiteSpace(b.Endpoint) && !(PrimaryIsOllama && SameBackend(b.Endpoint, _config.OllamaEndpoint)))
+            .Where(b => !string.IsNullOrWhiteSpace(b.Endpoint) && !(PrimaryIsSupported && SameBackend(b.Endpoint, _config.OllamaEndpoint)))
             .GroupBy(b => b.Endpoint.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
@@ -1071,7 +1075,7 @@ public partial class MainWindow : Window
         _backendMonitors.Clear();
     }
 
-    private bool PrimaryIsOllama => LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind) == LLM_Pilot.Core.Backends.BackendKind.Ollama;
+    private bool PrimaryIsSupported => LLM_Pilot.Core.Backends.BackendFactory.IsSupported(_config.BackendKind);
 
     private static bool SameBackend(string a, string b)
         => string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
@@ -1079,7 +1083,7 @@ public partial class MainWindow : Window
     /// <summary>Availability of the active backend; called on the polling thread, the history locks itself.</summary>
     private void RecordAvailability(string endpoint, OllamaStatus status)
     {
-        if (!PrimaryIsOllama) return; // another kind of server does not answer Ollama requests; that is no outage
+        if (!PrimaryIsSupported) return; // nothing can be asked there; that is no outage
         _backendAvailability.Record(new LLM_Pilot.Core.Diagnostics.BackendAvailabilitySample
         {
             BackendId = LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(endpoint),
@@ -1160,6 +1164,7 @@ public partial class MainWindow : Window
     {
         var previousEndpoint = _config.OllamaEndpoint;
         var previousBackends = BackendKey(_config);
+        var previousKind = _config.BackendKind;
         var updateCheckBefore = _config.UpdateCheckEnabled;
         // Every setting, not a hand-kept list: forgotten ones used to be overwritten with their old value here.
         ConfigStore.CopyInto(updated, _config);
@@ -1182,7 +1187,7 @@ public partial class MainWindow : Window
         _diagnostics.Thresholds.FromConfig(_config);
         // EC04: a price change applies to energy recorded from now on; persisted entries keep their price.
         ApplyEnergySettings();
-        var endpointChanged = !string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal);
+        var endpointChanged = previousKind != _config.BackendKind || !string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal);
         if (previousBackends != BackendKey(_config) || endpointChanged)
         {
             StopBackendMonitors();
@@ -1199,13 +1204,14 @@ public partial class MainWindow : Window
         ApplyVisibilityPolling();
         if (_net is not null) _net.SetEndpoint(_config.OllamaEndpoint);
         _host.Endpoint = _config.OllamaEndpoint;
+        _host.Kind = ActiveKind;
         SetupCharts(); // chart titles follow the language
         _longHistoryRenderedAt = default;
         if (endpointChanged)
         {
             _backendScope = CreateBackendScope(); // the model history belongs to the active backend
             _outage.Reset(DateTimeOffset.Now);
-            _ollama.SetEndpoint(_config.OllamaEndpoint);
+            _ollama.SetEndpoint(_config.OllamaEndpoint, force: true);
             _ollama.Lifecycle.Clear();
             _ollama.RefreshAsync();
         }
@@ -1223,33 +1229,34 @@ public partial class MainWindow : Window
         FooterText.Text = Strings.Get("Refreshing...");
     }
 
-    // ---- Ollama server start/stop ---------------------------------------------------
+    // ---- server start/stop ---------------------------------------------------
     private readonly LLM_Pilot.Core.Ollama.OllamaServerControl _server = new();
+    private readonly LLM_Pilot.Core.Basalt.BasaltServerControl _basaltServer = new();
     private bool _serverBusy;
 
     private void RenderServerControl(OllamaStatus status)
     {
-        var local = LLM_Pilot.Core.Backends.BackendKinds.Resolve(_config.BackendKind) == LLM_Pilot.Core.Backends.BackendKind.Ollama
+        var local = PrimaryIsSupported
             && LLM_Pilot.Core.Ollama.OllamaServerControl.IsLocal(_config.OllamaEndpoint);
         ServerStartButton.IsEnabled = local && !_serverBusy && status.State == OllamaState.Offline;
         // Stop stays available while offline: a hung server still holds its port and its VRAM.
         ServerStopButton.IsEnabled = local && !_serverBusy && status.State != OllamaState.Unknown;
         ServerStartButton.Content = Strings.Get("Start server");
         ServerStopButton.Content = Strings.Get("Stop server");
-        ServerStartButton.ToolTip = Strings.Get(local ? "Start the Ollama server on this computer" : "server.NotLocal");
-        ServerStopButton.ToolTip = Strings.Get(local ? "Stop the Ollama server on this computer and free its memory" : "server.NotLocal");
+        ServerStartButton.ToolTip = BackendText(local ? "Start the Ollama server on this computer" : "server.NotLocal");
+        ServerStopButton.ToolTip = BackendText(local ? "Stop the Ollama server on this computer and free its memory" : "server.NotLocal");
     }
 
     private async void ServerStart_Click(object sender, RoutedEventArgs e)
-        => await RunServerActionAsync("Starting the Ollama server...", endpoint => _server.StartAsync(endpoint));
+        => await RunServerActionAsync("Starting the Ollama server...", endpoint => IsBasalt ? _basaltServer.StartAsync(endpoint, _config.BasaltFolder) : _server.StartAsync(endpoint));
 
     private async void ServerStop_Click(object sender, RoutedEventArgs e)
     {
-        var question = string.Format(Strings.Get("server.confirmStop"), _config.OllamaEndpoint, _ollama.Latest.Loaded.Count);
+        var question = string.Format(BackendText("server.confirmStop"), _config.OllamaEndpoint, _ollama.Latest.Loaded.Count);
         var answer = System.Windows.MessageBox.Show(this, question, Strings.Get("Stop server"),
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
-        await RunServerActionAsync("Stopping the Ollama server...", endpoint => _server.StopAsync(endpoint));
+        await RunServerActionAsync("Stopping the Ollama server...", endpoint => IsBasalt ? _basaltServer.StopAsync(endpoint) : _server.StopAsync(endpoint));
         _outage.Reset(DateTimeOffset.Now); // stopped on purpose
     }
 
@@ -1258,12 +1265,13 @@ public partial class MainWindow : Window
         if (_serverBusy) return;
         _serverBusy = true;
         RenderServerControl(_ollama.Latest);
-        FooterText.Text = Strings.Get(progress);
+        FooterText.Text = BackendText(progress);
         try
         {
             var endpoint = _config.OllamaEndpoint;
             var result = await Task.Run(() => action(endpoint));
-            FooterText.Text = string.Format(Strings.Get("server." + result.Outcome), result.Detail);
+            FooterText.Text = IsBasalt && result.Outcome == LLM_Pilot.Core.Ollama.OllamaServerOutcome.NotInstalled
+                ? Strings.Get("server.BasaltFolder") : string.Format(BackendText("server." + result.Outcome), result.Detail);
         }
         finally
         {

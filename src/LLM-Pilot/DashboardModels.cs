@@ -59,6 +59,10 @@ public sealed class ModelRow
     /// <summary>Expected VRAM of a model that is not loaded; null while unknown.</summary>
     public VramEstimate? Estimate { get; set; }
 
+    /// <summary>False for a server that cannot download or delete models itself.</summary>
+    public bool CanManageFiles { get; init; } = true;
+    public Visibility ManageVisibility => CanManageFiles ? Visibility.Visible : Visibility.Collapsed;
+
     public string UpdateTip => Strings.Get("Update this model");
     public string DeleteTip => Strings.Get("Delete model");
 
@@ -70,7 +74,7 @@ public sealed class ModelRow
 
     /// <summary>Everything the row shows, to notice a change.</summary>
     public string Signature => string.Join("|", DisplayName, StateText, SizeText, VramText, CpuShareText, QuantText, ParamText, ContextText,
-        ModifiedText, ExpiresText, EstimateTooltip);
+        ModifiedText, ExpiresText, EstimateTooltip, CanManageFiles);
 
     public bool IsLoaded => _loaded is not null;
     public bool IsInstalled => _installed is not null;

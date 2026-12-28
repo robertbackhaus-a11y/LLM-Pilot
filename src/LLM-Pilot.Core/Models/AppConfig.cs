@@ -75,7 +75,7 @@ public sealed class AppConfig
     /// <summary>Ollama REST endpoint, no trailing slash.</summary>
     public string OllamaEndpoint { get; set; } = "http://127.0.0.1:11434";
 
-    /// <summary>MB01: configured backend type. Only "ollama" is supported in this version; an unknown value is
+    /// <summary>MB01: configured backend type. "ollama" and "basalt" are supported; an unknown value is
     /// reported as N (BackendNotSupportedException) instead of being guessed. A v0.7.0 config file without this
     /// field keeps working - it defaults to "ollama" (migration, not data loss).</summary>
     public string BackendKind { get; set; } = LLM_Pilot.Core.Backends.BackendKinds.OllamaId;
@@ -86,6 +86,9 @@ public sealed class AppConfig
     /// and no setting is lost. The list is never empty after sanitisation.
     /// </summary>
     public List<BackendEndpointConfig> Backends { get; set; } = new();
+
+    /// <summary>Basalt installation folder (bin\basalt.exe, basalt_config.json) for the start button; empty = not set.</summary>
+    public string BasaltFolder { get; set; } = "";
 
     /// <summary>Polling interval for hardware and Ollama in milliseconds.</summary>
     public int UpdateIntervalMs { get; set; } = 1000;

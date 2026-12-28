@@ -19,7 +19,7 @@ public sealed record OllamaActionResult(bool Success, string Message)
 /// Endpoints used (all verified against Ollama 0.40.21, see docs/ANALYSIS.md):
 /// GET /api/version, GET /api/tags, GET /api/ps, POST /api/generate (keep_alive 0 = unload).
 /// </summary>
-public sealed partial class OllamaClient : IDisposable
+public sealed partial class OllamaClient : Backends.IModelServerClient
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;

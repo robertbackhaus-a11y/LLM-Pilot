@@ -66,7 +66,7 @@ public sealed class WindowsOllamaServerHost : IOllamaServerHost
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = Path.GetDirectoryName(launch.FileName) ?? "",
+            WorkingDirectory = launch.WorkingDirectory ?? Path.GetDirectoryName(launch.FileName) ?? "",
         };
         if (launch.Host is not null) info.Environment["OLLAMA_HOST"] = launch.Host;
         using var process = Process.Start(info);

@@ -23,7 +23,7 @@ public partial class MainWindow
         try { _metricLog = MetricLog.Load(); }
         catch { _metricLog = new MetricLog(); /* persistence must never break monitoring */ }
         _metricLog.Attach(_history);
-        _host = new HostMetricsMonitor(_config.OllamaEndpoint);
+        _host = new HostMetricsMonitor(_config.OllamaEndpoint) { Kind = ActiveKind };
         _host.Sampled += snapshot => _history.Record(snapshot);
         MarkHistoryRange();
     }
@@ -77,7 +77,7 @@ public partial class MainWindow
         TileFan.Value = Fmt.Pct(gpu?.FanSpeedPercent);
         TileFan.Detail = Strings.Get("of maximum speed");
 
-        TileOllamaMemory.Label = Strings.Get("Ollama RAM");
+        TileOllamaMemory.Label = BackendText("Ollama RAM");
         TileOllamaMemory.Value = Fmt.Bytes(host.OllamaWorkingSetBytes);
         TileOllamaMemory.Detail = $"{Fmt.Count(host.OllamaProcessCount)} {Strings.Get("processes")} · {Strings.Get("reserved")} {Fmt.Bytes(host.OllamaPrivateBytes)}";
 
@@ -195,7 +195,7 @@ public partial class MainWindow
         SetMeasurementRunning(true);
         try
         {
-            using var client = new OllamaClient(_config.OllamaEndpoint, TimeSpan.FromMinutes(10));
+            using var client = NewClient(_config.OllamaEndpoint, TimeSpan.FromMinutes(10));
             using var fast = _hardware.BoostSampling();
             var test = new LoadTest
             {
@@ -230,7 +230,8 @@ public partial class MainWindow
                 + $"TTFT {Fmt.Ms(p.MedianTtftMs)}, max. {Fmt.Ms(p.MaxTtftMs)}");
         if (result.Queued is bool queued)
             lines.Add(Strings.Get(queued
-                ? "Parallel requests bring hardly any extra speed: Ollama probably works through them one after another (OLLAMA_NUM_PARALLEL)."
+                ? IsBasalt ? "Parallel requests bring hardly any extra speed: Basalt probably works through them one after another (max-running)."
+                : "Parallel requests bring hardly any extra speed: Ollama probably works through them one after another (OLLAMA_NUM_PARALLEL)."
                 : "Parallel requests raise the total speed."));
         foreach (var c in result.Context)
             lines.Add($"{Fmt.Count(c.PromptTokens)} {Strings.Get("prompt tokens")}: Prompt {Fmt.Tps(c.PromptTokensPerSecond)} · Gen. {Fmt.Tps(c.TokensPerSecond)} · TTFT {Fmt.Ms(c.TtftMs)}");

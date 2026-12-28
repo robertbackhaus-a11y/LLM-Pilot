@@ -42,7 +42,7 @@
                                   SelectionMode="Single" SelectionUnit="FullRow">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="120" ElementStyle="{StaticResource CenteredCellText}"/>
-                                <!-- Read-only: only Ollama is supported, so there is nothing to choose. -->
+                                <!-- Read-only: the type is chosen with the button that adds the entry. -->
                                 <DataGridTextColumn Header="Type" Binding="{Binding Kind, Mode=OneWay}" IsReadOnly="True" Width="90" ElementStyle="{StaticResource CenteredCellText}"/>
                                 <DataGridTextColumn Header="Endpoint" Binding="{Binding Endpoint, UpdateSourceTrigger=PropertyChanged}" Width="*" ElementStyle="{StaticResource CenteredCellText}"/>
                                 <DataGridTemplateColumn Header="Active" Width="70">
@@ -56,13 +56,19 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                            <Button x:Name="AddBackendButton" Content="Add backend" Padding="10,4" Click="AddBackend_Click"/>
+                            <Button x:Name="AddBackendButton" Content="Add Ollama" Padding="10,4" Click="AddBackend_Click" Tag="ollama"/>
+                            <Button x:Name="AddBasaltButton" Content="Add Basalt" Margin="8,0,0,0" Padding="10,4" Click="AddBackend_Click" Tag="basalt"/>
                             <Button x:Name="RemoveBackendButton" Content="Remove" Margin="8,0,0,0" Padding="10,4" Click="RemoveBackend_Click"/>
                             <Button x:Name="TestButton" Content="Test connection" Margin="8,0,0,0" Padding="10,4" Click="TestConnection_Click"/>
                         </StackPanel>
-                        <TextBlock Text="Only Ollama is supported. An entry of another type from an older configuration delivers no values. Test connection checks the marked row." Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                        <TextBlock Text="Ollama and Basalt are supported. An entry of another type from an older configuration delivers no values. Test connection checks the marked row." Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                         <TextBlock x:Name="ConnectionTestText" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
-                        <TextBlock x:Name="DefaultKeepAliveLabel" Text="Default keep-alive (e.g. 5m, 30s, 1h)" Margin="0,10,0,4" Foreground="{DynamicResource MutedBrush}"/>
+                        <TextBlock Text="Basalt folder, for starting the server (contains bin\basalt.exe and basalt_config.json)" Margin="0,10,0,4" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                        <DockPanel>
+                            <Button x:Name="BasaltFolderButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Browse..." Click="BasaltFolder_Click"/>
+                            <TextBox x:Name="BasaltFolderBox" Padding="4,3" VerticalContentAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="DefaultKeepAliveLabel" Text="Default keep-alive for Ollama (e.g. 5m, 30s, 1h)" Margin="0,10,0,4" Foreground="{DynamicResource MutedBrush}"/>
                         <TextBox x:Name="KeepAliveBox" Width="140" HorizontalAlignment="Left" Padding="4,3" VerticalContentAlignment="Center"/>
                     </StackPanel>
                 </GroupBox>
@@ -202,7 +208,7 @@
                         <CheckBox Grid.Row="2" Grid.Column="1" x:Name="AlertVramCheck" Margin="8,4,0,4"/>
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="VRAM limit (%)" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="VramLimitBox" Margin="8,4,0,4" Width="120" HorizontalAlignment="Left" Padding="4,3"/>
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Notify when Ollama stops responding" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Notify when the active backend stops responding" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <CheckBox Grid.Row="4" Grid.Column="1" x:Name="AlertOutageCheck" Margin="8,4,0,4"/>
                         <TextBlock Grid.Row="5" Grid.Column="0" Text="Notify at 80 % and 100 % of the monthly budget" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         <CheckBox Grid.Row="5" Grid.Column="1" x:Name="AlertBudgetCheck" Margin="8,4,0,4"/>

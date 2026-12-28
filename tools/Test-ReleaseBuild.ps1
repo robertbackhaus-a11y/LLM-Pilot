@@ -37,6 +37,13 @@ function Save-Screenshot($element, $name) {
     $graphics.Dispose(); $bitmap.Dispose()
 }
 
+# Two backends, so that the tiles and the change between them are covered. Neither server runs here.
+$config = Join-Path $env:APPDATA 'LLM-Pilot\config.json'
+if (-not (Test-Path $config)) {
+    New-Item -ItemType Directory -Force (Split-Path $config) | Out-Null
+    '{"Backends":[{"Kind":"ollama","Endpoint":"http://127.0.0.1:11434","Active":true},{"Kind":"basalt","Endpoint":"http://127.0.0.1:8080"}]}' | Set-Content $config
+}
+
 $app = Start-Process (Join-Path $dir 'LLM-Pilot.exe') -PassThru
 try {
     $byProcess = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
@@ -49,6 +56,19 @@ try {
     }
     if (-not $window) { throw 'No main window after 30 seconds' }
     "Window: $($window.Current.Name)"
+
+    foreach ($name in 'Basalt', 'Ollama') {
+        $isButton = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Button)
+        $tile = $window.FindAll('Descendants', $isButton) | Where-Object { $_.Current.Name -like "$name, *" } | Select-Object -First 1
+        if (-not $tile) { throw "No tile for $name" }
+        $tile.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Seconds 3
+        $app.Refresh()
+        if ($app.HasExited) { throw "Application ended after the change to $name, exit code $($app.ExitCode)" }
+        if ((Get-Content $config -Raw | ConvertFrom-Json).BackendKind -ne $name) { throw "$name did not become the active backend" }
+        Save-Screenshot $window "Tile$name"
+        "${name}: ok"
+    }
 
     foreach ($id in 'BackendsButton', 'EnergyButton', 'DiagnosticsButton', 'AnalyticsButton', 'OverviewButton', 'HistoryDayButton', 'SettingsButton') {
         $byId = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), $id

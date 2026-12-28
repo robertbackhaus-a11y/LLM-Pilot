@@ -3,26 +3,22 @@ using LLM_Pilot.Core.Ollama;
 namespace LLM_Pilot.Core.Backends;
 
 /// <summary>
-/// MB01: the Ollama implementation of <see cref="IBackendClient"/>. It only adapts the existing
-/// <see cref="OllamaClient"/> - no request behaviour, payload or timing semantics of the Ollama path
-/// are changed here. Every value produced carries the backend id, so a value can never be attributed
-/// to another backend.
+/// MB01: <see cref="IBackendClient"/> on top of an <see cref="IModelServerClient"/>. It only adapts the client; every
+/// value produced carries the backend id, so a value can never be attributed to another backend.
 /// </summary>
-public sealed class OllamaBackend : IBackendClient
+public class ModelServerBackend : IBackendClient
 {
-    private readonly OllamaClient _client;
+    private readonly IModelServerClient _client;
 
-    public OllamaBackend(string endpoint, TimeSpan timeout)
+    public ModelServerBackend(IModelServerClient client, BackendKind kind)
     {
-        _client = new OllamaClient(endpoint, timeout);
-        BackendId = BackendKinds.OllamaId + ":" + _client.Endpoint;
+        _client = client;
+        Kind = kind;
+        BackendId = kind.ToString().ToLowerInvariant() + ":" + client.Endpoint;
     }
 
-    /// <summary>Wraps an already configured client (used by tests and by existing call sites).</summary>
-    public OllamaBackend(OllamaClient client) { _client = client; BackendId = BackendKinds.OllamaId + ":" + client.Endpoint; }
-
     public string BackendId { get; }
-    public BackendKind Kind => BackendKind.Ollama;
+    public BackendKind Kind { get; }
     public string Endpoint => _client.Endpoint;
 
     public async Task<BackendStatus> ProbeAsync(CancellationToken ct = default)
@@ -152,4 +148,13 @@ public sealed class OllamaBackend : IBackendClient
                 Message = r.Message,
             },
         };
+}
+
+/// <summary>The Ollama implementation; request behaviour and timing are those of <see cref="OllamaClient"/>.</summary>
+public sealed class OllamaBackend : ModelServerBackend
+{
+    public OllamaBackend(string endpoint, TimeSpan timeout) : this(new OllamaClient(endpoint, timeout)) { }
+
+    /// <summary>Wraps an already configured client (used by tests and by existing call sites).</summary>
+    public OllamaBackend(OllamaClient client) : base(client, BackendKind.Ollama) { }
 }

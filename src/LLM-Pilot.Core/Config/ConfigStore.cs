@@ -60,6 +60,7 @@ public static class ConfigStore
         c.HomeAssistantTokenProtected ??= "";
         c.BudgetAlertShown ??= "";
         c.UpdateNotified ??= "";
+        c.BasaltFolder = (c.BasaltFolder ?? "").Trim().Trim('"').TrimEnd('\\', '/');
         // EC03: retention days are clamped to a sane range; 0 means "keep everything".
         c.EnergyHistoryRetentionDays = Math.Clamp(c.EnergyHistoryRetentionDays, 0, 36500);
         c.MetricHistoryRetentionDays = Math.Clamp(c.MetricHistoryRetentionDays, 1, 730);

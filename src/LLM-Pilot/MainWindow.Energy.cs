@@ -40,7 +40,7 @@ public partial class MainWindow
         var status = _ollama.Latest;
         return status.State != OllamaState.Online
             ? new List<OllamaLoadedModel>()
-            : status.Loaded.Where(m => m.SizeVram > 0).ToList();
+            : status.Loaded.Where(m => m.SizeVram > 0 || (IsBasalt && m.SizeVram is null)) // a loaded Basalt model always holds VRAM.ToList();
     }
 
     /// <summary>Applies price, tariff, history and power-meter settings, at start and after a change.</summary>
@@ -300,7 +300,7 @@ public partial class MainWindow
 
     private async System.Threading.Tasks.Task RunPowerLimitSweepAsync(string model, System.Threading.CancellationToken ct)
     {
-        using var client = new OllamaClient(_config.OllamaEndpoint, TimeSpan.FromMinutes(5));
+        using var client = NewClient(_config.OllamaEndpoint, TimeSpan.FromMinutes(5));
         var parameters = new BenchmarkParameters();
         var sweep = new PowerLimitSweep
         {
