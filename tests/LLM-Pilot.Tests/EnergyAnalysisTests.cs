@@ -233,8 +233,8 @@ public class EnergyAnalysisTests : IDisposable
         Assert.Contains("currency", header);
         Assert.Contains("price_per_kwh", header);
         // header uses semicolons by default
-        Assert.Equal(EnergyCsvExporter.CharFor(CsvSeparator.Semicolon), ';');
-        Assert.Equal(EnergyCsvExporter.CharFor(CsvSeparator.Comma), ',');
+        Assert.Equal(';', EnergyCsvExporter.CharFor(CsvSeparator.Semicolon));
+        Assert.Equal(',', EnergyCsvExporter.CharFor(CsvSeparator.Comma));
     }
 
     [Fact]

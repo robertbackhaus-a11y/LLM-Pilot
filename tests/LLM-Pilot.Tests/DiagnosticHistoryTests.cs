@@ -165,7 +165,7 @@ public sealed class DiagnosticHistoryTests : IDisposable
         // Only the closed state that ended before the cutoff is gone; the open state survives even
         // though it started outside the window, so an unobserved end never becomes a measured duration.
         Assert.DoesNotContain(doc.Transitions, t => t.EndedAt is DateTimeOffset e && e < now.AddDays(-30));
-        Assert.Single(doc.Transitions.Where(t => t.EndedAt is null));
+        Assert.Single(doc.Transitions, t => t.EndedAt is null);
         Assert.Equal(now.AddHours(-5), doc.Transitions.Single(t => t.EndedAt is null).StartedAt);
     }
 
@@ -181,7 +181,7 @@ public sealed class DiagnosticHistoryTests : IDisposable
         int removed = DiagnosticHistoryStore.Prune(doc, now.AddMinutes(400), maxAgeDays: 0, maxTransitions: 5);
         Assert.Equal(6, removed); // 11 kept down to the bound of 5
         Assert.Equal(5, doc.Transitions.Count);
-        Assert.Single(doc.Transitions.Where(t => t.EndedAt is null));
+        Assert.Single(doc.Transitions, t => t.EndedAt is null);
         // The kept ones are the newest states, oldest first.
         var starts = doc.Transitions.Select(t => t.StartedAt).ToList();
         Assert.Equal(starts.OrderBy(s => s).ToList(), starts);

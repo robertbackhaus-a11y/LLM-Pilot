@@ -95,7 +95,7 @@ public sealed class TtftStreamingTests : IDisposable
     public async Task Streaming_request_measures_ttft_and_keeps_it_separate_from_load_and_total()
     {
         using var client = new OllamaClient(_prefix, TimeSpan.FromSeconds(10));
-        var result = await client.GenerateStreamAsync("fake", "prompt", 64).ConfigureAwait(false);
+        var result = await client.GenerateStreamAsync("fake", "prompt", 64);
 
         Assert.True(result.Success);
         Assert.True(result.Streamed);
@@ -114,7 +114,7 @@ public sealed class TtftStreamingTests : IDisposable
     public async Task Non_streaming_request_has_no_ttft()
     {
         using var client = new OllamaClient(_prefix, TimeSpan.FromSeconds(10));
-        var result = await client.GenerateAsync("fake", "prompt", 64).ConfigureAwait(false);
+        var result = await client.GenerateAsync("fake", "prompt", 64);
         Assert.Null(result.FirstTokenMs);
         Assert.False(result.Streamed);
     }
@@ -153,7 +153,7 @@ public sealed class TtftStreamingTests : IDisposable
         var port = ((IPEndPoint)silent.LocalEndpoint).Port;
         using var client = new OllamaClient($"http://127.0.0.1:{port}", TimeSpan.FromSeconds(1));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => client.GenerateStreamAsync("fake", "prompt", 64)).ConfigureAwait(false);
+            () => client.GenerateStreamAsync("fake", "prompt", 64));
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class TtftStreamingTests : IDisposable
         // A server that answers with a non-2xx status: the result is a failure and TTFT stays null.
         using var client = new OllamaClient(_prefix, TimeSpan.FromSeconds(10));
         _failNext = true;
-        var result = await client.GenerateStreamAsync("fake", "prompt", 64).ConfigureAwait(false);
+        var result = await client.GenerateStreamAsync("fake", "prompt", 64);
         Assert.False(result.Success);
         Assert.Null(result.FirstTokenMs);
         Assert.NotNull(result.Error);

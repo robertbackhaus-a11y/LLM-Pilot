@@ -79,7 +79,7 @@ public class BackendDiagnosticScopeTests
         var findings = scope.Evaluate();
 
         // one backend owns the outage finding, the healthy one does not
-        Assert.Single(findings.Where(f => f.RuleId == "DG05.backend.availability" && f.Status == DiagnosticFindingStatus.Confirmed));
+        Assert.Single(findings, f => f.RuleId == "DG05.backend.availability" && f.Status == DiagnosticFindingStatus.Confirmed);
         Assert.All(findings.Where(f => f.RuleId == "DG05.backend.availability" && f.Status == DiagnosticFindingStatus.Confirmed),
             f => Assert.Equal("other", f.Target.Id));
 
