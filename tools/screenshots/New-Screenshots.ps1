@@ -11,7 +11,7 @@ Copy-Item (Join-Path $PSScriptRoot '..\..\publish') "$work\app" -Recurse -Force
 gcc -shared -O1 -o "$work\app\nvml.dll" (Join-Path $PSScriptRoot 'nvml.c')
 if ($LASTEXITCODE) { throw 'nvml.c does not compile' }
 $node = (Get-Command node).Source
-foreach ($name in 'ollama', 'llama-server', 'python') { Copy-Item $node "$work\$name.exe" -Force }
+foreach ($name in 'ollama', 'basalt', 'llama-server', 'python') { Copy-Item $node "$work\$name.exe" -Force }
 $data = Join-Path $PSScriptRoot 'example-data.js'
 & $node $data seed (Join-Path $env:APPDATA 'LLM-Pilot')
 if ($LASTEXITCODE) { throw 'No example history' }
@@ -71,6 +71,7 @@ function Save($name, $percent = 0) {
 $started = @()
 try {
     $started += Start-Process "$work\ollama.exe" -ArgumentList "`"$data`"", 'server' -PassThru
+    $started += Start-Process "$work\basalt.exe" -ArgumentList "`"$data`"", 'basalt' -PassThru
     $started += Start-Process "$work\python.exe" -ArgumentList "`"$data`"", 'client' -PassThru
     Start-Sleep -Seconds 3
     $app = Start-Process "$work\app\LLM-Pilot.exe" -PassThru
@@ -100,6 +101,16 @@ try {
     while ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() % 40 -ne 10) { Start-Sleep -Milliseconds 200 } # while the example GPU computes
     Save 'overview'
     Press 'HistoryWeekButton'; Save 'history' 100
+
+    # Both servers share one GPU, so the Ollama models are gone before Basalt loads its own.
+    [void](Invoke-RestMethod 'http://127.0.0.1:11434/example/unload')
+    [void](Invoke-RestMethod 'http://127.0.0.1:8080/v1/load' -Method Post -ContentType 'application/json' -Body '{"model":"qwen4"}')
+    $isButton = New-Object Windows.Automation.PropertyCondition $automation::ControlTypeProperty, ([Windows.Automation.ControlType]::Button)
+    $tile = $window.FindAll('Descendants', $isButton) | Where-Object { $_.Current.Name -like 'Basalt, *' } | Select-Object -First 1
+    if (-not $tile) { throw 'No tile for Basalt' }
+    $tile.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Seconds 12 # until the Ollama tile has the new number of models as well
+    Press 'BackendsButton'; Save 'basalt'
 }
 finally {
     foreach ($process in $started) { if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force } }

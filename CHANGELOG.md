@@ -5,6 +5,9 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+### Changed
+- README and screenshots show Ollama and Basalt side by side.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
@@ -463,6 +466,9 @@ The format follows https://keepachangelog.com/en/1.1.0/.
   swap that truncated them to 0; ports are now decoded by `ToHostPort(uint)` and kept unsigned.
 
 ## [Unreleased]
+
+### Changed
+- README and screenshots show Ollama and Basalt side by side.
 
 ### Added
 - **Basalt as a second backend** ([Basalt](https://github.com/jesdga95/basalt), checked with 0.11.0): status, model list,
