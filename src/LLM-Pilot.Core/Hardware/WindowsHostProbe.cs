@@ -14,6 +14,7 @@ public sealed partial class WindowsHostProbe : IHostProbe
 {
     private const string LlamaServer = "llama-server";
     private const string OllamaProcess = "ollama";
+    private const string BasaltProcess = "basalt";
 
     // The runner is always on this computer; a configured proxy must not see the request.
     private static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };
@@ -41,6 +42,19 @@ public sealed partial class WindowsHostProbe : IHostProbe
                 ModelPath(details.CommandLine)));
         }
         return new OllamaProcesses(server, runners);
+    }
+
+    public OllamaProcesses? FindBasalt(string endpoint)
+    {
+        if (!OllamaServerControl.TryParse(endpoint, out var address, out var port)) return null;
+        if (TcpTableNative.FindListener(address, port) is not int server) return null;
+        var candidates = Pids(BasaltProcess);
+        if (candidates.Count == 0) return null; // another program answers on this port
+        foreach (var gone in _details.Keys.Except(candidates).ToList()) _details.Remove(gone);
+        // The engine is a child of the listening server; the launcher above it is not.
+        var engines = candidates.Select(pid => (Pid: pid, Details: Details(pid))).Where(p => p.Details?.Parent == server)
+            .Select(p => new OllamaRunner(p.Pid, port, ModelPath(p.Details!.Value.CommandLine))).ToList();
+        return new OllamaProcesses(server, engines);
     }
 
     private static List<int> Pids(string name)

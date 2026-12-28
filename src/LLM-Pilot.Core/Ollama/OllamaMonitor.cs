@@ -3,14 +3,14 @@ using LLM_Pilot.Core.Diagnostics;
 namespace LLM_Pilot.Core.Ollama;
 
 /// <summary>
-/// Polls the Ollama endpoint on a dedicated background thread (same pattern as HardwareMonitor)
+/// Polls the active model server (Ollama or Basalt) on a dedicated background thread (same pattern as HardwareMonitor)
 /// and publishes an immutable <see cref="OllamaStatus"/> through a volatile field. The UI only
 /// reads <see cref="Latest"/>; no HTTP call ever runs on the UI thread. A failed probe sets
 /// State=Offline and keeps the previous model lists so the window stays usable.
 /// </summary>
 public sealed class OllamaMonitor : IDisposable
 {
-    private readonly Func<string, OllamaClient> _clientFactory;
+    private readonly Func<string, Backends.IModelServerClient> _clientFactory;
     private readonly object _gate = new();
     private Timer? _timer;
     private volatile OllamaStatus _latest = new();
@@ -18,13 +18,13 @@ public sealed class OllamaMonitor : IDisposable
     private int _intervalMs;
     private int _polling;
     private int _failures;
-    private OllamaClient? _client;
+    private Backends.IModelServerClient? _client;
     private bool _running;
 
     /// <param name="clientFactory">Creates the client for the current endpoint (re-created on change).</param>
     /// <param name="intervalMs">Foreground polling interval.</param>
     /// <param name="backgroundIntervalMs">Interval used while the dashboard is closed.</param>
-    public OllamaMonitor(Func<string, OllamaClient> clientFactory, string endpoint, int intervalMs, int backgroundIntervalMs)
+    public OllamaMonitor(Func<string, Backends.IModelServerClient> clientFactory, string endpoint, int intervalMs, int backgroundIntervalMs)
     {
         _clientFactory = clientFactory;
         _endpoint = endpoint;
@@ -99,19 +99,22 @@ public sealed class OllamaMonitor : IDisposable
     }
 
     /// <summary>Point the monitor at another endpoint; the client is rebuilt on the next tick.</summary>
-    public void SetEndpoint(string endpoint)
+    /// <param name="force">Also rebuild for the same address, because another kind of server is expected there.</param>
+    public void SetEndpoint(string endpoint, bool force = false)
     {
         var normalized = endpoint?.Trim().TrimEnd('/') ?? "";
-        if (string.Equals(normalized, _endpoint, StringComparison.OrdinalIgnoreCase)) return;
+        if (!force && string.Equals(normalized, _endpoint, StringComparison.OrdinalIgnoreCase)) return;
         lock (_gate)
         {
             _endpoint = normalized;
+            _latest = new OllamaStatus(); // nothing is known about the new server yet
+            Interlocked.Exchange(ref _failures, 0);
             _client?.Dispose();
             _client = null;
         }
     }
 
-    private OllamaClient Client()
+    private Backends.IModelServerClient Client()
     {
         lock (_gate)
         {

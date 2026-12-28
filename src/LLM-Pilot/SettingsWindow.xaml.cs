@@ -47,6 +47,7 @@ public partial class SettingsWindow : Window
     {
         ConfigStore.MigrateBackends(_working);   // MB03: idempotent migration of the legacy endpoint
         BackendsGrid.ItemsSource = new System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig>(_working.Backends.Select(b => b.Clone()));
+        BasaltFolderBox.Text = _working.BasaltFolder;
         KeepAliveBox.Text = FormatKeepAlive(_working.DefaultKeepAliveSeconds);
         UpdateIntervalBox.Text = _working.UpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
@@ -87,7 +88,7 @@ public partial class SettingsWindow : Window
             (TrayDisplayMode.Vram, Strings.Get("VRAM used")),
             (TrayDisplayMode.GpuTemperature, Strings.Get("GPU temperature")),
             (TrayDisplayMode.GpuPower, Strings.Get("GPU power")),
-            (TrayDisplayMode.OllamaStatus, Strings.Get("Ollama status")));
+            (TrayDisplayMode.OllamaStatus, Strings.Get("Backend status")));
         Fill(FilterPresetBox, _working.ConnectionFilter,
             (ConnectionFilterPreset.All, Strings.Get("All connections")),
             (ConnectionFilterPreset.Recommended, Strings.Get("Recommended (no own or inactive)")),
@@ -134,9 +135,19 @@ public partial class SettingsWindow : Window
     private void AddBackend_Click(object sender, RoutedEventArgs e)
     {
         if (BackendsGrid.ItemsSource is not System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig> rows) return;
-        var entry = new BackendEndpointConfig { Id = "", Name = "", Kind = LLM_Pilot.Core.Backends.BackendKinds.OllamaId, Endpoint = "", Active = rows.Count == 0 };
+        var kind = (string)((FrameworkElement)sender).Tag;
+        var endpoint = kind == LLM_Pilot.Core.Backends.BackendKinds.BasaltId ? LLM_Pilot.Core.Basalt.BasaltClient.DefaultEndpoint : "http://127.0.0.1:11434";
+        if (rows.Any(r => string.Equals(r.Endpoint.Trim().TrimEnd('/'), endpoint, StringComparison.OrdinalIgnoreCase))) endpoint = ""; // a second server needs its own address
+        var entry = new BackendEndpointConfig { Id = "", Name = "", Kind = kind, Endpoint = endpoint, Active = rows.Count == 0 };
         rows.Add(entry);
         BackendsGrid.SelectedItem = entry;
+    }
+
+    private void BasaltFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Strings.Get("Basalt folder, for starting the server (contains bin\\basalt.exe and basalt_config.json)") };
+        if (System.IO.Directory.Exists(BasaltFolderBox.Text)) dialog.InitialDirectory = BasaltFolderBox.Text;
+        if (dialog.ShowDialog(this) == true) BasaltFolderBox.Text = dialog.FolderName;
     }
 
     private void RemoveBackend_Click(object sender, RoutedEventArgs e)
@@ -158,33 +169,32 @@ public partial class SettingsWindow : Window
         var backend = BackendToTest();
         var endpoint = backend?.Endpoint.Trim() ?? "";
         if (endpoint.Length == 0) { ConnectionTestText.Text = Strings.Get("Endpoint required"); return; }
-        if (backend!.Kind != LLM_Pilot.Core.Backends.BackendKinds.OllamaId)
+        if (!LLM_Pilot.Core.Backends.BackendFactory.IsSupported(backend!.Kind))
         {
             ConnectionTestText.Text = Strings.Get("{0} is not supported", backend.Kind);
             return;
         }
         TestButton.IsEnabled = false;
         ConnectionTestText.Text = Strings.Get("Testing connection...") + " " + endpoint;
-        string message;
+        LLM_Pilot.Core.Ollama.OllamaStatus status;
         try
         {
-            message = await System.Threading.Tasks.Task.Run(() =>
+            status = await System.Threading.Tasks.Task.Run(() =>
             {
-                using var client = new OllamaClient(endpoint, TimeSpan.FromSeconds(5));
-                return client.GetVersionAsync().GetAwaiter().GetResult();
+                using var client = LLM_Pilot.Core.Backends.BackendFactory.CreateClient(backend.Kind, endpoint, TimeSpan.FromSeconds(5));
+                return client.ProbeAsync().GetAwaiter().GetResult();
             });
         }
         catch (Exception ex)
         {
-            message = null;
             ConnectionTestText.Text = $"{endpoint} - {Strings.Get("Connection failed")}: {ex.Message}";
             TestButton.IsEnabled = true;
             return;
         }
         TestButton.IsEnabled = true;
-        ConnectionTestText.Text = message is null
-            ? $"{endpoint} - {Strings.Get("Connection failed")}"
-            : $"{endpoint} - {Strings.Get("Connection ok")}: Ollama {message}";
+        ConnectionTestText.Text = status.State != OllamaState.Online
+            ? $"{endpoint} - {Strings.Get("Connection failed")}: {Strings.Message(status.Error)}"
+            : $"{endpoint} - {Strings.Get("Connection ok")}: {LLM_Pilot.Core.Backends.BackendKinds.Describe(LLM_Pilot.Core.Backends.BackendKinds.Resolve(backend.Kind))} {status.Version}";
     }
 
     /// <summary>Reads the sensor once with the values in the form, without saving them.</summary>
@@ -218,6 +228,7 @@ public partial class SettingsWindow : Window
         }
 
         CollectBackends();
+        _working.BasaltFolder = BasaltFolderBox.Text;
         _working.DefaultKeepAliveSeconds = ParseKeepAliveSeconds(KeepAliveBox.Text);
         _working.UpdateIntervalMs = int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) ? ui : _working.UpdateIntervalMs;
         _working.BackgroundUpdateIntervalMs = int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) ? bg : _working.BackgroundUpdateIntervalMs;

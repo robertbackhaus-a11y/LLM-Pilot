@@ -154,6 +154,9 @@ public sealed class InferenceTracker
             measured.Count > 0 && measured.All(r => r.Energy!.NetWh is not null) ? measured.Sum(r => r.Energy!.NetWh!.Value) : null);
     }
 
+    /// <summary>Creates the client for the server behind an endpoint; the dashboard sets it to the active kind of server.</summary>
+    public Func<string, TimeSpan, Backends.IModelServerClient> ClientFactory { get; set; } = (endpoint, timeout) => new Ollama.OllamaClient(endpoint, timeout);
+
     public int ActiveCount { get { lock (_gate) return _active; } }
 
     public IReadOnlyList<InferenceResult> Completed
@@ -253,7 +256,7 @@ public sealed class InferenceTracker
         Begin();
         try
         {
-            using var client = new Ollama.OllamaClient(endpoint, timeout);
+            using var client = ClientFactory(endpoint, timeout);
             var start = DateTimeOffset.Now;
             var result = await client.GenerateAsync(model, prompt, maxTokens, ct).ConfigureAwait(false);
             var recorded = InferenceResult.From(model, result, endpoint) with { Energy = EnergyProbe?.Invoke(start, DateTimeOffset.Now) };
@@ -286,7 +289,7 @@ public sealed class InferenceTracker
         Begin();
         try
         {
-            using var client = new Ollama.OllamaClient(endpoint, timeout);
+            using var client = ClientFactory(endpoint, timeout);
             var start = DateTimeOffset.Now;
             var result = await client.GenerateStreamAsync(model, prompt, maxTokens, ct).ConfigureAwait(false);
             var recorded = InferenceResult.From(model, result, endpoint) with { Energy = EnergyProbe?.Invoke(start, DateTimeOffset.Now) };

@@ -32,11 +32,11 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Dashboard (new in v0.4.0) | Redesigned compact layout, prominent KPI tiles, no redundant group boxes, consistent spacing and typography, dark and light theme |
 | Settings window (new in v0.4.0) | Separate native window for endpoint, connection test, keep-alive, update intervals, language, theme, tray, autostart, start minimized, minimize-to-tray, price/currency, chart window and connection filters |
 | Hardware telemetry | GPU utilization, VRAM, temperature, power, CPU and RAM |
-| Ollama monitoring | Backend status, installed and loaded models, model metadata |
+| Ollama and Basalt monitoring | One tile per backend with a click to switch, backend status, installed and loaded models, model metadata |
 | Model management | Download, update, delete, load, unload, unload all, VRAM estimate before loading, observed VRAM recovery |
 | Notifications | GPU temperature, VRAM, Ollama outage and monthly budget, each can be switched off |
 | Update hint | Asks GitHub once a day for a newer release, can be switched off; nothing is downloaded or installed |
-| Server control | Start and stop the local Ollama server from the Backends view (loopback endpoints only) |
+| Server control | Start and stop the local Ollama or Basalt server from the Backends view (loopback endpoints only) |
 | Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
 | Bottlenecks | GPU clock limits (power, temperature), memory controller, PCIe, fan, CPU share per model, Ollama RAM, page file, model drive |
 | Model activity | Busy/idle and generation speed of the local Ollama runner for all programs |
@@ -126,6 +126,12 @@ For a model that is not loaded, the table shows the expected VRAM and whether it
 
 LLM-PILOT shows a Windows notification when the average GPU temperature or VRAM use of the last minutes reaches its limit, when Ollama does not respond for 30 seconds, and at 80 % and 100 % of the monthly budget. A condition is reported again only after it was gone for ten minutes, and each budget level once per month.
 
+### Using Basalt
+
+Add [Basalt](https://github.com/jesdga95/basalt) in the settings with "Add Basalt" and choose the active backend with the tiles at the top of the window. Models are set up in `basalt_config.json`, so LLM-PILOT neither downloads nor deletes them, and the keep-alive time does not apply. The VRAM of a model is the expert and KV cache memory that Basalt reports; its remaining weights are not included, so the real use is somewhat higher. A Basalt server with an API key is not supported.
+
+To start the server from the Backends view, set the Basalt folder (with `bin\basalt.exe` and `basalt_config.json`) in the settings. Stop ends the `basalt.exe` that belongs to the configured port, including its engine.
+
 ### Starting and stopping the Ollama server
 
 The Backends view has **Start server** and **Stop server** buttons for an endpoint on this computer (`http://localhost`, `127.0.0.1`).
@@ -177,7 +183,7 @@ Missing telemetry intervals are excluded, and unavailable measurements are shown
 | Component | Target |
 | --- | --- |
 | Operating system | Windows 11 x64 |
-| LLM backend | Ollama |
+| LLM backend | Ollama or Basalt (checked with 0.11.0) |
 | GPU telemetry | NVIDIA GPUs with NVML support |
 | Runtime | .NET 10 Windows Desktop Runtime (framework-dependent builds) |
 | Default Ollama endpoint | `http://localhost:11434` |

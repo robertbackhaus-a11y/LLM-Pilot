@@ -32,7 +32,7 @@ public class NavigationNamingTests
     }
 
     private static string Xaml() => Source(Path.Combine("src", "LLM-Pilot", "MainWindow.xaml"));
-    private static string CodeBehind() => string.Join("\n", new[] { "MainWindow.xaml.cs", "MainWindow.Metrics.cs", "MainWindow.Models.cs", "MainWindow.Updates.cs" }.Select(f => Source(Path.Combine("src", "LLM-Pilot", f))));
+    private static string CodeBehind() => string.Join("\n", new[] { "MainWindow.xaml.cs", "MainWindow.Metrics.cs", "MainWindow.Models.cs", "MainWindow.Providers.cs", "MainWindow.Updates.cs" }.Select(f => Source(Path.Combine("src", "LLM-Pilot", f))));
 
     [Fact]
     public void The_backends_navigation_entry_uses_backends_identifiers_in_the_xaml()

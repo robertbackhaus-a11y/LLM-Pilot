@@ -30,8 +30,11 @@ public sealed record OllamaServerResult(OllamaServerOutcome Outcome, string? Det
 /// <summary>One running process. <see cref="Path"/> is null when Windows denies access to it.</summary>
 public sealed record OllamaProcessInfo(int Id, string Name, string? Path, int ParentId);
 
-/// <summary>How the server is launched; <see cref="Host"/> is set only when OLLAMA_HOST must be overridden.</summary>
-public sealed record OllamaLaunch(string FileName, string Arguments, string? Host);
+/// <summary>
+/// How the server is launched; <see cref="Host"/> is set only when OLLAMA_HOST must be overridden. Without a
+/// <see cref="WorkingDirectory"/> it is the folder of the executable.
+/// </summary>
+public sealed record OllamaLaunch(string FileName, string Arguments, string? Host, string? WorkingDirectory = null);
 
 /// <summary>Operating system access needed by <see cref="OllamaServerControl"/>; replaced by a fake in tests.</summary>
 public interface IOllamaServerHost

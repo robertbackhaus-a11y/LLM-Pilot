@@ -2,14 +2,14 @@ namespace LLM_Pilot.Core.Backends;
 
 /// <summary>
 /// MB01: single place that turns a configured backend type into an <see cref="IBackendClient"/>.
-/// Only <c>ollama</c> is supported in this version; any other type resolves to
+/// <c>ollama</c> and <c>basalt</c> are supported; any other type resolves to
 /// <see cref="BackendKind.Unknown"/> and is reported as "N" - it is never guessed and never
-/// silently served by the Ollama implementation.
+/// silently served by another implementation.
 /// </summary>
 public static class BackendFactory
 {
     /// <summary>Known backend type names. Anything not listed here is unknown by definition.</summary>
-    public static IReadOnlyList<string> KnownKinds { get; } = new[] { BackendKinds.OllamaId };
+    public static IReadOnlyList<string> KnownKinds { get; } = new[] { BackendKinds.OllamaId, BackendKinds.BasaltId };
 
     public static BackendKind ResolveKind(string? configuredKind) => BackendKinds.Resolve(configuredKind);
 
@@ -21,10 +21,15 @@ public static class BackendFactory
     /// for an unknown type so the caller can show "N" instead of a value from another backend.
     /// </summary>
     public static IBackendClient Create(string? configuredKind, string endpoint, TimeSpan timeout)
+        => new ModelServerBackend(CreateClient(configuredKind, endpoint, timeout), BackendKinds.Resolve(configuredKind));
+
+    /// <summary>The client itself, for monitoring and measurements. Same rule for an unknown type as <see cref="Create"/>.</summary>
+    public static IModelServerClient CreateClient(string? configuredKind, string endpoint, TimeSpan timeout)
     {
         return BackendKinds.Resolve(configuredKind) switch
         {
-            BackendKind.Ollama => new OllamaBackend(endpoint, timeout),
+            BackendKind.Ollama => new Ollama.OllamaClient(endpoint, timeout),
+            BackendKind.Basalt => new Basalt.BasaltClient(endpoint, timeout),
             _ => throw new BackendNotSupportedException(configuredKind ?? ""),
         };
     }

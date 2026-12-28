@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using LLM_Pilot.Core.Backends;
 using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Ollama;
 
@@ -15,6 +16,8 @@ public interface IHostProbe
 {
     /// <summary>Null when the endpoint is not served by an Ollama process on this computer.</summary>
     OllamaProcesses? FindOllama(string endpoint);
+    /// <summary>The same for a Basalt server; its engine answers /slots through the server's port.</summary>
+    OllamaProcesses? FindBasalt(string endpoint) => null;
     /// <summary>GET /slots of a runner; null when it does not answer or does not offer it.</summary>
     string? ReadSlots(int port);
     (long WorkingSet, long Private)? Memory(int pid);
@@ -61,6 +64,7 @@ public sealed class HostMetricsMonitor : IDisposable
     private readonly object _gate = new();
     private volatile HostSnapshot _latest = new();
     private volatile string _endpoint;
+    private volatile BackendKind _kind = BackendKind.Ollama;
     private int _intervalMs = MinIntervalMs;
     private int _polling;
     private bool _running;
@@ -81,6 +85,9 @@ public sealed class HostMetricsMonitor : IDisposable
     public event Action<HostSnapshot>? Sampled;
 
     public string Endpoint { get => _endpoint; set { _endpoint = value; _modelPath = null; } }
+
+    /// <summary>Kind of server expected behind <see cref="Endpoint"/>.</summary>
+    public BackendKind Kind { get => _kind; set { _kind = value; _modelPath = null; } }
 
     public int IntervalMs
     {
@@ -121,9 +128,10 @@ public sealed class HostMetricsMonitor : IDisposable
     internal HostSnapshot Observe(DateTimeOffset now)
     {
         var local = OllamaServerControl.IsLocal(_endpoint);
-        var ollama = local ? Safe(() => _probe.FindOllama(_endpoint)) : null;
-        var activity = !local ? _tracker.Unknown("Ollama runs on another computer")
-            : ollama is null ? _tracker.Unknown("no local Ollama process found")
+        var kind = _kind;
+        var ollama = local ? Safe(() => kind == BackendKind.Basalt ? _probe.FindBasalt(_endpoint) : _probe.FindOllama(_endpoint)) : null;
+        var activity = !local ? _tracker.Unknown(kind == BackendKind.Basalt ? "Basalt runs on another computer" : "Ollama runs on another computer")
+            : ollama is null ? _tracker.Unknown(kind == BackendKind.Basalt ? "no local Basalt process found" : "no local Ollama process found")
             : ObserveRunners(ollama, now);
 
         var memory = ollama?.Runners.Select(r => r.Pid).Prepend(ollama.ServerPid)
@@ -136,7 +144,7 @@ public sealed class HostMetricsMonitor : IDisposable
             _thermal = thermal = (Safe(_probe.ThermalZoneCelsius), now);
 
         _modelPath = ollama?.Runners.Select(r => r.ModelPath).FirstOrDefault(p => p is not null) ?? _modelPath;
-        var root = local ? Safe(() => Path.GetPathRoot(_modelPath ?? _probe.DefaultModelFolder)) : null;
+        var root = local ? Safe(() => Path.GetPathRoot(_modelPath ?? (kind == BackendKind.Basalt ? null : _probe.DefaultModelFolder))) : null;
         if (string.IsNullOrEmpty(root)) root = null;
         var space = root is null ? null : Safe(() => _probe.DriveSpace(root));
 
@@ -160,7 +168,7 @@ public sealed class HostMetricsMonitor : IDisposable
     private RunnerActivity ObserveRunners(OllamaProcesses ollama, DateTimeOffset now)
     {
         var observed = new List<(int, IReadOnlyList<RunnerSlot>)>();
-        foreach (var runner in ollama.Runners)
+        foreach (var runner in ollama.Runners.DistinctBy(r => r.Port ?? -r.Pid)) // Basalt engines share one port
         {
             if (runner.Port is not int port) return _tracker.Unknown("this model's runner does not report its activity");
             var json = Safe(() => _probe.ReadSlots(port));

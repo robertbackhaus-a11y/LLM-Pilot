@@ -85,6 +85,19 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
+    <!-- One configured model server in the status card; the active one is marked. -->
+    <Style x:Key="ProviderTileStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="Margin" Value="0,0,10,4"/>
+        <Setter Property="Padding" Value="10,6,10,6"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Active}" Value="True">
+                <Setter Property="Background" Value="{StaticResource LoadedBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- Data grids -->
     <Style x:Key="DataGridStyle" TargetType="DataGrid">
         <Setter Property="Background" Value="{StaticResource PanelBrush}"/>

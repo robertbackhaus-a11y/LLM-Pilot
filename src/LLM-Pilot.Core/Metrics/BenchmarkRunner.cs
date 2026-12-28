@@ -465,6 +465,9 @@ public sealed class BenchmarkRunner
 
     public string ForeignGpuLoadNote { get; set; } = "";
 
+    /// <summary>Creates the client for the server behind <see cref="Endpoint"/>.</summary>
+    public Func<string, TimeSpan, Backends.IModelServerClient> ClientFactory { get; set; } = (endpoint, timeout) => new OllamaClient(endpoint, timeout);
+
     public RequestFunc? Request { get; set; }
     public FreeVramFunc? FreeVram { get; set; }
     public RequestEnergyFunc? RequestEnergy { get; set; }
@@ -512,7 +515,7 @@ public sealed class BenchmarkRunner
             Start = DateTimeOffset.Now,
             ParameterFingerprint = Parameters.Fingerprint,
         };
-        using var client = new OllamaClient(Endpoint, Timeout);
+        using var client = ClientFactory(Endpoint, Timeout);
 
         foreach (var prompt in BenchmarkPromptSet.Rotated(rotation))
         {
@@ -534,7 +537,7 @@ public sealed class BenchmarkRunner
         return result;
     }
 
-    private async Task<BenchmarkSample> IssueAsync(OllamaClient client, string model, BenchmarkPrompt prompt,
+    private async Task<BenchmarkSample> IssueAsync(Backends.IModelServerClient client, string model, BenchmarkPrompt prompt,
         int requestIndex, bool warmup, CancellationToken ct)
     {
         double? freeVram = FreeVram?.Invoke();

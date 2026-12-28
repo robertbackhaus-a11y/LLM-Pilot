@@ -52,7 +52,10 @@ public sealed class RunnerActivityTracker
                 if (slot.TryGetProperty("next_token", out var n))
                     next = n.ValueKind == JsonValueKind.Array && n.GetArrayLength() > 0 ? n[0] : n;
                 slots.Add(new RunnerSlot((int)(Number(slot, "id") ?? slots.Count), busy.GetBoolean(),
-                    Number(slot, "id_task"), Number(slot, "n_prompt_tokens"), Number(next, "n_decoded")));
+                    // Basalt numbers no requests; the start time tells them apart just as well.
+                    Number(slot, "id_task") ?? Milliseconds(slot, "started"),
+                    Number(slot, "n_prompt_tokens") ?? Number(slot, "prompt_tokens"),
+                    Number(next, "n_decoded") ?? Number(slot, "generated")));
             }
             return slots;
         }
@@ -62,6 +65,9 @@ public sealed class RunnerActivityTracker
     private static long? Number(JsonElement element, string name)
         => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
            && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : null;
+
+    private static long? Milliseconds(JsonElement element, string name)
+        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? (long)(value.GetDouble() * 1000) : null;
 
     /// <summary>Feeds one observation of all runners. An empty list means that no model is loaded.</summary>
     public RunnerActivity Observe(IReadOnlyList<(int Pid, IReadOnlyList<RunnerSlot> Slots)> runners, DateTimeOffset now)
