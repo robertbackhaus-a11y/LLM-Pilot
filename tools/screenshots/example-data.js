@@ -1,8 +1,8 @@
-// Stand-in for Ollama with invented models and answers, plus an invented history for LLM-PILOT.
-// Only used by New-Screenshots.ps1. Roles: "seed <folder>", "server", "runner", "client".
+// Stand-ins for Ollama and Basalt with invented models and answers, plus an invented history for LLM-PILOT.
+// Only used by New-Screenshots.ps1. Roles: "seed <folder>", "server", "basalt", "runner", "client".
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const [, , role, ...args] = process.argv;
-const PORT = 11434, GiB = 1024 ** 3;
+const PORT = 11434, BASALT_PORT = 8080, GiB = 1024 ** 3;
 const busy = () => Math.floor(Date.now() / 1000) % 40 < 26; // same clock as nvml.c
 const json = (res, value) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
 
@@ -18,7 +18,7 @@ const installed = [
     model('llama3.1:8b', 'llama', '8.0B', 'Q4_K_M', 4.6, 131072),
 ];
 // The second model does not fit completely, so a part of it runs on the CPU.
-const loaded = [[0, 19.6, 19.6, 32768], [1, 16.8, 7.4, 32768]].map(([i, size, vram, context]) => ({
+let loaded = [[0, 19.6, 19.6, 32768], [1, 16.8, 7.4, 32768]].map(([i, size, vram, context]) => ({
     ...installed[i], size: Math.round(size * GiB), size_vram: Math.round(vram * GiB), context_length: context,
 }));
 
@@ -27,6 +27,7 @@ function server() {
         if (req.url === '/api/version') return json(res, { version: '0.40.21' });
         if (req.url === '/api/tags') return json(res, { models: installed });
         if (req.url === '/api/ps') return json(res, { models: loaded.map(m => ({ ...m, expires_at: new Date(Date.now() + 1.2e6).toISOString() })) });
+        if (req.url === '/example/unload') { loaded = []; return json(res, {}); } // frees the invented VRAM for Basalt
         if (!['/api/generate', '/api/show', '/api/pull'].includes(req.url)) { res.statusCode = 404; return res.end(); }
         let body = '';
         req.on('data', d => body += d).on('end', () => {
@@ -56,6 +57,20 @@ function server() {
     loaded.forEach((m, i) => spawn(runner, [__filename, 'runner', String(PORT + 1 + i), '--model', 'C:\\models\\example.gguf'], { stdio: 'ignore' }));
 }
 
+function basalt() {
+    let ready = false;
+    http.createServer((req, res) => {
+        if (req.url === '/health') return json(res, { status: 'ok', service: 'basalt', loaded: ready, loading: false });
+        if (req.url === '/v1/status') return json(res, { service: 'basalt', engine: '0.11.0' });
+        if (req.url === '/v1/models') return json(res, { object: 'list', data: [{ id: 'qwen4', object: 'model', status: { value: ready ? 'loaded' : 'unloaded' }, asleep: false, context_length: 65536 }] });
+        if (req.url === '/metrics') return json(res, { hardware: { gpus: [{ index: 0, vram_parts: ready ? { experts: Math.round(18.4 * GiB), kv: Math.round(1.2 * GiB) } : {} }] } });
+        if (req.url === '/slots') return json(res, [{ id: 0, is_processing: false }]);
+        if (req.url === '/v1/load' || req.url === '/v1/unload') { ready = req.url === '/v1/load'; req.resume(); return json(res, { status: ready ? 'loaded' : 'unloaded' }); }
+        res.statusCode = 404;
+        json(res, { error: { message: 'not found' } });
+    }).listen(BASALT_PORT, '127.0.0.1');
+}
+
 function runner() {
     const working = Number(args[0]) === PORT + 1, memory = Buffer.alloc(0.6 * GiB, 1);
     http.createServer((req, res) => {
@@ -75,7 +90,7 @@ function seed() {
     let state = 7;
     const random = () => (state = state * 16807 % 2147483647) / 2147483647;
     fs.mkdirSync(folder, { recursive: true });
-    write('config.json', { Language: 'en', Theme: 'Dark', ChartWindowMinutes: 1, PowerPricePerKwh: 0.35, Currency: 'EUR', MonthlyBudget: 25, MinimizeToTray: false, WindowLeft: 0, WindowTop: 0, WindowWidth: 1180, WindowHeight: 1000 });
+    write('config.json', { Backends: [{ Kind: 'ollama', Endpoint: `http://127.0.0.1:${PORT}`, Active: true }, { Kind: 'basalt', Endpoint: `http://127.0.0.1:${BASALT_PORT}` }], BasaltFolder: 'C:\\Basalt', Language: 'en', Theme: 'Dark', ChartWindowMinutes: 1, PowerPricePerKwh: 0.35, Currency: 'EUR', MonthlyBudget: 25, MinimizeToTray: false, WindowLeft: 0, WindowTop: 0, WindowWidth: 1180, WindowHeight: 1000 });
 
     const hours = [];
     for (let t = Math.floor(now / 36e5) * 36e5 - 90 * day; t < now - 36e5; t += 36e5) {
@@ -121,4 +136,4 @@ function seed() {
     write('inference-samples.json', { Version: 2, Samples: samples });
 }
 
-({ seed, server, runner, client })[role]();
+({ seed, server, basalt, runner, client })[role]();

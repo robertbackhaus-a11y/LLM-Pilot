@@ -2,11 +2,11 @@
 
 **Native Windows monitoring and model management for local AI infrastructure.**
 
-LLM-PILOT brings Ollama monitoring, NVIDIA GPU telemetry, model management and energy analytics into a lightweight Windows desktop application that runs in the system tray.
+LLM-PILOT brings Ollama and Basalt monitoring, NVIDIA GPU telemetry, model management and energy analytics into a lightweight Windows desktop application that runs in the system tray.
 
 Designed for local AI workstations, it provides visibility into resource usage and gives users direct control over loaded models without requiring a browser dashboard or changes to their existing AI stack.
 
-![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Multi](https://img.shields.io/badge/backends-multi--backend-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
+![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Basalt](https://img.shields.io/badge/backend-Basalt-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
 **Version:** v1.4.0 - Basalt as a second backend next to Ollama, with one tile per backend to see the status and switch. All versions are described in the [changelog](CHANGELOG.md).
 
@@ -19,8 +19,9 @@ Local AI workloads compete for GPU memory. Switching between inference, image ge
 LLM-PILOT brings these operations together in one native Windows interface:
 
 - See what is running and how much GPU memory is available.
-- Load and unload Ollama models directly.
-- Identify client connections to the Ollama endpoint.
+- See whether Ollama and Basalt are online and switch between them with one click.
+- Load and unload models directly.
+- Identify client connections to the active backend.
 - Monitor hardware utilization and GPU energy consumption over time.
 - Keep essential information accessible from the Windows system tray.
 
@@ -29,21 +30,53 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Area | Capabilities |
 | --- | --- |
 | Windows integration | System tray, native desktop dashboard, optional autostart, German and English |
-| Dashboard (new in v0.4.0) | Redesigned compact layout, prominent KPI tiles, no redundant group boxes, consistent spacing and typography, dark and light theme |
-| Settings window (new in v0.4.0) | Separate native window for endpoint, connection test, keep-alive, update intervals, language, theme, tray, autostart, start minimized, minimize-to-tray, price/currency, chart window and connection filters |
+| Dashboard | Compact layout with prominent KPI tiles, dark and light theme |
+| Settings window | Separate native window for Ollama and Basalt endpoints, connection test, keep-alive, update intervals, language, theme, tray, autostart, start minimized, minimize-to-tray, price/currency, chart window and connection filters |
 | Hardware telemetry | GPU utilization, VRAM, temperature, power, CPU and RAM |
 | Ollama and Basalt monitoring | One tile per backend with a click to switch, backend status, installed and loaded models, model metadata |
-| Model management | Download, update, delete, load, unload, unload all, VRAM estimate before loading, observed VRAM recovery |
-| Notifications | GPU temperature, VRAM, Ollama outage and monthly budget, each can be switched off |
+| Model management | Load, unload, unload all, observed VRAM recovery; for Ollama also download, update, delete and a VRAM estimate before loading |
+| Notifications | GPU temperature, VRAM, backend outage and monthly budget, each can be switched off |
 | Update hint | Asks GitHub once a day for a newer release, can be switched off; nothing is downloaded or installed |
 | Server control | Start and stop the local Ollama or Basalt server from the Backends view (loopback endpoints only) |
 | Client connections | TCP connections, process names, PIDs and network classification; own LLM-PILOT connections and inactive sockets hidden by default, filterable in the settings window |
-| Bottlenecks | GPU clock limits (power, temperature), memory controller, PCIe, fan, CPU share per model, Ollama RAM, page file, model drive |
-| Model activity | Busy/idle and generation speed of the local Ollama runner for all programs |
+| Bottlenecks | GPU clock limits (power, temperature), memory controller, PCIe, fan, CPU share per model, RAM of the model server, page file, model drive |
+| Model activity | Busy/idle and generation speed of the local Ollama or Basalt server for all programs |
 | History | Live charts of up to one hour, hourly averages for up to 90 days, CSV export |
 | Inference analytics | Metrics from inference requests issued by LLM-PILOT itself |
 | Energy monitoring | GPU board power, session and daily energy consumption, estimated electricity costs |
-| Release artifacts (new in v0.4.0) | Windows installer, portable ZIP, `LLM-Pilot.exe` that starts by double-click without a console window |
+| Release artifacts | Windows installer, portable ZIP, `LLM-Pilot.exe` that starts by double-click without a console window |
+
+## Ollama and Basalt compared
+
+Both backends can be configured at the same time. The active one supplies the values of the dashboard.
+
+| Monitoring | Ollama | Basalt |
+| --- | --- | --- |
+| Online state, version, installed and loaded models | Yes | Yes |
+| Context window | Yes | Yes |
+| VRAM per model | Yes | Lower bound, only with one loaded model |
+| File size, quantization, parameters, share on the CPU, expiry | Yes | Not reported by Basalt |
+| Model activity and tokens/s for all programs (local server) | Yes | Yes |
+| Requests, benchmark, load test, energy per request | Yes | Yes, without the load time |
+| Client connections | Yes | Yes |
+
+| Configuration | Ollama | Basalt |
+| --- | --- | --- |
+| Address in the settings | Default `http://localhost:11434` | "Add Basalt", default `http://127.0.0.1:8080` |
+| Folder for starting the server | Found automatically | Basalt folder in the settings |
+| Which models exist | Downloaded with Ollama or LLM-PILOT | Listed in `basalt_config.json` |
+| How long a model stays loaded | Keep-alive in the LLM-PILOT settings | Set in `basalt_config.json` |
+| Context window | Model or Ollama settings | Set in `basalt_config.json` |
+| API key | Not supported | Not supported |
+
+| Control | Ollama | Basalt |
+| --- | --- | --- |
+| Start and stop the server (this computer only) | Yes | Yes |
+| Load, unload, unload all | Yes | Yes |
+| Download, update, delete models | Yes | No |
+| VRAM estimate before loading | Yes | No |
+
+LLM-PILOT never changes `basalt_config.json`.
 
 ## Lightweight by design
 
@@ -56,7 +89,7 @@ LLM-PILOT is designed to monitor local AI workloads without competing for GPU re
 | Average CPU utilization (one logical core) | ~0.13% |
 | Dedicated VRAM consumption | None observed |
 | Application responsiveness | True throughout sampling |
-| Installer size | 2.34 MB |
+| Installer size | 2.5 MB |
 
 Release-build measurements on Windows 11 with an Intel Core i9-13900K, 64 GB RAM and NVIDIA GeForce RTX 5090 (32 GB): 120 samples at five-second intervals over approximately ten minutes. CPU time increased by 0.8 seconds over approximately 600 seconds. These results describe the measured instance, not guaranteed limits on every system.
 
@@ -68,9 +101,11 @@ Further measurement details are documented in `docs/PERFORMANCE.md` in the sourc
 
 The dashboard combines hardware telemetry, model information, client connections and analytics in a single interface. The tray integration keeps monitoring accessible while other applications are in use.
 
-Since v0.4.0 the dashboard is a compact KPI view: GPU utilization, VRAM, GPU temperature, GPU power, CPU utilization and RAM are shown as prominent tiles, the surrounding group boxes are removed and spacing, font sizes and the visual hierarchy are kept consistent. Percentage charts use a fixed 0–100 % range; temperature and power scale dynamically. The dark theme covers tables, buttons, drop-downs, input fields and scrollbars; the light theme remains available.
+The tiles at the top show every configured backend with its state and the number of loaded models. The marked one supplies the values of the dashboard, a click on another tile switches.
 
-The screenshots were taken from v1.2.0 with example data; GPU, models, costs and history are invented.
+Below them, GPU utilization, VRAM, GPU temperature, GPU power, CPU utilization and RAM are shown as prominent tiles. Percentage charts use a fixed 0–100 % range; temperature and power scale dynamically. The dark theme covers tables, buttons, drop-downs, input fields and scrollbars; the light theme remains available.
+
+The screenshots were taken from v1.4.0 with example data; GPU, models, costs and history are invented.
 
 **History over 7 days and client connections**
 
@@ -80,9 +115,13 @@ The screenshots were taken from v1.2.0 with example data; GPU, models, costs and
 
 ![Energy and costs](docs/images/energy.png)
 
-**Models and backend**
+**Models and backend with Ollama**
 
-![Models and backend](docs/images/backends.png)
+![Models and backend with Ollama](docs/images/backends.png)
+
+**Models and backend with Basalt**
+
+![Models and backend with Basalt](docs/images/basalt.png)
 
 **Analytics of own requests**
 
@@ -108,23 +147,23 @@ Optional Windows autostart, configurable tray display, theme and update interval
 
 ## Settings window
 
-All configuration lives in a separate native settings window, opened by the gear button in the dashboard or from the tray context menu. It contains the Ollama endpoint and connection test, default keep-alive, foreground and background update intervals, language, colour scheme, tray display, Windows autostart, start minimized, minimize-to-tray behaviour, electricity price and currency, the default chart time window and the client-connection filters. Settings are saved to the existing JSON configuration and are applied without restart wherever that is possible.
+All configuration lives in a separate native settings window, opened by the gear button in the dashboard or from the tray context menu. It contains the Ollama and Basalt endpoints with a connection test, the Basalt folder, default keep-alive, foreground and background update intervals, language, colour scheme, tray display, Windows autostart, start minimized, minimize-to-tray behaviour, electricity price and currency, the default chart time window and the client-connection filters. Settings are saved to the existing JSON configuration and are applied without restart wherever that is possible.
 
 ## Model management
 
-LLM-PILOT uses the Ollama API to manage loaded models. Individual models can be loaded or unloaded, and all loaded models can be unloaded when GPU memory is needed for another workload.
+LLM-PILOT uses the API of the active backend to manage loaded models. Individual models can be loaded or unloaded, and all loaded models can be unloaded when GPU memory is needed for another workload.
 
 The observed change in GPU memory usage is displayed after unloading. This is a device-wide measurement, not an exact attribution of memory to an individual model. Other GPU processes can affect the result.
 
-Models can be downloaded by name, updated and deleted. Ollama does the download itself, so it only transfers what is missing, and a cancelled download continues later.
+With Ollama, models can also be downloaded by name, updated and deleted. Ollama does the download itself, so it only transfers what is missing, and a cancelled download continues later.
 
 ### VRAM estimate
 
-For a model that is not loaded, the table shows the expected VRAM and whether it fits, fits after unloading other models, or is too large. The estimate adds the file size, the memory for the context and 0.5 GiB of working memory, the same way Ollama predicts it. It uses the context from the model or from `OLLAMA_CONTEXT_LENGTH`, otherwise Ollama's default for the size of the GPU. It is a rough upper value: models with a sliding window need less, and a context set only in the Ollama desktop app is not known. There is no estimate for an Ollama server on another computer.
+For an Ollama model that is not loaded, the table shows the expected VRAM and whether it fits, fits after unloading other models, or is too large. The estimate adds the file size, the memory for the context and 0.5 GiB of working memory, the same way Ollama predicts it. It uses the context from the model or from `OLLAMA_CONTEXT_LENGTH`, otherwise Ollama's default for the size of the GPU. It is a rough upper value: models with a sliding window need less, and a context set only in the Ollama desktop app is not known. There is no estimate for an Ollama server on another computer.
 
 ### Notifications
 
-LLM-PILOT shows a Windows notification when the average GPU temperature or VRAM use of the last minutes reaches its limit, when Ollama does not respond for 30 seconds, and at 80 % and 100 % of the monthly budget. A condition is reported again only after it was gone for ten minutes, and each budget level once per month.
+LLM-PILOT shows a Windows notification when the average GPU temperature or VRAM use of the last minutes reaches its limit, when the active backend does not respond for 30 seconds, and at 80 % and 100 % of the monthly budget. A condition is reported again only after it was gone for ten minutes, and each budget level once per month.
 
 ### Using Basalt
 
@@ -145,22 +184,23 @@ The Backends view has **Start server** and **Stop server** buttons for an endpoi
 flowchart TD
     UI[Native Windows UI and system tray] --> Core[LLM-PILOT Core]
     Core --> Ollama[Ollama REST API]
+    Core --> Basalt[Basalt HTTP API]
     Core --> NVML[NVIDIA NVML]
     Core --> Windows[Windows system and TCP APIs]
     Core --> Analytics[History, inference and energy analytics]
 ```
 
-The application uses C# and WPF for its native Windows interface, NVIDIA NVML for GPU telemetry, the Ollama REST API for model operations and Windows networking APIs for connection monitoring.
+The application uses C# and WPF for its native Windows interface, NVIDIA NVML for GPU telemetry, the HTTP APIs of Ollama and Basalt for model operations and Windows networking APIs for connection monitoring.
 
 TCP connection discovery uses `GetExtendedTcpTable` with owner-PID lookup rather than repeatedly launching `netstat`. Process information is shown when available.
 
-LLM-PILOT is designed as a standalone utility, not as an inference server, agent framework or replacement for Ollama.
+LLM-PILOT is designed as a standalone utility, not as an inference server, agent framework or replacement for Ollama or Basalt.
 
 ## Analytics and energy monitoring
 
 The native WPF charts use an internal `Polyline` control rather than an external charting library. History buffers retain at most 3,600 samples per series (14,400 for GPU power, which is sampled faster during benchmarks) and a maximum age of one hour.
 
-Inference analytics are based on non-streaming `POST /api/generate` requests initiated by LLM-PILOT. External client requests are not intercepted.
+Inference analytics are based on requests initiated by LLM-PILOT (`POST /api/generate` for Ollama, `POST /v1/chat/completions` for Basalt). External client requests are not intercepted.
 
 Energy is calculated by integrating NVML board-power samples over time:
 
@@ -187,6 +227,7 @@ Missing telemetry intervals are excluded, and unavailable measurements are shown
 | GPU telemetry | NVIDIA GPUs with NVML support |
 | Runtime | .NET 10 Windows Desktop Runtime (framework-dependent builds) |
 | Default Ollama endpoint | `http://localhost:11434` |
+| Default Basalt endpoint | `http://127.0.0.1:8080` |
 
 LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-AI and ComfyUI. Dedicated integrations with these applications are not required for basic hardware monitoring.
 
@@ -209,15 +250,15 @@ Unzip the portable package anywhere writeable and start `LLM-Pilot.exe` by doubl
 Once the installation package is published:
 
 1. Install LLM-PILOT using the instructions accompanying the release.
-2. Ensure Ollama is installed and running, and the NVIDIA driver is available.
+2. Ensure Ollama or Basalt is installed and running, and the NVIDIA driver is available.
 3. Launch LLM-PILOT and open the dashboard from the Windows system tray.
-4. Configure the Ollama endpoint if it differs from the default.
+4. Configure the Ollama endpoint if it differs from the default. For Basalt, click "Add Basalt" in the settings; an upgrade keeps the existing settings and does not add it on its own.
 
 ## Configuration
 
 Settings are stored in `%APPDATA%\LLM-Pilot\config.json` and written on exit. Invalid configuration files are preserved as `config.json.defekt` and defaults are used.
 
-Configurable options include the Ollama endpoint, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, notifications and their limits, update hint, chart window, client-connection filters and window placement.
+Configurable options include the Ollama and Basalt endpoints, the Basalt folder, default keep-alive, foreground and background update intervals, tray display, theme, language, autostart, minimize-to-tray behaviour, startup visibility, electricity price, currency, notifications and their limits, update hint, chart window, client-connection filters and window placement.
 
 ## Building from source
 
@@ -251,13 +292,13 @@ The self-test prints dashboard telemetry. The v1.4.0 test suite records 432 pass
 
 ```text
 LLM-Pilot.sln
-src/LLM-Pilot.Core/    Configuration, telemetry, Ollama and analytics
+src/LLM-Pilot.Core/    Configuration, telemetry, Ollama, Basalt and analytics
 src/LLM-Pilot/         Native WPF application and tray integration
 tests/LLM-Pilot.Tests/ xUnit tests
 docs/                  Technical analysis and telemetry documentation
 ```
 
-Technical documentation in the source tree includes `docs/DATA-SOURCES.md`, `docs/HARDWARE-TELEMETRY.md` and `docs/PERFORMANCE.md`. Tests also cover an unreachable Ollama endpoint and missing NVML library; unavailable telemetry is handled without crashing.
+Technical documentation in the source tree includes `docs/DATA-SOURCES.md`, `docs/HARDWARE-TELEMETRY.md` and `docs/PERFORMANCE.md`. Tests also cover an unreachable backend and missing NVML library; unavailable telemetry is handled without crashing.
 
 ## Monitoring limitations
 
@@ -271,7 +312,7 @@ LLM-PILOT distinguishes directly available telemetry from information that canno
 
 ## Roadmap
 
-Future development candidates include LM Studio support, multiple backend endpoints, extended inference visibility, model efficiency comparisons and telemetry export. These are prospective capabilities, not claims about the current release.
+Future development candidates include LM Studio support, extended inference visibility, model efficiency comparisons and telemetry export. These are prospective capabilities, not claims about the current release.
 
 ## Related projects
 
@@ -284,7 +325,7 @@ Future development candidates include LM Studio support, multiple backend endpoi
 
 ## Feedback and support
 
-Use [GitHub Issues](https://github.com/robertbackhaus-a11y/LLM-Pilot/issues) to report bugs or suggest improvements. Include the application version, Windows version, Ollama version and relevant hardware information when reporting a problem.
+Use [GitHub Issues](https://github.com/robertbackhaus-a11y/LLM-Pilot/issues) to report bugs or suggest improvements. Include the application version, Windows version, Ollama or Basalt version and relevant hardware information when reporting a problem.
 
 ## License
 
