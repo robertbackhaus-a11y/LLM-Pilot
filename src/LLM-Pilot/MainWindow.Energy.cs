@@ -40,7 +40,7 @@ public partial class MainWindow
         var status = _ollama.Latest;
         return status.State != OllamaState.Online
             ? new List<OllamaLoadedModel>()
-            : status.Loaded.Where(m => m.SizeVram > 0 || (IsBasalt && m.SizeVram is null)) // a loaded Basalt model always holds VRAM.ToList();
+            : status.Loaded.Where(m => m.SizeVram > 0 || (IsBasalt && m.SizeVram is null)).ToList(); // a loaded Basalt model always holds VRAM
     }
 
     /// <summary>Applies price, tariff, history and power-meter settings, at start and after a change.</summary>
