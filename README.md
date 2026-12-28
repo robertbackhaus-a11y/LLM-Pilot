@@ -46,6 +46,38 @@ LLM-PILOT brings these operations together in one native Windows interface:
 | Energy monitoring | GPU board power, session and daily energy consumption, estimated electricity costs |
 | Release artifacts | Windows installer, portable ZIP, `LLM-Pilot.exe` that starts by double-click without a console window |
 
+## Ollama and Basalt compared
+
+Both backends can be configured at the same time. The active one supplies the values of the dashboard.
+
+| Monitoring | Ollama | Basalt |
+| --- | --- | --- |
+| Online state, version, installed and loaded models | Yes | Yes |
+| Context window | Yes | Yes |
+| VRAM per model | Yes | Lower bound, only with one loaded model |
+| File size, quantization, parameters, share on the CPU, expiry | Yes | Not reported by Basalt |
+| Model activity and tokens/s for all programs (local server) | Yes | Yes |
+| Requests, benchmark, load test, energy per request | Yes | Yes, without the load time |
+| Client connections | Yes | Yes |
+
+| Configuration | Ollama | Basalt |
+| --- | --- | --- |
+| Address in the settings | Default `http://localhost:11434` | "Add Basalt", default `http://127.0.0.1:8080` |
+| Folder for starting the server | Found automatically | Basalt folder in the settings |
+| Which models exist | Downloaded with Ollama or LLM-PILOT | Listed in `basalt_config.json` |
+| How long a model stays loaded | Keep-alive in the LLM-PILOT settings | Set in `basalt_config.json` |
+| Context window | Model or Ollama settings | Set in `basalt_config.json` |
+| API key | Not supported | Not supported |
+
+| Control | Ollama | Basalt |
+| --- | --- | --- |
+| Start and stop the server (this computer only) | Yes | Yes |
+| Load, unload, unload all | Yes | Yes |
+| Download, update, delete models | Yes | No |
+| VRAM estimate before loading | Yes | No |
+
+LLM-PILOT never changes `basalt_config.json`.
+
 ## Lightweight by design
 
 LLM-PILOT is designed to monitor local AI workloads without competing for GPU resources.
