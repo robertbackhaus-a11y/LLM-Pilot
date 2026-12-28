@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
 ### Added
 - **Basalt as a second backend** ([Basalt](https://github.com/jesdga95/basalt), checked with 0.11.0): status, model list,
   load and unload, live activity, requests, benchmark, load test, power limit measurement and energy per token. Add it in
@@ -16,6 +18,10 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 ### Changed
 - After a change of the active backend its values no longer show those of the previous one until the first answer.
 - Downloading, updating and deleting models and the VRAM estimate are hidden for Basalt, which offers none of them.
+
+### Known limits
+- The VRAM of a Basalt model is a lower bound, because Basalt reports only its expert and KV cache memory.
+- A Basalt server with an API key is not supported.
 
 ## [1.3.0] - 2026-12-27
 
