@@ -69,13 +69,13 @@ public class BackendConfigMigrationTests
         ConfigStore.MigrateBackends(c);
         ConfigStore.MigrateBackends(c);
         Assert.Equal(first, JsonSerializer.Serialize(c.Backends));
-        Assert.Single(c.Backends.Where(b => b.Active));
+        Assert.Single(c.Backends, b => b.Active);
 
         // Adding a second endpoint keeps both, with exactly one active.
         c.Backends.Add(new BackendEndpointConfig { Kind = BackendKinds.OllamaId, Endpoint = "http://127.0.0.1:11435" });
         ConfigStore.MigrateBackends(c);
         Assert.Equal(2, c.Backends.Count);
-        Assert.Single(c.Backends.Where(b => b.Active));
+        Assert.Single(c.Backends, b => b.Active);
         Assert.Equal("http://127.0.0.1:11434", c.OllamaEndpoint);   // active entry is mirrored
     }
 
@@ -99,7 +99,7 @@ public class BackendConfigMigrationTests
         Assert.Equal(2, c.Backends.Count);                          // duplicate and blank dropped
         Assert.DoesNotContain(c.Backends, b => b.Name == "blank");
         Assert.All(c.Backends, b => Assert.False(string.IsNullOrWhiteSpace(b.Id)));
-        Assert.Single(c.Backends.Where(b => b.Active));
+        Assert.Single(c.Backends, b => b.Active);
     }
 
     [Fact]

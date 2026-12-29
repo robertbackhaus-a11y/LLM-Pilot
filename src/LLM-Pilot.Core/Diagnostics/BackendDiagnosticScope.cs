@@ -14,8 +14,8 @@ namespace LLM_Pilot.Core.Diagnostics;
 public sealed class BackendDiagnosticScope
 {
     private readonly RuntimeThresholds _thresholds;
-    private readonly ModelLifecycleHistory _lifecycle;
-    private readonly BackendAvailabilityHistory _availability;
+    private readonly ModelLifecycleHistory? _lifecycle;
+    private readonly BackendAvailabilityHistory? _availability;
     private readonly string _lifecycleBackendId;
 
     /// <param name="thresholds">Clamped DG04/DG05 thresholds (window, minimum sample count).</param>

@@ -33,7 +33,7 @@ public sealed class OllamaClientTests
     public async Task Unreachable_endpoint_reports_offline_without_throwing()
     {
         using var client = new OllamaClient("http://127.0.0.1:1", TimeSpan.FromSeconds(2));
-        var status = await client.ProbeAsync().ConfigureAwait(false);
+        var status = await client.ProbeAsync();
         Assert.Equal(OllamaState.Offline, status.State);
         Assert.Null(status.Version);
         Assert.Empty(status.Loaded);
@@ -52,7 +52,7 @@ public sealed class OllamaClientTests
         OllamaStatus? latest = monitor.Latest;
         while (DateTime.UtcNow < deadline && latest!.State != OllamaState.Offline)
         {
-            await Task.Delay(200).ConfigureAwait(false);
+            await Task.Delay(200);
             latest = monitor.Latest;
         }
         monitor.Stop();
@@ -63,30 +63,30 @@ public sealed class OllamaClientTests
     [Fact]
     public async Task Live_endpoint_reports_version_and_loaded_models()
     {
-        if (!await ReachableAsync().ConfigureAwait(false))
+        if (!await ReachableAsync())
         {
             // No Ollama on this machine: nothing to assert beyond the offline path above.
             return;
         }
 
         using var client = new OllamaClient(Endpoint, TimeSpan.FromSeconds(5));
-        var status = await client.ProbeAsync().ConfigureAwait(false);
+        var status = await client.ProbeAsync();
         Assert.Equal(OllamaState.Online, status.State);
         Assert.False(string.IsNullOrWhiteSpace(status.Version));
         Assert.NotNull(status.Loaded);
         Assert.NotNull(status.Installed);
 
-        var installed = client.GetTagsAsync().GetAwaiter().GetResult();
+        var installed = await client.GetTagsAsync();
         Assert.True(installed.Count >= status.Installed.Count);
     }
 
     [Fact]
     public async Task Live_ps_models_carry_size_vram_when_a_model_is_loaded()
     {
-        if (!await ReachableAsync().ConfigureAwait(false)) return;
+        if (!await ReachableAsync()) return;
 
         using var client = new OllamaClient(Endpoint, TimeSpan.FromSeconds(5));
-        var loaded = await client.GetPsAsync().ConfigureAwait(false);
+        var loaded = await client.GetPsAsync();
         if (loaded.Count == 0) return; // nothing loaded: size_vram cannot be observed
 
         var first = loaded[0];

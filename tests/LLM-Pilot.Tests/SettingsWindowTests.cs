@@ -28,7 +28,7 @@ public class SettingsWindowTests
             .Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
         Assert.True(texts.Count > 30);
         texts.RemoveAll(t => t.All(c => c is >= '\uE000' and <= '\uF8FF')); // icon glyphs, not texts
-        Assert.Empty(texts.Except(sameInEveryLanguage).Where(t => !Strings.IsKnown(t)));
+        Assert.DoesNotContain(texts.Except(sameInEveryLanguage), t => !Strings.IsKnown(t));
     }
 
     /// <summary>A StaticResource style keeps the dark brushes after the change to the light theme.</summary>
