@@ -612,7 +612,7 @@ public partial class MainWindow : Window
             .ToList();
         if (models.Count == 0)
         {
-            var loaded = _ollama.Latest.Loaded.Select(m => m.Name).ToList();
+            var loaded = _ollama.Latest.Loaded.Select(m => m.DisplayName).ToList();
             models = loaded.Count > 0 ? new List<string> { loaded[0] } : new List<string>();
         }
         if (models.Count == 0) { FooterText.Text = Strings.Get("Enter a model for the benchmark."); return; }
@@ -886,13 +886,13 @@ public partial class MainWindow : Window
     {
         var rows = new System.Collections.Generic.List<ModelRow>();
         var loaded = new System.Collections.Generic.Dictionary<string, OllamaLoadedModel>(System.StringComparer.OrdinalIgnoreCase);
-        foreach (var m in status.Loaded) loaded[m.Name] = m;
+        foreach (var m in status.Loaded) loaded[m.DisplayName] = m;
         var installed = new System.Collections.Generic.Dictionary<string, OllamaInstalledModel>(System.StringComparer.OrdinalIgnoreCase);
-        foreach (var m in status.Installed) installed[m.Name] = m;
+        foreach (var m in status.Installed) installed[m.DisplayName] = m;
 
         var names = new System.Collections.Generic.SortedSet<string>(System.StringComparer.OrdinalIgnoreCase);
-        foreach (var m in status.Loaded) names.Add(m.Name);
-        foreach (var m in status.Installed) names.Add(m.Name);
+        foreach (var m in status.Loaded) names.Add(m.DisplayName);
+        foreach (var m in status.Installed) names.Add(m.DisplayName);
 
         foreach (var name in names)
         {
@@ -1091,7 +1091,7 @@ public partial class MainWindow : Window
             Available = status.State == OllamaState.Online,
             LatencyMs = status.LatencyMs,
             FailureCount = status.FailureCount,
-            LoadedModels = status.Loaded.Select(m => m.Name).ToList(),
+            LoadedModels = status.Loaded.Select(m => m.DisplayName).ToList(),
         });
     }
 

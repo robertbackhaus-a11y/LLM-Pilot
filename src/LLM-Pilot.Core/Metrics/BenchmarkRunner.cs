@@ -316,7 +316,7 @@ public static class BenchmarkStore
     /// <summary>Records a finished run and bounds the file to the newest <paramref name="maxRuns"/> runs.</summary>
     public static BenchmarkDocument Append(BenchmarkDocument document, BenchmarkRun run, int maxRuns = DefaultMaxRuns)
     {
-        if (document is null || run is null) return document;
+        if (run is null) return document;
         document.Runs ??= new List<BenchmarkRun>();
         document.Runs.Add(run);
         document.Runs.Sort((a, b) => a.Start.CompareTo(b.Start));

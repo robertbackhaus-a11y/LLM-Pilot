@@ -113,7 +113,7 @@ public class InstallerScriptTests
         // postinstall flag or a second [Run] header) would resurrect the duplicated-start bug.
         var text = Script();
         var runHeaders = Regex.Matches(text, @"(?im)^\s*\[\s*Run\s*\]");
-        Assert.Equal(1, runHeaders.Count);
+        Assert.Single(runHeaders);
         var launches = Regex.Matches(text, @"(?im)^\s*Filename\s*:\s*""\{app\}\\\{#MyAppExeName\}""")
             .Count(m => !Section(text, "Run").Any(l => l.StartsWith(m.Value.Trim(), StringComparison.OrdinalIgnoreCase)));
         Assert.Equal(0, launches);

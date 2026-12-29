@@ -46,7 +46,7 @@ public class BackendAnalyticsTests
         var keyA = PerformanceStats.BackendKey(BackendA);
         var keyB = PerformanceStats.BackendKey(BackendB);
         Assert.Equal(3, groups[keyA].Count);
-        Assert.Equal(1, groups[keyB].Count);
+        Assert.Single(groups[keyB]);
         Assert.All(groups[keyA], s => Assert.Equal(keyA, PerformanceStats.BackendKey(s.BackendId)));
     }
 
@@ -76,14 +76,14 @@ public class BackendAnalyticsTests
     {
         var samples = new List<InferenceSample>
         {
-            Sample(BackendA, 1, 10), Sample("", 1, 12), Sample(null, 1, 14),
+            Sample(BackendA, 1, 10), Sample("", 1, 12), Sample(null!, 1, 14),
         };
 
         var groups = PerformanceStats.ByBackend(samples).ToList();
 
         Assert.Equal(2, groups.Count);
         Assert.Contains(groups, g => g.Key == "n/a");
-        Assert.Empty(groups.Where(g => g.Key.Contains("ollama", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(groups, g => g.Key.Contains("ollama", StringComparison.OrdinalIgnoreCase));
     }
 
     // ---- backend identifier is carried from the result into the sample and the file ------------------
@@ -208,7 +208,7 @@ public class BackendAnalyticsTests
 
         Assert.Single(byModel); // legacy model-only view still merges models
         Assert.Equal(2, byBackend.Count);
-        Assert.All(byBackend, s => Assert.Equal(s.Model, "m"));
+        Assert.All(byBackend, s => Assert.Equal("m", s.Model));
         Assert.Equal(new[] { PerformanceStats.BackendKey(BackendA), PerformanceStats.BackendKey(BackendB) },
             byBackend.Select(s => PerformanceStats.BackendKey(s.BackendId)).ToArray());
         Assert.Equal(3, byBackend[0].N);

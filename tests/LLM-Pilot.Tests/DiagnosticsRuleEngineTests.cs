@@ -138,7 +138,7 @@ public class DiagnosticsRuleEngineTests
             new(T0, double.NaN), new(T0.AddSeconds(1), 0.0), new(T0.AddSeconds(2), double.NaN),
         };
         var window = new DiagnosticWindow(nameof(MetricSeriesId.GpuUtilization), samples, TimeSpan.FromSeconds(5));
-        Assert.Equal(1, window.Finite.Count);
+        Assert.Single(window.Finite);
         Assert.Equal(0.0, window.Mean);           // only the real 0 counts
         Assert.Null(new DiagnosticWindow("x", Array.Empty<MetricSample>(), TimeSpan.FromSeconds(5)).Mean);
 
