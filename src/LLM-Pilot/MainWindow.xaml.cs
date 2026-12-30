@@ -995,9 +995,12 @@ public partial class MainWindow : Window
             catch { /* a broken history must never break the diagnostics view */ }
         }
 
-        int confirmed = 0;
-        foreach (var f in findings)
-            if (f.Status == LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Confirmed) confirmed++;
+        // A backend that is neither active nor running is not in use. Its findings are still recorded in the history.
+        var backendIds = _backendScope?.BackendIds() ?? Array.Empty<string>();
+        var unused = backendIds.Where(id => _backendScope!.IsUnused(id)).ToList();
+        var shown = findings.Where(f => f.Target.Kind != "backend" || !unused.Contains(f.Target.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+        int confirmed = shown.Count(f => f.Status == LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Confirmed);
+        int suspected = shown.Count(f => f.Status == LLM_Pilot.Core.Diagnostics.DiagnosticFindingStatus.Suspected);
 
         if (KpiDiagnostics is not null)
         {
@@ -1006,10 +1009,12 @@ public partial class MainWindow : Window
         }
         if (DiagnosticsSummaryText is not null)
         {
-            var backendIds = _backendScope?.BackendIds() ?? new System.Collections.Generic.List<string>();
-            DiagnosticsSummaryText.Text = Strings.Get("diag.overview.count") + ": " + confirmed + " / " + findings.Count
-                + (backendIds.Count == 0 ? " | " + Strings.Get("diag.backend.none")
-                    : " | " + Strings.Get("diag.backend.count") + ": " + backendIds.Count + " (" + string.Join(", ", backendIds) + ")");
+            var used = backendIds.Except(unused).Select(BackendLabel).ToList();
+            var parts = new List<string> { Strings.Get("diag.overview.count", confirmed, shown.Count) };
+            if (suspected > 0) parts.Add(Strings.Get("diag.overview.suspected", suspected));
+            parts.Add(used.Count == 0 ? Strings.Get("diag.backend.none") : Strings.Get("diag.backend.count", string.Join(", ", used)));
+            if (unused.Count > 0) parts.Add(Strings.Get("diag.backend.hidden", string.Join(", ", unused.Select(BackendLabel))));
+            DiagnosticsSummaryText.Text = string.Join(" | ", parts);
         }
         if (_config.DiagnosticHistoryEnabled)
         {
@@ -1029,14 +1034,22 @@ public partial class MainWindow : Window
         CheckAlerts(findings);
 
         // Replace only rows that changed, so that the table stays current without losing its scroll position.
-        while (_diagnosticRows.Count > findings.Count) _diagnosticRows.RemoveAt(_diagnosticRows.Count - 1);
-        for (int i = 0; i < findings.Count; i++)
+        var selected = DiagnosticsGrid.SelectedIndex;
+        while (_diagnosticRows.Count > shown.Count) _diagnosticRows.RemoveAt(_diagnosticRows.Count - 1);
+        for (int i = 0; i < shown.Count; i++)
         {
-            var row = new DiagnosticFindingRow(findings[i]);
+            var row = new DiagnosticFindingRow(shown[i], shown[i].Target.Kind == "backend" ? BackendLabel(shown[i].Target.Id) : null);
             if (i == _diagnosticRows.Count) _diagnosticRows.Add(row);
             else if (_diagnosticRows[i].Text != row.Text) _diagnosticRows[i] = row;
         }
+        // The values change with every poll, and a replaced row loses its selection.
+        if (selected >= 0 && selected < _diagnosticRows.Count && DiagnosticsGrid.SelectedIndex != selected) DiagnosticsGrid.SelectedIndex = selected;
     }
+
+    /// <summary>Name and address of a backend, e.g. "Basalt (127.0.0.1:8080)"; only the id when it is no longer configured.</summary>
+    private string BackendLabel(string id)
+        => _config.Backends.FirstOrDefault(b => string.Equals(LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(b.Endpoint), id, StringComparison.OrdinalIgnoreCase)) is { } backend
+            ? $"{ProviderName(backend)} ({id})" : id;
 
     /// <summary>
     /// DG05: start one monitor per configured backend endpoint. A backend that is not configured is simply not

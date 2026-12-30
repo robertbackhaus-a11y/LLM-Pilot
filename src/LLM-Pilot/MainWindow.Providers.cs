@@ -35,8 +35,7 @@ public partial class MainWindow
         ProviderList.ItemsSource ??= _providers;
         var tiles = _config.Backends.Select(b =>
         {
-            var name = BackendKinds.Describe(BackendKinds.Resolve(b.Kind));
-            if (b.Name.Trim().Length > 0) name += " · " + b.Name.Trim();
+            var name = ProviderName(b);
             if (b.Active && PrimaryIsSupported)
                 return Tile(name, b.Endpoint, true, active.State == OllamaState.Online, active.State == OllamaState.Unknown, active.Loaded.Count);
             var other = _backendMonitors.FirstOrDefault(m => SameBackend(m.Endpoint, b.Endpoint))?.Latest;
@@ -51,6 +50,12 @@ public partial class MainWindow
             if (i == _providers.Count) _providers.Add(tiles[i]);
             else if (_providers[i] != tiles[i]) _providers[i] = tiles[i];
         }
+    }
+
+    private static string ProviderName(LLM_Pilot.Core.Models.BackendEndpointConfig backend)
+    {
+        var name = BackendKinds.Describe(BackendKinds.Resolve(backend.Kind));
+        return backend.Name.Trim().Length > 0 ? name + " · " + backend.Name.Trim() : name;
     }
 
     private static ProviderTile Tile(string name, string endpoint, bool active, bool online, bool unknown, int loaded)
