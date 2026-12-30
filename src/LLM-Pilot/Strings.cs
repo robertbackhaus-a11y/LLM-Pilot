@@ -209,7 +209,7 @@ public static class Strings
         ["diag.rule.DG05.backend.latency"] = new() { [UiLanguage.German] = "Antwortzeit", [UiLanguage.English] = "Response time" },
         ["diag.value.mean"] = new() { [UiLanguage.German] = "Im Mittel {0}, Grenze {1}", [UiLanguage.English] = "Average {0}, limit {1}" },
         ["diag.value.throttled"] = new() { [UiLanguage.German] = "{0} der Zeit gedrosselt, Grenze {1}", [UiLanguage.English] = "Slowed down {0} of the time, limit {1}" },
-        ["diag.value.transitions"] = new() { [UiLanguage.German] = "{0} Wechsel bei einem Modell, Grenze {1}", [UiLanguage.English] = "{0} changes of one model, limit {1}" },
+        ["diag.value.transitions"] = new() { [UiLanguage.German] = "{0} Wechsel bei einem Modell, Grenze {1}", [UiLanguage.English] = "Changes of one model: {0}, limit {1}" },
         ["diag.value.availability"] = new() { [UiLanguage.German] = "{0} der Abfragen beantwortet, mindestens {1} erwartet", [UiLanguage.English] = "{0} of the polls answered, at least {1} expected" },
         ["Check"] = new() { [UiLanguage.German] = "Prüfung", [UiLanguage.English] = "Check" },
         ["diag.backend.group"] = new() { [UiLanguage.German] = new("Backend"), [UiLanguage.English] = "Backend" },
