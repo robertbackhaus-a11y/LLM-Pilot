@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Windows;
 using LLM_Pilot.Core.Hardware;
 using LLM_Pilot.Core.Metrics;
@@ -135,10 +136,18 @@ public sealed class ConnectionRow
 public sealed class DiagnosticFindingRow
 {
     private readonly LLM_Pilot.Core.Diagnostics.DiagnosticFinding _f;
-    public DiagnosticFindingRow(LLM_Pilot.Core.Diagnostics.DiagnosticFinding f) { _f = f; }
+    private readonly string? _backendLabel;
+
+    /// <param name="backendLabel">Name and address of the backend the finding is about; null shows its id.</param>
+    public DiagnosticFindingRow(LLM_Pilot.Core.Diagnostics.DiagnosticFinding f, string? backendLabel = null)
+    {
+        _f = f;
+        _backendLabel = backendLabel;
+    }
 
     public string RuleId => _f.RuleId;
-    public string TargetText => Strings.Get(_f.Target.Describe());
+    public string RuleText => Strings.IsKnown("diag.rule." + RuleId) ? Strings.Get("diag.rule." + RuleId) : RuleId;
+    public string TargetText => _backendLabel ?? Strings.Get(_f.Target.Describe());
 
     public string StateText => _f.Status switch
     {
@@ -147,9 +156,37 @@ public sealed class DiagnosticFindingRow
         _ => Strings.Get(_f.ConditionNotMet ? "diag.state.notmet" : "diag.state.n")
     };
 
-    public string FindingText => _f.ConditionNotMet ? Strings.Get("diag.condition.notmet") : string.IsNullOrWhiteSpace(_f.NotDetermineableReason)
-        ? Strings.Get(_f.MessageKey)
-        : Reason(_f.NotDetermineableReason);
+    public string FindingText
+    {
+        get
+        {
+            if (!_f.ConditionNotMet && !string.IsNullOrWhiteSpace(_f.NotDetermineableReason)) return Reason(_f.NotDetermineableReason);
+            var measured = Measured();
+            if (_f.ConditionNotMet) return measured ?? Strings.Get("diag.condition.notmet");
+            if (measured is null) return Strings.Get(_f.MessageKey);
+            return _f.MessageKey == "diag.condition.met" ? measured : Strings.Get(_f.MessageKey) + ": " + measured;
+        }
+    }
+
+    /// <summary>The measurement next to its limit, or null for a finding without them.</summary>
+    private string? Measured()
+    {
+        string? Pair(string text, string value, string limit, string unit)
+            => _f.Values.GetValueOrDefault(value) is double v && _f.Values.GetValueOrDefault(limit) is double l
+                ? Strings.Get(text, Number(v) + unit, Number(l) + unit) : null;
+        // One decimal, so that a value just below its limit does not look as if it had reached it.
+        static string Number(double value) => LLM_Pilot.Core.Formatting.Format.Number(value, "#,0.#");
+
+        return RuleId switch
+        {
+            "DG02.thermal" => Pair("diag.value.mean", "mean", "threshold", " °C"),
+            "DG02.throttle.power" or "DG02.throttle.thermal" => Pair("diag.value.throttled", "mean", "threshold", " %"),
+            "DG04.thrashing" => Pair("diag.value.transitions", "transitions", "transitions.threshold", ""),
+            "DG05.backend.availability" => Pair("diag.value.availability", "availability.percent", "availability.threshold", " %"),
+            "DG05.backend.latency" => Pair("diag.value.mean", "latency.mean.ms", "latency.threshold.ms", " ms"),
+            _ => Pair("diag.value.mean", "mean", "threshold", " %"),
+        };
+    }
 
     /// <summary>The rules state their reason in English for logs and exports; the common ones are translated here.</summary>
     private string Reason(string reason)
@@ -162,7 +199,7 @@ public sealed class DiagnosticFindingRow
     }
 
     /// <summary>Everything the row shows, to notice a change.</summary>
-    public string Text => string.Join("|", RuleId, TargetText, StateText, FindingText, SampleText);
+    public string Text => string.Join("|", RuleText, TargetText, StateText, FindingText, SampleText);
 
     public string SampleText => _f.SampleCount <= 0 ? LLM_Pilot.Core.Formatting.Format.Na : Fmt.Count(_f.SampleCount);
 }

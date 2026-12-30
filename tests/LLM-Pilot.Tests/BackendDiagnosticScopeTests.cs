@@ -145,6 +145,51 @@ public class BackendDiagnosticScopeTests
     }
 
     [Fact]
+    public void Only_an_inactive_backend_that_is_offline_counts_as_unused()
+    {
+        var availability = new BackendAvailabilityHistory();
+        void Poll(string id, params bool[] answers)
+        {
+            for (var i = 0; i < answers.Length; i++)
+                availability.Record(new BackendAvailabilitySample { BackendId = id, Timestamp = T0.AddSeconds(i - 10), Available = answers[i] });
+        }
+        Poll("active-offline", true, false);
+        Poll("stopped", true, false);
+        Poll("restarted", false, true);
+
+        var scope = new BackendDiagnosticScope(Thresholds(), null, availability, "active-offline");
+        Assert.False(scope.IsUnused("active-offline"));
+        Assert.True(scope.IsUnused("stopped"));
+        Assert.False(scope.IsUnused("restarted"));
+        Assert.False(scope.IsUnused("never-polled"));
+        Assert.False(new BackendDiagnosticScope(Thresholds(), null, availability).IsUnused("stopped")); // active one unknown
+    }
+
+    [Fact]
+    public void The_UI_row_shows_the_measurement_and_its_limit_in_plain_words()
+    {
+        var previous = Strings.Current;
+        try
+        {
+            Strings.Set(UiLanguage.German);
+            var t = Thresholds();
+            var findings = new BackendDiagnosticScope(t, ThrashingHistory(3), Availability(40, 10, true), "ollama").Evaluate();
+            DiagnosticFindingRow Row(string rule) => new(findings.Single(f => f.RuleId == rule), "Basalt (127.0.0.1:8080)");
+
+            var availability = Row("DG05.backend.availability");
+            Assert.Equal("Erreichbarkeit", availability.RuleText);
+            Assert.Equal("Basalt (127.0.0.1:8080)", availability.TargetText);
+            Assert.Equal("unauffällig", availability.StateText);
+            Assert.Equal("100 % der Abfragen beantwortet, mindestens 50 % erwartet", availability.FindingText);
+            Assert.Equal("Im Mittel 10 ms, Grenze 2.000 ms", Row("DG05.backend.latency").FindingText);
+            Assert.Equal("nicht prüfbar", Row("DG04.unused.vram").StateText);
+            Assert.DoesNotContain("Ollama", Row("DG04.unused.vram").FindingText);
+            Assert.All(findings, f => Assert.NotEqual(f.RuleId, new DiagnosticFindingRow(f).RuleText));
+        }
+        finally { Strings.Set(previous); }
+    }
+
+    [Fact]
     public void The_UI_row_labels_the_backend_target()
     {
         var finding = new DiagnosticFinding

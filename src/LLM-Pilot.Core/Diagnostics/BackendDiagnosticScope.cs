@@ -51,6 +51,15 @@ public sealed class BackendDiagnosticScope
     }
 
     /// <summary>
+    /// True for a backend that is not the active one and did not answer its latest poll: it is switched off on
+    /// purpose rather than failing. The active backend is never unused, so its outage always stays visible.
+    /// </summary>
+    public bool IsUnused(string backendId)
+        => _lifecycleBackendId.Length > 0
+            && !string.Equals(backendId, _lifecycleBackendId, StringComparison.OrdinalIgnoreCase)
+            && _availability?.Samples(backendId, _thresholds.Window).LastOrDefault() is { Available: false };
+
+    /// <summary>
     /// Evaluate the four runtime rules for every observed backend. Findings are ordered by backend id and then by
     /// rule id so the UI shows a stable, grouped list.
     /// </summary>

@@ -5,6 +5,15 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+### Changed
+- **Diagnostics in plain words**: each check has a name instead of a rule number (now in the tooltip), shows the measured
+  value next to its limit, and says "no issue" instead of "not met". Backends are shown with their name.
+- Findings of a backend that is offline and not the active one are hidden; the line above the table names it. An outage
+  of the active backend is still reported.
+
+### Fixed
+- The diagnostics no longer mention Ollama for a Basalt server.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
