@@ -1,8 +1,8 @@
 # LLM-PILOT
 
-**The control panel for local AI models on a Windows PC.**
+**The control panel for AI on your Windows PC: local models with Ollama and Basalt, tokens and costs of Anthropic and OpenAI.**
 
-![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Basalt](https://img.shields.io/badge/backend-Basalt-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Basalt](https://img.shields.io/badge/backend-Basalt-6E40C9) ![Anthropic](https://img.shields.io/badge/usage-Anthropic-D97757) ![OpenAI](https://img.shields.io/badge/usage-OpenAI-412991) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
 [Download](https://github.com/robertbackhaus-a11y/LLM-Pilot/releases/latest) · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/robertbackhaus-a11y/LLM-Pilot/issues)
 
@@ -10,7 +10,15 @@
 
 ## What is LLM-PILOT?
 
-LLM-PILOT is a Windows desktop application for people who run language models on their own NVIDIA graphics card. It connects to the model server you already use, [Ollama](https://ollama.com) or [Basalt](https://github.com/jesdga95/basalt), and does three things:
+LLM-PILOT is a Windows desktop application for people who run language models on their own NVIDIA graphics card and also use Claude or OpenAI. It brings both together in one window:
+
+| | Supported | What LLM-PILOT does |
+| --- | --- | --- |
+| **Local models** | [Ollama](https://ollama.com) and [Basalt](https://github.com/jesdga95/basalt) | Monitors and controls the server and its models, measures speed, tokens and electricity |
+| **Anthropic** | Claude Code and programs with an Anthropic API key | Shows tokens, and the costs billed for API keys |
+| **OpenAI** | Codex and programs with an OpenAI API key | Shows tokens, and the costs billed for API keys |
+
+It does three things:
 
 - **It shows what is going on.** Which models are loaded, how much GPU memory is left, how fast the models answer, and what slows them down.
 - **It gives you control.** Load and unload models, start and stop the server, and download, update or delete Ollama models, without the command line.
