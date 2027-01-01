@@ -540,7 +540,7 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - Connection detection: `ConnectionMonitor.CollectNative` decoded native TCP-table ports with a byte
   swap that truncated them to 0; ports are now decoded by `ToHostPort(uint)` and kept unsigned.
 
-## [1.7.0] - 2027-01-01
+## [Unreleased]
 
 ### Accepted
 - **Task closed by manual client acceptance (final).** The client (Auftraggeber) reviewed and
