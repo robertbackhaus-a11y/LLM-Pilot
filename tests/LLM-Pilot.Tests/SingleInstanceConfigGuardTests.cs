@@ -60,7 +60,7 @@ public class SingleInstanceConfigGuardTests
     {
         var text = AppSource();
         Assert.Contains(@"Local\\LLM-Pilot-SingleInstance", text);
-        Assert.Contains("\"LLM-Pilot-Activate\"", text);
+        Assert.Contains("\"LLM-Pilot-Activate-\" + System.Diagnostics.Process.GetCurrentProcess().SessionId", text);
         Assert.Contains("new Mutex(true, name, out createdNew)", text);
         Assert.Contains("catch (AbandonedMutexException)", text);
     }
