@@ -68,7 +68,7 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingD
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Ollama monitoring and model management"; Tasks: desktopicon; Components: main
 
 [Tasks]
-Name: "autostart"; Description: "Start LLM-PILOT at sign-in (autostart)"; Components: main
+Name: "autostart"; Description: "Start LLM-PILOT at sign-in (autostart)"; Components: main; Check: IsFirstInstall
 Name: "desktopicon"; Description: "Create a desktop icon"; Components: main; Flags: unchecked
 Name: "launch_now"; Description: "Start LLM-PILOT now"; Components: main
 
@@ -80,6 +80,25 @@ Name: "launch_now"; Description: "Start LLM-PILOT now"; Components: main
 Filename: "{app}\{#MyAppExeName}"; Description: "Start LLM-PILOT now"; Parameters: "--minimized"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Tasks: launch_now
 
 [Code]
+var
+  FirstInstall: Boolean;
+
+function InitializeSetup: Boolean;
+var
+  UninstallKey: string;
+begin
+  // Read before the installation writes the key itself.
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1';
+  FirstInstall := not RegKeyExists(HKA, UninstallKey);
+  Result := True;
+end;
+
+// An update must not touch the autostart entry: it is changed in the settings of the application.
+function IsFirstInstall: Boolean;
+begin
+  Result := FirstInstall;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   RunKey: string;
@@ -88,9 +107,7 @@ begin
   begin
     RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
     if WizardIsTaskSelected('autostart') then
-      RegWriteStringValue(HKCU, RunKey, 'LLM-PILOT', ExpandConstant('{app}\{#MyAppExeName}') + ' --minimized')
-    else
-      RegDeleteValue(HKCU, RunKey, 'LLM-PILOT');
+      RegWriteStringValue(HKCU, RunKey, 'LLM-PILOT', ExpandConstant('"{app}\{#MyAppExeName}"') + ' --minimized');
   end;
 end;
 

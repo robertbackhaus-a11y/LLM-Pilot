@@ -120,11 +120,15 @@ public class InstallerScriptTests
     }
 
     [Fact]
-    public void Autostart_registry_value_is_written_and_removed_deterministically()
+    public void An_update_leaves_the_autostart_entry_alone()
     {
         var text = Script();
-        Assert.Contains("RegWriteStringValue(HKCU, RunKey, 'LLM-PILOT'", text);
-        Assert.Contains("RegDeleteValue(HKCU, RunKey, 'LLM-PILOT')", text);
-        Assert.Contains("if WizardIsTaskSelected('autostart') then", text);
+        var task = Assert.Single(Section(text, "Tasks"), t => Option(t, "Name") == "autostart");
+        Assert.Equal("IsFirstInstall", Option(task, "Check"));
+        var install = text[text.IndexOf("procedure CurStepChanged", StringComparison.Ordinal)..text.IndexOf("procedure CurUninstallStepChanged", StringComparison.Ordinal)];
+        Assert.Contains("if WizardIsTaskSelected('autostart') then", install);
+        Assert.Contains("RegWriteStringValue(HKCU, RunKey, 'LLM-PILOT'", install);
+        Assert.DoesNotContain("RegDeleteValue", install);
+        Assert.Contains("RegDeleteValue(HKCU, 'Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'LLM-PILOT')", text); // uninstall
     }
 }
