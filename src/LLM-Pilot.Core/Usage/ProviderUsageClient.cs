@@ -14,8 +14,12 @@ public enum UsageProvider { Anthropic, OpenAi }
 /// </summary>
 public sealed record ProviderUsage(IReadOnlyList<UsageRow> Rows, DateTimeOffset FetchedAt, DateTimeOffset? DataUntil, DateOnly? Since = null);
 
-/// <summary>Carries a short text that can be shown and translated, never a part of the key or of the answer.</summary>
-public sealed class ProviderUsageException(string message) : Exception(message);
+/// <summary>Carries a short text that can be shown and translated, never the key.</summary>
+public sealed class ProviderUsageException(string message, int status = 0) : Exception(message)
+{
+    /// <summary>HTTP status of a refused request, otherwise 0.</summary>
+    public int Status => status;
+}
 
 /// <summary>
 /// Reads the token usage and the costs of an organization with an admin key. Only GET requests are sent, and only
@@ -27,6 +31,7 @@ public abstract class ProviderUsageClient : IDisposable
     /// <summary>The most days one request covers.</summary>
     internal const int MaxDays = 31;
     private readonly HttpClient _http;
+    private string _key = "";
     /// <summary>Names of API keys by id. An id without a known name is its own name, so it is asked for only once.</summary>
     protected readonly Dictionary<string, string> KeyNames = new(StringComparer.Ordinal);
 
@@ -48,7 +53,9 @@ public abstract class ProviderUsageClient : IDisposable
         key = key.Trim();
         // Anything else would be rejected by the header with a message that contains the key.
         if (key.Length == 0 || key.Any(c => c is <= ' ' or > '~')) throw new ProviderUsageException("the admin key is not valid");
-        return provider == UsageProvider.Anthropic ? new AnthropicUsageClient(key, handler) : new OpenAiUsageClient(key, handler);
+        ProviderUsageClient client = provider == UsageProvider.Anthropic ? new AnthropicUsageClient(key, handler) : new OpenAiUsageClient(key, handler);
+        client._key = key;
+        return client;
     }
 
     /// <summary>
@@ -129,15 +136,31 @@ public abstract class ProviderUsageClient : IDisposable
     {
         using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            throw new ProviderUsageException((int)response.StatusCode switch
+        {
+            var status = (int)response.StatusCode;
+            throw new ProviderUsageException(status switch
             {
                 401 => "admin key rejected",
                 403 => "the key may not read the usage; an admin key is needed",
                 429 => "too many requests, next try later",
-                var code => "HTTP " + code.ToString(CultureInfo.InvariantCulture),
-            });
+                _ => $"HTTP {status.ToString(CultureInfo.InvariantCulture)} ({url.Split('?')[0]})" + Reason(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)),
+            }, status);
+        }
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         return document.RootElement.Clone();
+    }
+
+    /// <summary>What the provider says about a refused request, as one short line without the key; empty without a text.</summary>
+    private string Reason(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("error", out var error) || Text(error, "message") is not { Length: > 0 } text) return "";
+            text = string.Join(' ', text.Replace(_key, "…").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return ": " + (text.Length > 300 ? text[..300] + "…" : text);
+        }
+        catch (JsonException) { return ""; }
     }
 
     /// <summary>Joins tokens and costs, which come from two requests, per day, key and model.</summary>
@@ -203,7 +226,7 @@ public sealed class AnthropicUsageClient : ProviderUsageClient
         var today = UtcDay(now);
         try { return await ReadRangeAsync(first, end, now, ct).ConfigureAwait(false); }
         // The documentation does not say whether an end in the future is allowed.
-        catch (ProviderUsageException ex) when (ex.Message == "HTTP 400" && end > today && first < today) { return await ReadRangeAsync(first, today, now, ct).ConfigureAwait(false); }
+        catch (ProviderUsageException ex) when (ex.Status == 400 && end > today && first < today) { return await ReadRangeAsync(first, today, now, ct).ConfigureAwait(false); }
     }
 
     private async Task<ProviderUsage> ReadRangeAsync(DateOnly first, DateOnly end, DateTimeOffset now, CancellationToken ct)

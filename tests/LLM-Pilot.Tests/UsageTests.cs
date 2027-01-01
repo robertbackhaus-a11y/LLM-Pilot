@@ -105,7 +105,7 @@ public sealed class UsageTests : IDisposable
     [Theory]
     [InlineData(401, "admin key rejected")]
     [InlineData(403, "the key may not read the usage; an admin key is needed")]
-    [InlineData(500, "HTTP 500")]
+    [InlineData(500, "HTTP 500 (analytics/usage)")]
     public async Task A_refused_request_is_named(int status, string expected)
     {
         var server = Anthropic();
@@ -113,6 +113,15 @@ public sealed class UsageTests : IDisposable
         using var client = ProviderUsageClient.Create(UsageProvider.Anthropic, "k", server);
         Assert.Equal(expected, (await Assert.ThrowsAsync<ProviderUsageException>(() => client.ReadAsync(First, Now))).Message);
         Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task The_reason_of_a_refused_request_is_shown_without_the_key()
+    {
+        var server = new Server(("/v1/organization/usage/completions", """{"error":{"message":"Invalid\n value for sk-admin-x: 'limit'","type":"invalid_request_error"}}""")) { Status = HttpStatusCode.BadRequest };
+        using var client = ProviderUsageClient.Create(UsageProvider.OpenAi, "sk-admin-x", server);
+        var ex = await Assert.ThrowsAsync<ProviderUsageException>(() => client.ReadAsync(First, Now));
+        Assert.Equal("HTTP 400 (usage/completions): Invalid value for …: 'limit'", ex.Message);
     }
 
     [Theory]
