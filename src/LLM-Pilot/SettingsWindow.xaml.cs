@@ -79,7 +79,7 @@ public partial class SettingsWindow : Window
         RemoveAnthropicButton.IsEnabled = _working.AnthropicAdminKeyProtected.Length > 0;
         RemoveOpenAiButton.IsEnabled = _working.OpenAiAdminKeyProtected.Length > 0;
         MinimizeToTrayCheck.IsChecked = _working.MinimizeToTray;
-        AutoStartCheck.IsChecked = _autostartAvailable && _working.AutoStartEnabled;
+        AutoStartCheck.IsChecked = AutoStart.IsEnabled(); // the installer writes the entry as well
         AutoStartCheck.IsEnabled = _autostartAvailable;
 
         Fill(ChartWindowBox, _working.ChartWindowMinutes, LLM_Pilot.Core.Metrics.ChartWindows.Minutes
@@ -316,13 +316,16 @@ public partial class SettingsWindow : Window
         // Copy the validated values back into the configuration the application is running with.
         ConfigStore.CopyInto(_working, _source);
 
-        var autostartChanged = false;
+        try { ConfigStore.Save(_source, ConfigStore.DefaultPath); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = Strings.Get("Settings could not be saved: {0}", Strings.Message(ex.Message));
+            return;
+        }
         if (_autostartAvailable)
         {
-            try { AutoStart.Set(_working.AutoStartEnabled); autostartChanged = _working.AutoStartEnabled != false; } catch { }
+            try { AutoStart.Set(_working.AutoStartEnabled); } catch { }
         }
-        ConfigStore.Save(_source, ConfigStore.DefaultPath);
-        StatusText.Text = Strings.Get("Settings saved") + (autostartChanged ? "" : "");
         Applied?.Invoke(_source);
         DialogResult = true;
     }

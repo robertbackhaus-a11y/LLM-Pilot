@@ -237,15 +237,6 @@ public sealed class InferenceTracker
 
     public void Reset() { lock (_gate) _completed.Clear(); }
 
-    /// <summary>Sum of completion tokens over the completed requests kept so far.</summary>
-    public long TotalEvalCount { get { lock (_gate) { long s = 0; foreach (var r in _completed) s += r.EvalCount; return s; } } }
-
-    /// <summary>Sum of prompt-evaluation tokens over the completed requests kept so far.</summary>
-    public long TotalPromptEvalCount { get { lock (_gate) { long s = 0; foreach (var r in _completed) s += r.PromptEvalCount; return s; } } }
-
-    /// <summary>Number of completed requests kept so far.</summary>
-    public int CompletedCount { get { lock (_gate) return _completed.Count; } }
-
     /// <summary>
     /// Run one non-streaming generation and record its metrics. The request is a normal Ollama API
     /// call; nothing is intercepted and no Ollama process is touched.
@@ -310,26 +301,6 @@ public sealed class InferenceTracker
             End(failed);
             return failed;
         }
-    }
-
-    /// <summary>
-    /// IA06: TTFT statistics over the completed *streaming* requests only. Non-streaming requests are
-    /// excluded (they have no TTFT) and are never counted as 0; the sample size is returned with the values.
-    /// </summary>
-    public (double? meanMs, double? minMs, double? maxMs, int n) TtftSummary()
-    {
-        var items = Completed;
-        int n = 0; double sum = 0, min = double.NaN, max = double.NaN;
-        foreach (var r in items)
-        {
-            if (r.FirstTokenMs is not double ms) continue;
-            n++;
-            sum += ms;
-            if (double.IsNaN(min) || ms < min) min = ms;
-            if (double.IsNaN(max) || ms > max) max = ms;
-        }
-        if (n == 0) return (null, null, null, 0);
-        return (sum / n, min, max, n);
     }
 
     /// <summary>

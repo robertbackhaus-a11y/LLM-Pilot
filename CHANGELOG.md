@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
+## [Unreleased]
+
+### Fixed
+- A data file that is locked while LLM-PILOT starts is no longer replaced by an empty one. It is left alone and a notification
+  names it. All files are written to disk completely before they replace the previous version.
+- When the settings cannot be saved, the dialog stays open and says why.
+- An aborted benchmark keeps the measurements made so far, and a timeout only fails that one request.
+- An update no longer changes the autostart, and the settings show its real state.
+- The CPU load is measured with `GetSystemTimes` instead of WMI, which skipped samples. The number of logical processors is right.
+
+### Removed
+- "Show status" in the tray menu, which opened the same window as "Open dashboard". A left click opens the dashboard.
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

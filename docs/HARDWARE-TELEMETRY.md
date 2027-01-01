@@ -60,12 +60,12 @@ driver manages all memory. On this machine every process entry therefore shows
 the per-process VRAM figure is reported as "not available" and must not be shown as
 a measurement. Total VRAM usage comes from `nvmlDeviceGetMemoryInfo`.
 
-## CPU and RAM: WMI + Win32
+## CPU and RAM: Win32
 
 `src/LLM-Pilot.Core/Hardware/CpuRamTelemetry.cs`
 
-- CPU utilisation: WMI `Win32_Processor.LoadPercentage` (`System.Management`).
-  This is a snapshot of the last sampling interval, not an average.
+- CPU utilisation: `GetSystemTimes` (kernel32), the busy share of all processors between two
+  readings. The first reading after the start has no predecessor and is shown as "n/a".
 - RAM: `GlobalMemoryStatusEx` (kernel32). `MEMORYSTATUSEX` must be marshalled
   exactly: `dwLength`/`dwMemoryLoad` are DWORD, the six `ull*` fields are 64-bit,
   which makes the struct 64 bytes. A wrong layout is rejected by the API with

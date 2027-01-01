@@ -1,12 +1,11 @@
 using System.Runtime.InteropServices;
-using System.Management;
 
 namespace LLM_Pilot.Core.Hardware;
 
 /// <summary>
 /// CPU and main-memory usage for F02.
-/// CPU: WMI <c>Win32_Processor.LoadPercentage</c> (already normalised to percent,
-/// no extra dependency). RAM: <c>GlobalMemoryStatusEx</c> (in-box, allocation free).
+/// CPU: <c>GetSystemTimes</c>, the busy share since the previous reading; the first reading has none yet.
+/// It replaced WMI, which took about as long as the polling interval itself. RAM: <c>GlobalMemoryStatusEx</c> (in-box, allocation free).
 /// Both are wrapped so that a failure yields <c>null</c> plus a reason instead of an
 /// invented value.
 /// </summary>
@@ -33,6 +32,12 @@ public sealed class CpuRamTelemetry : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+    private (long Idle, long Total)? _times;
+
     private string? _reason;
     private CpuRamSnapshot _last = new();
     private bool _disposed;
@@ -48,29 +53,17 @@ public sealed class CpuRamTelemetry : IDisposable
         var reasons = new List<string>();
         uint wmiMemoryLoad = 0;
         double? cpu = null;
-        int? cores = null;
         ulong? total = null, free = null, commitLimit = null, committed = null;
 
         try
         {
-            var searcher = new ManagementObjectSearcher("SELECT LoadPercentage, NumberOfCores FROM Win32_Processor");
-            double sum = 0; int count = 0;
-            foreach (ManagementObject o in searcher.Get())
+            if (GetSystemTimes(out var idle, out var kernel, out var user))
             {
-                using (o)
-                {
-                    var lp = o["LoadPercentage"];
-                    if (lp != null)
-                    {
-                        double v = Convert.ToDouble(lp);
-                        if (v >= 0) { sum += v; count++; }
-                    }
-                    var nc = o["NumberOfCores"];
-                    if (nc != null) cores = Convert.ToInt32(nc);
-                }
+                var now = (Idle: idle, Total: kernel + user); // the kernel time contains the idle time
+                if (_times is { } before) cpu = BusyPercent(now.Idle - before.Idle, now.Total - before.Total);
+                _times = now;
             }
-            if (count > 0) cpu = Math.Clamp(sum / count, 0, 100);
-            else reasons.Add("Win32_Processor.LoadPercentage not reported");
+            else reasons.Add($"GetSystemTimes failed (Win32 error {Marshal.GetLastWin32Error()})");
         }
         catch (Exception ex) { reasons.Add("CPU: " + ex.Message); }
 
@@ -95,7 +88,7 @@ public sealed class CpuRamTelemetry : IDisposable
         _last = new CpuRamSnapshot
         {
             CpuUtilizationPercent = cpu,
-            LogicalProcessorCount = cores,
+            LogicalProcessorCount = Environment.ProcessorCount,
             RamTotalBytes = total,
             RamFreeBytes = free,
             RamUsedBytes = used,
@@ -107,6 +100,10 @@ public sealed class CpuRamTelemetry : IDisposable
         _reason = _last.UnavailableReason;
         return _last;
     }
+
+    /// <summary>Null when no time has passed between the two readings.</summary>
+    internal static double? BusyPercent(long idle, long total)
+        => total > 0 ? Math.Clamp(100.0 * (total - idle) / total, 0, 100) : null;
 
     public void Dispose()
     {

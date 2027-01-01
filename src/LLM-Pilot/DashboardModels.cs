@@ -7,34 +7,6 @@ using LLM_Pilot.Core.Ollama;
 
 namespace LLM_Pilot;
 
-/// <summary>Display wrapper for an installed model row (/api/tags).</summary>
-public sealed class InstalledModelRow
-{
-    private readonly OllamaInstalledModel _m;
-    public InstalledModelRow(OllamaInstalledModel m) => _m = m;
-
-    public string DisplayName => _m.DisplayName;
-    public string SizeText => Fmt.Bytes(_m.Size);
-    public string QuantText => _m.Details?.QuantizationLevel ?? "-";
-    public string ParamText => _m.Details?.ParameterSize ?? "-";
-    public string ContextText => Fmt.Count(_m.Details?.ContextLength);
-    public string ModifiedText => Fmt.Modified(_m.ModifiedAt);
-}
-
-/// <summary>Display wrapper for a loaded model row (/api/ps).</summary>
-public sealed class LoadedModelRow
-{
-    private readonly OllamaLoadedModel _m;
-    public LoadedModelRow(OllamaLoadedModel m) => _m = m;
-
-    public string Name => _m.Name ?? _m.Model ?? "?";
-    public string DisplayName => _m.DisplayName;
-    public string SizeText => Fmt.Bytes(_m.Size);
-    public string SizeVramText => Fmt.Bytes(_m.SizeVram);
-    public string ContextText => Fmt.Count(_m.ContextLength);
-    public string ExpiresText => _m.SecondsUntilExpiry is double s ? Fmt.Duration(s) : "-";
-}
-
 /// <summary>
 /// UX01: one row per model name in the shared model overview. A model that is currently loaded
 /// (/api/ps) is merged into its installed entry (/api/tags) so the dashboard shows a single list

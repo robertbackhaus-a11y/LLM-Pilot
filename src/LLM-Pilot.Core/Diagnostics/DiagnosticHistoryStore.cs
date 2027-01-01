@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Models;
 
@@ -90,8 +91,7 @@ public static class DiagnosticHistoryStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "diagnostic-history.json");
+    public static string DefaultPath => JsonFile.InAppData("diagnostic-history.json");
 
     /// <summary>
     /// Loads the transitions. A missing file yields an empty document; a file that cannot be parsed is kept as
@@ -99,26 +99,12 @@ public static class DiagnosticHistoryStore
     /// </summary>
     public static DiagnosticHistoryDocument Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new DiagnosticHistoryDocument();
-        try
+        return JsonFile.Read<DiagnosticHistoryDocument>(path ?? DefaultPath, Options, doc =>
         {
-            var doc = JsonSerializer.Deserialize<DiagnosticHistoryDocument>(File.ReadAllText(path), Options);
-            doc ??= new DiagnosticHistoryDocument();
             doc.Transitions ??= new List<DiagnosticTransition>();
             doc.Transitions.RemoveAll(t => t is null);
             doc.Transitions.Sort((a, b) => a.StartedAt.CompareTo(b.StartedAt));
-            return doc;
-        }
-        catch (JsonException)
-        {
-            try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
-            return new DiagnosticHistoryDocument();
-        }
-        catch (IOException)
-        {
-            return new DiagnosticHistoryDocument();
-        }
+        }) ?? new DiagnosticHistoryDocument();
     }
 
     /// <summary>Writes the document atomically; the previous file is replaced only after the tmp write succeeded.</summary>
@@ -127,11 +113,7 @@ public static class DiagnosticHistoryStore
         path ??= DefaultPath;
         document.Transitions ??= new List<DiagnosticTransition>();
         document.Version = Version;
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(document, Options));
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.Write(path, document, Options);
     }
 
     /// <summary>
@@ -247,91 +229,4 @@ public sealed class DiagnosticHistoryRecorder
         foreach (var t in document.Transitions.Where(t => t is not null && t.EndedAt is null))
             _open[t.StateKey] = t;
     }
-}
-
-/// <summary>
-/// DG06: builds the CSV export of the persisted diagnostic transitions. UTF-8 with byte-order mark (Excel reads
-/// umlauts correctly), a header line that carries the unit of every column, one line per transition. Transitions
-/// that are not persisted are not written: a hole in the history stays a hole instead of becoming a row.
-/// </summary>
-public static class DiagnosticCsvExporter
-{
-    /// <summary>Column headers of the export, each carrying its unit.</summary>
-    public static IReadOnlyList<string> Headers { get; } = new[]
-    {
-        "rule_id",          // deterministic rule id, e.g. DG02.gpu.compute
-        "target_kind",      // host | gpu | backend
-        "target_id",        // gpu index or backend id; empty = target carries no id
-        "status",           // Confirmed | Suspected | NotDetermineable
-        "message_key",      // language-neutral statement key resolved by the UI
-        "start",            // local time the state began, ISO-8601
-        "end",              // local time the state ended; empty while the state is still open
-        "duration_s",       // observed duration in seconds; empty while the state is open
-        "sample_count",     // samples actually observed for the rule
-        "note",             // documented reason for an N state
-        "values",           // trigger measurements as key=value pairs, "|" separated; missing = n/a
-    };
-
-    /// <summary>Renders one transition as a single CSV line (without line terminator).</summary>
-    public static string FormatEntry(DiagnosticTransition transition, CsvSeparator separator = CsvSeparator.Semicolon)
-    {
-        if (transition is null) return string.Empty;
-        var values = transition.Values is { Count: > 0 }
-            ? string.Join("|", transition.Values.OrderBy(kv => kv.Key, StringComparer.Ordinal)
-                .Select(kv => kv.Key + "=" + (kv.Value.HasValue
-                    ? kv.Value.Value.ToString("0.000000", CultureInfo.InvariantCulture)
-                    : "n/a")))
-            : "n/a";
-        var fields = new[]
-        {
-            transition.RuleId,
-            transition.TargetKind,
-            transition.TargetId,
-            transition.Status.ToString(),
-            transition.MessageKey,
-            transition.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            transition.EndedAt is DateTimeOffset end
-                ? end.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
-                : string.Empty,
-            transition.DurationSeconds is double seconds
-                ? seconds.ToString("0.000", CultureInfo.InvariantCulture)
-                : string.Empty,
-            Math.Max(0, transition.SampleCount).ToString(CultureInfo.InvariantCulture),
-            transition.Note ?? string.Empty,
-            values,
-        };
-        return string.Join(CharFor(separator), fields.Select(f => Quote(f, separator)));
-    }
-
-    /// <summary>Renders the header line (units included).</summary>
-    public static string FormatHeader(CsvSeparator separator = CsvSeparator.Semicolon)
-        => string.Join(CharFor(separator), Headers.Select(h => Quote(h, separator)));
-
-    /// <summary>Builds the complete CSV text: header line plus one line per persisted transition, oldest first.</summary>
-    public static string Build(DiagnosticHistoryDocument? document, CsvSeparator separator = CsvSeparator.Semicolon)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine(FormatHeader(separator));
-        foreach (var t in DiagnosticHistoryStore.SelectAll(document))
-            sb.AppendLine(FormatEntry(t, separator));
-        return sb.ToString();
-    }
-
-    /// <summary>Writes the CSV export to <paramref name="path"/> as UTF-8 with BOM.</summary>
-    public static void Write(string path, DiagnosticHistoryDocument? document, CsvSeparator separator = CsvSeparator.Semicolon)
-    {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        File.WriteAllText(path, Build(document, separator), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-    }
-
-    private static string Quote(string field, CsvSeparator separator)
-    {
-        var sep = CharFor(separator);
-        if (field.IndexOf(sep) < 0 && field.IndexOf('"') < 0 && field.IndexOf('\n') < 0 && field.IndexOf('\r') < 0)
-            return field;
-        return "\"" + field.Replace("\"", "\"\"") + "\"";
-    }
-
-    private static char CharFor(CsvSeparator separator) => EnergyCsvExporter.CharFor(separator);
 }

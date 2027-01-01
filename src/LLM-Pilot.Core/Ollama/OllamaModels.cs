@@ -57,9 +57,6 @@ public sealed class OllamaLoadedModel
 
     public string DisplayName => Name ?? Model ?? "?";
 
-    /// <summary>Resident part that is not on the GPU: size - size_vram (computed).</summary>
-    public long? CpuResidentBytes => Size is long s ? s - (SizeVram ?? 0) : null;
-
     /// <summary>Share of the model (0..1) that runs on the CPU because it did not fit into VRAM; null when unknown.</summary>
     public double? CpuShare => Size is long s and > 0 && SizeVram is long v ? Math.Clamp((s - v) / (double)s, 0, 1) : null;
 

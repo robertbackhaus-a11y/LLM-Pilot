@@ -18,9 +18,12 @@ public class HardwareTelemetryTests
     public void CpuRam_reports_values()
     {
         using var cpu = new CpuRamTelemetry();
+        Assert.Null(cpu.Read().CpuUtilizationPercent); // a share needs two readings
+        Thread.Sleep(100);
         var s = cpu.Read();
         _log.WriteLine($"cpu={s.CpuUtilizationPercent} cores={s.LogicalProcessorCount} ram={s.DescribeRam()} reason={s.UnavailableReason}");
-        Assert.NotNull(s.CpuUtilizationPercent);
+        Assert.InRange(s.CpuUtilizationPercent!.Value, 0, 100);
+        Assert.Equal(Environment.ProcessorCount, s.LogicalProcessorCount);
         Assert.NotNull(s.RamTotalBytes);
         Assert.True(s.RamTotalBytes > 0);
         Assert.NotNull(s.RamUsedBytes);
@@ -91,13 +94,11 @@ public class HardwareTelemetryTests
     {
         using var mon = new HardwareMonitor(intervalMs: 250);
         mon.Start();
+        var first = mon.Latest.Timestamp;
         Thread.Sleep(1200);
         mon.Stop();
-        var first = mon.Latest.Timestamp;
-        Thread.Sleep(600);
-        var afterStop = mon.Latest.Timestamp;
         _log.WriteLine($"gpus={mon.Latest.Gpus.Count} cpu={mon.Latest.CpuRam.CpuUtilizationPercent} gpuAvailable={mon.GpuAvailable}");
         Assert.NotNull(mon.Latest.CpuRam.CpuUtilizationPercent);
-        Assert.True(afterStop > first, "snapshot must be refreshed while running");
+        Assert.True(mon.Latest.Timestamp > first, "snapshot must be refreshed while running");
     }
 }

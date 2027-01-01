@@ -156,9 +156,6 @@ public sealed class AppConfig
     /// <summary>EC03: how many days of persisted history are kept; 0 = keep everything.</summary>
     public int EnergyHistoryRetentionDays { get; set; } = 365;
 
-    /// <summary>Compact status tiles: slot key -> selected metric id (see Overview.OverviewSlots).</summary>
-    public Dictionary<string, string?> OverviewSlots_ { get; set; } = new();
-
     /// <summary>Keep hourly averages of all charted metrics across restarts (metric-history.json).</summary>
     public bool MetricHistoryEnabled { get; set; } = true;
     /// <summary>How many days of hourly averages are kept (1..730).</summary>

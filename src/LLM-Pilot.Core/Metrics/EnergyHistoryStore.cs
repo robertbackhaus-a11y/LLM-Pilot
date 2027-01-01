@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LLM_Pilot.Core.Config;
 
 namespace LLM_Pilot.Core.Metrics;
 
@@ -148,8 +149,7 @@ public static class EnergyHistoryStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "energy-history.json");
+    public static string DefaultPath => JsonFile.InAppData("energy-history.json");
 
     /// <summary>
     /// Loads the history. A missing file yields an empty document; a file that cannot be parsed is kept
@@ -157,26 +157,12 @@ public static class EnergyHistoryStore
     /// </summary>
     public static EnergyHistoryDocument Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new EnergyHistoryDocument();
-        try
+        return JsonFile.Read<EnergyHistoryDocument>(path ?? DefaultPath, Options, doc =>
         {
-            var doc = JsonSerializer.Deserialize<EnergyHistoryDocument>(File.ReadAllText(path), Options);
-            doc ??= new EnergyHistoryDocument();
             doc.Entries ??= new List<EnergyHistoryEntry>();
             doc.Entries.RemoveAll(e => e is null || string.IsNullOrWhiteSpace(e.Key));
             RepairWeekKeys(doc);
-            return doc;
-        }
-        catch (JsonException)
-        {
-            try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
-            return new EnergyHistoryDocument();
-        }
-        catch (IOException)
-        {
-            return new EnergyHistoryDocument();
-        }
+        }) ?? new EnergyHistoryDocument();
     }
 
     /// <summary>Writes the document atomically; the previous file is replaced only after the tmp write succeeded.</summary>
@@ -185,10 +171,7 @@ public static class EnergyHistoryStore
         path ??= DefaultPath;
         document.Entries ??= new List<EnergyHistoryEntry>();
         document.Version = Version;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(document, Options));
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.Write(path, document, Options);
     }
 
     /// <summary>

@@ -9,7 +9,7 @@ namespace LLM_Pilot.Tests;
 /// Regression guard for the defect found in v1.0.0/ST03: a refused second start used to run
 /// <c>OnExit</c> -> <c>SaveNow()</c> with the never-loaded default <see cref="LLM_Pilot.Core.Models.AppConfig"/>,
 /// which overwrote %APPDATA%\LLM-Pilot\config.json and reset theme, language, energy price,
-/// currency, chart window and overview slots of the running instance. The guard is the
+/// currency and chart window of the running instance. The guard is the
 /// <c>_configOwned</c> flag: <c>SaveNow()</c> must return early unless this process owns the
 /// single-instance mutex and loaded the configuration.
 /// </summary>
@@ -47,10 +47,10 @@ public class SingleInstanceConfigGuardTests
     {
         var text = AppSource();
         var load = Regex.Match(text,
-            @"_config = ConfigStore\.Load\(ConfigStore\.DefaultPath\) \?\? new AppConfig\(\);\s*\n\s*ConfigStore\.Sanitize\(_config\);\s*\n\s*OverviewSlots\.Fill\(_config\);\s*\n\s*_configOwned = true;",
+            @"_config = ConfigStore\.Load\(ConfigStore\.DefaultPath\) \?\? new AppConfig\(\);\s*\n\s*ConfigStore\.Sanitize\(_config\);\s*\n\s*_configOwned = true;",
             RegexOptions.Singleline);
         Assert.True(load.Success,
-            "App.xaml.cs must set _configOwned = true only after ConfigStore.Load/Sanitize/OverviewSlots.Fill");
+            "App.xaml.cs must set _configOwned = true only after ConfigStore.Load/Sanitize");
         // The refused-start path must not touch the flag: it returns before loading.
         Assert.Contains("if (!TryAcquireSingleInstance(out var createdNew, out var existing))", text);
     }

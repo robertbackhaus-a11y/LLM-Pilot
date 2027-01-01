@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Usage;
 
 namespace LLM_Pilot.Core.Metrics;
@@ -55,12 +56,10 @@ public sealed class CloudTokenReader
     public CloudTokenReader(IReadOnlyList<string> claudeFolders, IReadOnlyList<string> codexFolders, string? historyPath = null)
     {
         (_claudeFolders, _codexFolders, _historyPath) = (claudeFolders, codexFolders, historyPath);
-        try { _history = File.Exists(historyPath) ? JsonSerializer.Deserialize<History>(File.ReadAllText(historyPath)) : null; }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException) { /* the logs are read in full again */ }
+        if (historyPath is not null) _history = JsonFile.Read<History>(historyPath); // without it the logs are read in full again
     }
 
-    public static string HistoryPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "log-token-history.json");
+    public static string HistoryPath => JsonFile.InAppData("log-token-history.json");
 
     /// <summary>Uses the folders of the current user, or those set by CLAUDE_CONFIG_DIR and CODEX_HOME.</summary>
     public static CloudTokenReader ForCurrentUser()
@@ -113,9 +112,7 @@ public sealed class CloudTokenReader
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_historyPath)!);
-            File.WriteAllText(_historyPath + ".tmp", JsonSerializer.Serialize(history));
-            File.Move(_historyPath + ".tmp", _historyPath!, overwrite: true);
+            JsonFile.Write(_historyPath!, history);
             _history = history;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the next scan tries again */ }

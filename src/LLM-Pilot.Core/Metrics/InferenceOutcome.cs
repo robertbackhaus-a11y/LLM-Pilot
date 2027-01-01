@@ -101,28 +101,6 @@ public sealed record InferenceOutcomeStats
 public static class InferenceOutcomeAggregator
 {
     /// <summary>
-    /// Group completed requests by model and count the four states plus the unknown ones.
-    /// Models are returned in first-seen order; the period is the observed time span.
-    /// </summary>
-    public static IReadOnlyList<InferenceOutcomeStats> ByModel(IReadOnlyList<InferenceResult> completed)
-    {
-        var order = new List<string>();
-        var map = new Dictionary<string, InferenceOutcomeStats>(StringComparer.Ordinal);
-        foreach (var r in completed ?? Array.Empty<InferenceResult>())
-        {
-            var model = string.IsNullOrWhiteSpace(r.Model) ? "n/a" : r.Model;
-            if (!map.TryGetValue(model, out var s))
-            {
-                s = new InferenceOutcomeStats { Model = model };
-                map[model] = s;
-                order.Add(model);
-            }
-            map[model] = Add(map[model], r);
-        }
-        return order.Select(m => map[m]).ToArray();
-    }
-
-    /// <summary>
     /// v0.9.0: groups completed requests by **model and backend**. Requests of different backends never form
     /// one population - a backend that only served a subset of the models is reported separately instead of
     /// being averaged into a merged rate. An empty backend identifier becomes "n/a" and stays its own group.

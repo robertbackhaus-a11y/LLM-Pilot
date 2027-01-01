@@ -18,8 +18,4 @@ public sealed record RequestEnergy(double GrossWh, double? NetWh, double Average
         double? net = idleWatts is double idle ? Math.Max(0, gross - idle * hours) : null;
         return new RequestEnergy(gross, net, gross / hours);
     }
-
-    /// <summary>Cost per one million generated tokens; null without tokens.</summary>
-    public static double? CostPerMillionTokens(double? wh, long tokens, double pricePerKwh)
-        => wh is double v && tokens > 0 ? v / 1000.0 * Math.Max(0, pricePerKwh) / tokens * 1_000_000 : null;
 }

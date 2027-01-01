@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LLM_Pilot.Core.Config;
 
 namespace LLM_Pilot.Core.Metrics;
 
@@ -95,8 +96,7 @@ public static class InferenceSampleStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "inference-samples.json");
+    public static string DefaultPath => JsonFile.InAppData("inference-samples.json");
 
     /// <summary>
     /// Loads the samples. A missing file yields an empty document; a file that cannot be parsed is kept as
@@ -104,36 +104,20 @@ public static class InferenceSampleStore
     /// </summary>
     public static InferenceSampleDocument Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new InferenceSampleDocument();
-        try
+        return JsonFile.Read<InferenceSampleDocument>(path ?? DefaultPath, Options, doc =>
         {
-            var doc = JsonSerializer.Deserialize<InferenceSampleDocument>(File.ReadAllText(path), Options);
-            doc ??= new InferenceSampleDocument();
             doc.Samples ??= new List<InferenceSample>();
             doc.Samples.RemoveAll(s => s is null);
             doc.Samples.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
-            if (doc.Version < 2)
+            if (doc.Version >= 2) return;
+            foreach (var sample in doc.Samples)
             {
-                foreach (var sample in doc.Samples)
-                {
-                    // The generation time was never stored, so an old speed cannot be corrected - it is dropped.
-                    sample.TokensPerSecond = null;
-                    if (sample.LoadSeconds is double load) sample.Phase = PerformanceStats.Classify(load);
-                }
-                doc.Version = Version;
+                // The generation time was never stored, so an old speed cannot be corrected - it is dropped.
+                sample.TokensPerSecond = null;
+                if (sample.LoadSeconds is double load) sample.Phase = PerformanceStats.Classify(load);
             }
-            return doc;
-        }
-        catch (JsonException)
-        {
-            try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
-            return new InferenceSampleDocument();
-        }
-        catch (IOException)
-        {
-            return new InferenceSampleDocument();
-        }
+            doc.Version = Version;
+        }) ?? new InferenceSampleDocument();
     }
 
     /// <summary>Writes the document atomically; the previous file is replaced only after the tmp write succeeded.</summary>
@@ -142,10 +126,7 @@ public static class InferenceSampleStore
         path ??= DefaultPath;
         document.Samples ??= new List<InferenceSample>();
         document.Version = Version;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(document, Options));
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.Write(path, document, Options);
     }
 
     /// <summary>
@@ -205,8 +186,4 @@ public static class InferenceSampleStore
             Outcome = r.Outcome.ToString(),
         };
     }
-
-    /// <summary>Converts a batch of results, oldest first.</summary>
-    public static List<InferenceSample> ToSamples(IEnumerable<InferenceResult> results)
-        => results?.Select(ToSample).ToList() ?? new List<InferenceSample>();
 }

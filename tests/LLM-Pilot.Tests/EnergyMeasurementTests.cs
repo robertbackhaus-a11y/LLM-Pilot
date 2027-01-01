@@ -39,13 +39,12 @@ public sealed class EnergyMeasurementTests : IDisposable
         var buffer = Buffer();
         var energy = new EnergyMonitor(buffer, 0.35);
         var doc = new EnergyHistoryDocument();
-        var recorder = new EnergyHistoryRecorder(doc, 0.35, "EUR");
+        var recorder = new EnergyHistoryRecorder(doc, "EUR");
         energy.Integrated += step => recorder.RecordStep(step, GpuActivity.Active, 0.35);
         var t0 = Local(2026, 6, 10, 8);
         for (double s = 0; s <= 8 * 3600; s += interval) buffer.Add(100, t0.AddSeconds(s));
 
         Assert.Equal(800, energy.SessionWh!.Value, 3);
-        Assert.Equal(800, energy.SinceStartWh!.Value, 3);
         foreach (var period in Enum.GetValues<EnergyPeriod>()) Assert.Equal(800, TotalWh(doc, period), 3);
         Assert.Equal("0.2800 EUR", EnergyCostAggregator.FormatCost(EnergyHistoryStore.Select(doc, EnergyPeriod.Day)));
     }
@@ -61,7 +60,6 @@ public sealed class EnergyMeasurementTests : IDisposable
         Assert.Null(energy.SessionWh);
         for (int s = 3601; s <= 5400; s++) buffer.Add(100, t0.AddSeconds(s));
         Assert.Equal(50, energy.SessionWh!.Value, 3);
-        Assert.Equal(150, energy.SinceStartWh!.Value, 3);
     }
 
     [Fact]
@@ -83,7 +81,7 @@ public sealed class EnergyMeasurementTests : IDisposable
     public void A_step_across_midnight_is_split_between_the_days_months_and_years()
     {
         var doc = new EnergyHistoryDocument();
-        var recorder = new EnergyHistoryRecorder(doc, 0.35, "EUR");
+        var recorder = new EnergyHistoryRecorder(doc, "EUR");
         var midnight = Local(2027, 1, 1);
         recorder.RecordStep(new EnergyStep(midnight.AddSeconds(-20), midnight.AddSeconds(40), 6), GpuActivity.IdleEmpty, 0.35);
 
@@ -92,19 +90,6 @@ public sealed class EnergyMeasurementTests : IDisposable
         Assert.Equal(new[] { 2.0, 4.0 }, days.Select(d => Math.Round(d.EnergyWh, 6)));
         Assert.Equal(new[] { "2026", "2027" }, EnergyHistoryStore.Select(doc, EnergyPeriod.Year).Select(d => d.Key));
         Assert.Equal("2026-W53", Assert.Single(EnergyHistoryStore.Select(doc, EnergyPeriod.Week)).Key);
-    }
-
-    [Fact]
-    public void Recorder_continues_after_the_counter_was_reset()
-    {
-        var doc = new EnergyHistoryDocument();
-        var recorder = new EnergyHistoryRecorder(doc, 0.35, "EUR");
-        var t0 = Local(2026, 6, 10, 8);
-        recorder.SetBaseline(t0);
-        recorder.Record(t0.AddMinutes(1), 10);
-        recorder.Record(t0.AddMinutes(2), 0);
-        recorder.Record(t0.AddMinutes(3), 4);
-        Assert.Equal(14, TotalWh(doc, EnergyPeriod.Day), 6);
     }
 
     // ---- weeks around New Year --------------------------------------------------------------------------
@@ -171,7 +156,7 @@ public sealed class EnergyMeasurementTests : IDisposable
     {
         var file = Path.Combine(_dir, "states.json");
         var doc = new EnergyHistoryDocument();
-        var recorder = new EnergyHistoryRecorder(doc, 0.40, "EUR");
+        var recorder = new EnergyHistoryRecorder(doc, "EUR");
         var t = Local(2026, 6, 10, 8);
         void Step(double minutes, double watts, GpuActivity activity)
         {
@@ -223,7 +208,7 @@ public sealed class EnergyMeasurementTests : IDisposable
     public void Forecast_projects_the_month_and_needs_a_full_day()
     {
         var doc = new EnergyHistoryDocument();
-        var recorder = new EnergyHistoryRecorder(doc, 0.50, "EUR");
+        var recorder = new EnergyHistoryRecorder(doc, "EUR");
         recorder.RecordStep(new EnergyStep(Local(2026, 5, 31, 10), Local(2026, 5, 31, 11), 100), GpuActivity.Active, 0.50);
         for (int day = 1; day <= 10; day++)
             recorder.RecordStep(new EnergyStep(Local(2026, 6, day, 10), Local(2026, 6, day, 11), 1000), GpuActivity.Active, 0.50);

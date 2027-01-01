@@ -98,8 +98,6 @@ public sealed class HardwareMonitor : IDisposable
         _timer.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
     }
 
-    /// <summary>Number of GPUs the backend could address (0 = no NVML telemetry).</summary>
-    public int GpuCount => _gpu.DeviceCount;
     public bool GpuAvailable => _gpu.IsAvailable;
     public string? GpuUnavailableReason => _gpu.UnavailableReason;
 

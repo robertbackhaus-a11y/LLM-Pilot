@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using LLM_Pilot.Core.Config;
 
 namespace LLM_Pilot.Core.Metrics;
 
@@ -49,8 +50,7 @@ public sealed class MetricLog
 
     public MetricLog(MetricLogDocument? document = null) => _document = document ?? new MetricLogDocument();
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "metric-history.json");
+    public static string DefaultPath => JsonFile.InAppData("metric-history.json");
 
     /// <summary>Records every new sample of all series of a live history.</summary>
     public void Attach(MetricsHistory history)
@@ -103,35 +103,22 @@ public sealed class MetricLog
     /// <summary>Loads the file; an unreadable one is kept as "*.defekt" and the log starts empty.</summary>
     public static MetricLog Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new MetricLog();
-        try
-        {
-            var document = JsonSerializer.Deserialize<MetricLogDocument>(File.ReadAllText(path)) ?? new MetricLogDocument();
-            document.Hours = (document.Hours ?? new()).Where(h => h?.Values is not null).OrderBy(h => h.Start).ToList();
-            return new MetricLog(document);
-        }
-        catch (JsonException)
-        {
-            File.Copy(path, path + ".defekt", overwrite: true);
-            return new MetricLog();
-        }
+        var document = JsonFile.Read<MetricLogDocument>(path ?? DefaultPath);
+        if (document is null) return new MetricLog();
+        document.Hours = (document.Hours ?? new()).Where(h => h?.Values is not null).OrderBy(h => h.Start).ToList();
+        return new MetricLog(document);
     }
 
     /// <summary>Drops expired hours and writes the file atomically.</summary>
     public void Save(int retentionDays, DateTimeOffset now, string? path = null)
     {
-        path ??= DefaultPath;
         string json;
         lock (_gate)
         {
             _document.Hours.RemoveAll(h => h.Start < now.AddDays(-retentionDays));
             json = JsonSerializer.Serialize(_document);
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.WriteText(path ?? DefaultPath, json);
     }
 
     /// <summary>CSV with one line per hour and metric, UTF-8 with BOM like the other exports.</summary>

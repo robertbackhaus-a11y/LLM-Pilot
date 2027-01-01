@@ -23,25 +23,9 @@ public static class ConfigStore
         Converters = { new LenientEnumConverterFactory() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "config.json");
+    public static string DefaultPath => JsonFile.InAppData("config.json");
 
-    public static AppConfig? Load(string path)
-    {
-        if (!File.Exists(path)) return null;
-        try
-        {
-            var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Options);
-            return config is null ? null : Sanitize(config);
-        }
-        catch (Exception)
-        {
-            // Any unreadable/foreign file (malformed JSON, wrong root type, locked file) keeps a copy
-            // instead of silently overwriting user data; the caller then starts with defaults.
-            try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
-            return null;
-        }
-    }
+    public static AppConfig? Load(string path) => JsonFile.Read<AppConfig>(path, Options, c => Sanitize(c));
 
     /// <summary>Bring a loaded configuration into valid ranges; the file may be edited externally.</summary>
     public static AppConfig Sanitize(AppConfig c)
@@ -71,7 +55,6 @@ public static class ConfigStore
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";
         if (string.IsNullOrWhiteSpace(c.Currency)) c.Currency = "EUR";
         MigrateBackends(c);
-        c.OverviewSlots_ ??= new();
         c.WindowWidth = LimitNullable(c.WindowWidth, 200, 4096);
         c.WindowHeight = LimitNullable(c.WindowHeight, 150, 4096);
         c.WindowLeft = LimitNullable(c.WindowLeft, -10000, 10000);
@@ -185,13 +168,7 @@ public static class ConfigStore
         }
     }
 
-    public static void Save(AppConfig config, string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(config, Options));
-        File.Move(tmp, path, overwrite: true);
-    }
+    public static void Save(AppConfig config, string path) => JsonFile.Write(path, config, Options);
 }
 
 /// <summary>

@@ -57,8 +57,6 @@ public class BackendConfigMigrationTests
         Assert.Equal(0.35, c.PowerPricePerKwh, 6);
         Assert.Equal(30, c.EnergyHistoryRetentionDays);
         Assert.Equal("de", c.Language);
-        Assert.NotNull(c.OverviewSlots_);
-        Assert.Contains("gpu", c.OverviewSlots_.Keys);
     }
 
     [Fact]
@@ -114,7 +112,7 @@ public class BackendConfigMigrationTests
         Assert.Equal("vllm", c.Backends[0].Kind);                     // kept as configured, not rewritten
         Assert.Equal(BackendKind.Unknown, BackendKinds.Resolve(c.Backends[0].Kind));
         Assert.False(BackendFactory.IsSupported(c.Backends[0].Kind));
-        Assert.Throws<BackendNotSupportedException>(() => BackendFactory.Create(c.Backends[0].Kind, c.Backends[0].Endpoint, TimeSpan.FromSeconds(1)));
+        Assert.Throws<BackendNotSupportedException>(() => BackendFactory.CreateClient(c.Backends[0].Kind, c.Backends[0].Endpoint, TimeSpan.FromSeconds(1)));
     }
 
     [Fact]

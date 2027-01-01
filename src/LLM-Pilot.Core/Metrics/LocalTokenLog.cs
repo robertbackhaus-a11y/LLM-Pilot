@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Usage;
 
 namespace LLM_Pilot.Core.Metrics;
@@ -32,8 +33,7 @@ public sealed class LocalTokenLog
         public long Output { get; set; }
     }
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "token-history.json");
+    public static string DefaultPath => JsonFile.InAppData("token-history.json");
 
     private static string Key(DateTimeOffset time) => time.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -78,35 +78,21 @@ public sealed class LocalTokenLog
     /// <summary>Loads the file; an unreadable one is kept as "*.defekt" and the log starts empty.</summary>
     public static LocalTokenLog Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new LocalTokenLog();
-        try
+        var log = new LocalTokenLog();
+        foreach (var (key, day) in JsonFile.Read<Dictionary<string, DayTokens?>>(path ?? DefaultPath) ?? new())
         {
-            var log = new LocalTokenLog();
-            foreach (var (key, day) in JsonSerializer.Deserialize<Dictionary<string, DayTokens?>>(File.ReadAllText(path)) ?? new())
-            {
-                if (day is null) continue;
-                (day.Models ??= new()).RemoveAll(m => m is null);
-                log._days[key] = day;
-            }
-            return log;
+            if (day is null) continue;
+            (day.Models ??= new()).RemoveAll(m => m is null);
+            log._days[key] = day;
         }
-        catch (JsonException)
-        {
-            File.Copy(path, path + ".defekt", overwrite: true);
-            return new LocalTokenLog();
-        }
+        return log;
     }
 
     /// <summary>Writes the file atomically. All days are kept; a year needs about 100 KB.</summary>
     public void Save(string? path = null)
     {
-        path ??= DefaultPath;
         string json;
         lock (_gate) json = JsonSerializer.Serialize(_days);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.WriteText(path ?? DefaultPath, json);
     }
 }

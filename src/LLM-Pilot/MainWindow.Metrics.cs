@@ -20,11 +20,9 @@ public partial class MainWindow
 
     private void SetupHostMetrics()
     {
-        try { _metricLog = MetricLog.Load(); }
-        catch { _metricLog = new MetricLog(); /* persistence must never break monitoring */ }
+        _metricLog = MetricLog.Load();
         _metricLog.Attach(_history);
-        try { _localTokens = LocalTokenLog.Load(); }
-        catch { _localTokens = new LocalTokenLog(); }
+        _localTokens = LocalTokenLog.Load();
         _host = new HostMetricsMonitor(_config.OllamaEndpoint) { Kind = ActiveKind };
         _host.Sampled += snapshot => _history.Record(snapshot);
         _host.Sampled += CountLocalTokens;

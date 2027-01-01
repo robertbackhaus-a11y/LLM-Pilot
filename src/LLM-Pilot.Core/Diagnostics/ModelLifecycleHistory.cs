@@ -158,15 +158,6 @@ public sealed class ModelLifecycleHistory
         if (excess > 0) _events.RemoveRange(0, excess);
     }
 
-    /// <summary>Transitions of one model inside the window, oldest first.</summary>
-    public IReadOnlyList<ModelLifecycleEvent> TransitionsOf(string model, TimeSpan window, DateTimeOffset? now = null)
-    {
-        var at = now ?? DateTimeOffset.Now;
-        var cutoff = at - window;
-        lock (_gate)
-            return _events.Where(e => string.Equals(e.Model, model, StringComparison.OrdinalIgnoreCase) && e.Timestamp >= cutoff).ToList();
-    }
-
     /// <summary>All transitions inside the window, oldest first.</summary>
     public IReadOnlyList<ModelLifecycleEvent> Transitions(TimeSpan window, DateTimeOffset? now = null)
     {

@@ -12,7 +12,7 @@ Status codes: **D** = directly available, **C** = computed by LLM-PILOT, **N** =
 | S1 | `C:\Windows\System32\nvml.dll` (NVIDIA Management Library) | native DLL | P/Invoke (`NativeLibrary.TryLoad`) | NVIDIA driver component, redistributed by the driver installer; no code copied | F02 GPU metrics, F07 GPU energy |
 | S2 | Ollama HTTP API `http://127.0.0.1:11434` (v0.40.21) | REST / NDJSON | `HttpClient`, configurable base URL | Ollama, MIT (server) – no code copied | F03, F04, F05 |
 | S3 | Windows TCP connection table | OS API | `IPGlobalProperties.GetActiveTcpConnections()` (fallback `Get-NetTCPConnection`) | Windows 11 built-in | F06 |
-| S4 | WMI / Performance counters | OS API | `System.Management` (`Win32_Processor`, `Win32_OperatingSystem`) | Windows built-in | F02 CPU + RAM |
+| S4 | `GetSystemTimes` | Win32 P/Invoke | `kernel32.dll` | Windows built-in | F02 CPU |
 | S5 | `GlobalMemoryStatusEx` | Win32 P/Invoke | `kernel32.dll` | Windows built-in | F02 RAM (low overhead alternative to WMI) |
 | S6 | Lüfter-Pilot 0.8.0 (`C:\tools\src\LuefterPilot`) | source code | adapted files | **Apache-2.0**, © 2026 Robert Backhaus, upstream `https://github.com/robertbackhaus-a11y/LuefterPilot` | F01 tray, autostart, config, history buffers, build scripts |
 | S7 | ollama-top (`https://github.com/glueck-it/ollama-top`) | reference implementation | read-only reference, no code reuse | **MIT**, © 2026 Frank Glück (Glück IT), `https://dozent.net` | metric semantics for F05 (tokens/s, statistics) |
@@ -143,7 +143,7 @@ connection is not evidence of an active inference.
 
 | Metric | Source | Notes |
 |---|---|---|
-| CPU utilisation % | `Win32_Processor.LoadPercentage` (WMI) or `\Processor(_Total)\% Processor Time` | WMI is polled at the refresh interval; the counter option is available for lower latency |
+| CPU utilisation % | `GetSystemTimes` (S4) | busy share between two readings; the first reading is "n/a" |
 | RAM total / free | `GlobalMemoryStatusEx` (S5) | preferred: single native call, no WMI overhead |
 | RAM used / used % | computed | `total - free` |
 | System-wide power draw | **N** | would require RAPL/MSR access, LibreHardwareMonitorLib or an external meter; evaluated in v0.6.0 (EC07) and deliberately not implemented – see `docs/PERFORMANCE.md` §11 |
@@ -690,7 +690,7 @@ mit Begruendung - nie "unauffaellig", nie `0`.
 | DG03 Prozessspeicher (HW06) | `MetricSeriesId.OllamaMemory` | siehe §14 | ja | keine Regel, nur Anzeige |
 | `DG04.thrashing` | `ModelLifecycleHistory.Transitions(window)` | abgeleitet aus `/api/ps`-Polling (`Diagnostics/ModelLifecycleHistory.cs`) | ja (Ereignisse) | bestaetigt, polling-begrenzt |
 | `DG04.unused.vram` | geladene Modelle im Fenster | `ModelLifecycleHistory.Models(window)`; Nutzung pro Modell existiert nicht | Momentwert je Poll | **N** |
-| `DG05.backend.availability` | `BackendAvailabilityHistory.Samples(backendId, window)` | `Backends/BackendMonitor.cs:59` | ja, **je Backend getrennt** | bestaetigt |
+| `DG05.backend.availability` | `BackendAvailabilityHistory.Samples(backendId, window)` | `MainWindow.RecordAvailability` | ja, **je Backend getrennt** | bestaetigt |
 | `DG05.backend.latency` | wie oben, nur `LatencyMs`-Samples | wie oben | ja, je Backend | **vermutet** |
 
 ### 12.2 Regelformeln (Bedingung, Schwellwert, Fensterlaenge, Mindeststichprobe)

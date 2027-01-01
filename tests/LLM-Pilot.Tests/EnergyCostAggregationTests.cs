@@ -33,13 +33,11 @@ public sealed class EnergyCostAggregationTests : IDisposable
     public void Price_Change_Within_Same_Day_Keeps_Historical_Cost()
     {
         var doc = new EnergyHistoryDocument();
-        var rec = new EnergyHistoryRecorder(doc, 0.35, "EUR");
+        var rec = new EnergyHistoryRecorder(doc, "EUR");
         var t0 = At("2025-06-01T10:00:00");
-        rec.SetBaseline(t0);
 
-        rec.Record(t0.AddMinutes(30), 10.0);   // 10 Wh at 0.35 EUR/kWh
-        rec.UpdatePrice(0.70, "EUR");
-        rec.Record(t0.AddMinutes(60), 20.0);   // 10 Wh at 0.70 EUR/kWh, same day
+        rec.RecordStep(new EnergyStep(t0, t0.AddMinutes(30), 10.0), GpuActivity.Active, 0.35);
+        rec.RecordStep(new EnergyStep(t0.AddMinutes(30), t0.AddMinutes(60), 10.0), GpuActivity.Active, 0.70); // same day
 
         var entry = Assert.Single(EnergyHistoryStore.Select(doc, EnergyPeriod.Day));
         Assert.Equal(20.0, entry.EnergyWh, 6);
@@ -55,13 +53,11 @@ public sealed class EnergyCostAggregationTests : IDisposable
     public void Price_Change_Does_Not_Rewrite_Historical_Cost_After_Reload()
     {
         var doc = new EnergyHistoryDocument();
-        var rec = new EnergyHistoryRecorder(doc, 0.35, "EUR");
+        var rec = new EnergyHistoryRecorder(doc, "EUR");
         var t0 = At("2025-06-01T23:00:00");
-        rec.SetBaseline(t0);
 
-        rec.Record(t0.AddMinutes(30), 10.0);
-        rec.UpdatePrice(0.70, "EUR");
-        rec.Record(t0.AddMinutes(90), 20.0);
+        rec.RecordStep(new EnergyStep(t0, t0.AddMinutes(30), 10.0), GpuActivity.Active, 0.35);
+        rec.RecordStep(new EnergyStep(t0.AddMinutes(61), t0.AddMinutes(90), 10.0), GpuActivity.Active, 0.70);
 
         EnergyHistoryStore.Save(doc, Path0);
         var reloaded = EnergyHistoryStore.Load(Path0);
@@ -110,22 +106,6 @@ public sealed class EnergyCostAggregationTests : IDisposable
     public void Missing_Basis_Reports_Na_Never_Zero()
     {
         Assert.Equal("n/a", EnergyCostAggregator.FormatCost(Enumerable.Empty<EnergyHistoryEntry>()));
-        Assert.Equal("n/a", EnergyCostAggregator.DescribePrice(Enumerable.Empty<EnergyHistoryEntry>()));
         Assert.Equal(0.0, EnergyCostAggregator.TotalWh(Enumerable.Empty<EnergyHistoryEntry>()));
-    }
-
-    [Fact]
-    public void DescribePrice_Lists_Distinct_Prices_Only()
-    {
-        var doc = new EnergyHistoryDocument();
-        var rec = new EnergyHistoryRecorder(doc, 0.35, "EUR");
-        var t0 = At("2025-06-01T10:00:00");
-        rec.SetBaseline(t0);
-        rec.Record(t0.AddMinutes(30), 5.0);
-        rec.UpdatePrice(0.70, "EUR");
-        rec.Record(t0.AddMinutes(60), 9.0);
-
-        var days = EnergyHistoryStore.Select(doc, EnergyPeriod.Day);
-        Assert.Equal("0.3500 EUR/kWh + 0.7000 EUR/kWh", EnergyCostAggregator.DescribePrice(days));
     }
 }

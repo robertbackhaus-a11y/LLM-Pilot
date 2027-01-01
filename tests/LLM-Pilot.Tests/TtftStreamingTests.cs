@@ -123,21 +123,17 @@ public sealed class TtftStreamingTests : IDisposable
     public async Task Ttft_summary_counts_only_streaming_samples()
     {
         var tracker = new InferenceTracker();
-        var (mean, min, max, n) = tracker.TtftSummary();
-        Assert.Equal(0, n);
-        Assert.Null(mean);
-        Assert.Null(min);
-        Assert.Null(max);
+        Assert.Empty(tracker.TtftSummaryByBackend());
 
         tracker.RecordForTests(new InferenceResult { Model = "m", Success = true, Streamed = false, FirstTokenMs = null });
         tracker.RecordForTests(new InferenceResult { Model = "m", Success = true, Streamed = true, FirstTokenMs = 120 });
         tracker.RecordForTests(new InferenceResult { Model = "m", Success = true, Streamed = true, FirstTokenMs = 320 });
 
-        var (mean2, min2, max2, n2) = tracker.TtftSummary();
-        Assert.Equal(2, n2);
-        Assert.Equal(220.0, mean2);
-        Assert.Equal(120.0, min2);
-        Assert.Equal(320.0, max2);
+        var ttft = Assert.Single(tracker.TtftSummaryByBackend());
+        Assert.Equal(2, ttft.N);
+        Assert.Equal(220.0, ttft.MeanMs);
+        Assert.Equal(120.0, ttft.MinMs);
+        Assert.Equal(320.0, ttft.MaxMs);
     }
 
     // OllamaClient rethrows OperationCanceledException on timeout/cancellation, exactly like the

@@ -153,8 +153,7 @@ Local models
 
 | Interaction | Behaviour |
 | --- | --- |
-| Left-click tray icon | Compact status window |
-| Double-click | Full dashboard |
+| Left-click tray icon | Open the dashboard |
 | Right-click | Context menu |
 | Close dashboard | Hide to tray when enabled |
 | Exit | Terminate the application |

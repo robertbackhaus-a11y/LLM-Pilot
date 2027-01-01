@@ -73,8 +73,7 @@ public sealed class PowerLimitSweep
         bool restored = false;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(RestoreFile)!);
-            File.WriteAllText(RestoreFile, JsonSerializer.Serialize(limits.CurrentWatts));
+            LLM_Pilot.Core.Config.JsonFile.Write(RestoreFile, limits.CurrentWatts);
 
             // Loads the model, so that loading is part of no measurement.
             Progress?.Report("warm-up");

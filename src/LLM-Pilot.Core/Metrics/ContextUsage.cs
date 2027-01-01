@@ -10,12 +10,6 @@ namespace LLM_Pilot.Core.Metrics;
 /// </summary>
 public readonly record struct ContextUsage(long? UsedTokens, long? WindowTokens)
 {
-    /// <summary>True when Ollama delivered the `context[]` array for this request.</summary>
-    public bool HasUsed => UsedTokens is long u && u >= 0;
-
-    /// <summary>True when the configured context window of the model is known.</summary>
-    public bool HasWindow => WindowTokens is long w && w > 0;
-
     /// <summary>
     /// Utilisation as a fraction 0..1, or null when either basis is missing. Never derived from the
     /// configured window alone.
@@ -31,6 +25,4 @@ public readonly record struct ContextUsage(long? UsedTokens, long? WindowTokens)
 
     /// <summary>Empty record: both bases unknown, everything renders as "n/a".</summary>
     public static ContextUsage Unknown => new(null, null);
-
-    public ContextUsage WithWindow(long? window) => this with { WindowTokens = window };
 }

@@ -19,7 +19,6 @@ public sealed class EnergyMonitor
     private readonly object _gate = new();
     private double _pricePerKwh;
     private MetricSample? _last;
-    private double? _sinceStartWh;
     private double? _sessionWh;
     private double? _todayWh;
     private DateTime _today;
@@ -48,7 +47,6 @@ public sealed class EnergyMonitor
         EnergyStep step;
         lock (_gate)
         {
-            _sinceStartWh ??= 0;
             _sessionWh ??= 0;
             var day = sample.Timestamp.ToLocalTime().Date;
             if (_todayWh is null || day != _today) { _today = day; _todayWh = 0; }
@@ -60,7 +58,6 @@ public sealed class EnergyMonitor
             if (dt <= 0 || dt > AcceptedGapSeconds) return;
 
             var wh = sample.Value * dt / 3600.0;
-            _sinceStartWh += wh;
             _sessionWh += wh;
             // Only the part after local midnight belongs to the new day.
             var midnight = StartOfToday(sample.Timestamp.ToLocalTime());
@@ -150,33 +147,12 @@ public sealed class EnergyMonitor
     /// </summary>
     public const double MaxGapToleranceSeconds = MaxGapSeconds * 1.5;
 
-    /// <summary>
-    /// Left-sum integration of a power series: Wh = sum(W * dt) / 3600. Samples whose gap to the
-    /// previous one is non-positive or longer than <see cref="MaxGapToleranceSeconds"/> are skipped,
-    /// so a monitoring gap never invents energy. Pure function, used by the unit tests.
-    /// </summary>
-    public static double IntegrateWh(System.Collections.Generic.IReadOnlyList<MetricSample> samples)
-    {
-        if (samples.Count < 2) return 0;
-        double wattSeconds = 0;
-        for (int i = 1; i < samples.Count; i++)
-        {
-            var dt = (samples[i].Timestamp - samples[i - 1].Timestamp).TotalSeconds;
-            if (dt <= 0 || dt > MaxGapToleranceSeconds) continue;
-            wattSeconds += samples[i].Value * dt;
-        }
-        return wattSeconds / 3600.0;
-    }
-
     /// <summary>Local midnight of <paramref name="now"/> (start of the current day).</summary>
     public static DateTimeOffset StartOfToday(DateTimeOffset now)
         => new DateTimeOffset(new System.DateTime(now.Year, now.Month, now.Day, 0, 0, 0, System.DateTimeKind.Unspecified), now.Offset);
 
     /// <summary>Energy since the last <see cref="ResetSession"/>; null before the first sample.</summary>
     public double? SessionWh { get { lock (_gate) return _sessionWh; } }
-
-    /// <summary>Energy since the application started; null before the first sample.</summary>
-    public double? SinceStartWh { get { lock (_gate) return _sinceStartWh; } }
 
     public double? AverageWatts(TimeSpan window)
     {
@@ -198,25 +174,6 @@ public sealed class EnergyMonitor
         {
             lock (_gate) return _todayWh is double wh && _today == DateTime.Now.Date ? wh : null;
         }
-    }
-
-    /// <summary>
-    /// Tokens per kWh over the current session. Returns null when no energy was integrated or no
-    /// self-triggered request was recorded - it is never defaulted to zero or to an estimate.
-    /// </summary>
-    public string FormatTokensPerKwh(long? tokens)
-    {
-        if (tokens is not long t || t <= 0) return "n/a";
-        var wh = SessionWh;
-        if (wh is not double v || v <= 0) return "n/a";
-        return Formatting.Format.Number(t / (v / 1000.0), "0.0") + " tokens/kWh";
-    }
-
-    /// <summary>Average energy per self-triggered inference; null when nothing to average.</summary>
-    public string FormatWhPerInference(long? requests, double? wh)
-    {
-        if (requests is not long n || n <= 0 || wh is not double v) return "n/a";
-        return Formatting.Format.Number(v / n, "0.000") + " Wh/request";
     }
 
     public static string FormatEnergy(double? wh) => wh is double v

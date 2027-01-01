@@ -102,7 +102,7 @@ public class EnergyEfficiencyTests
     }
 
     [Fact]
-    public void ForeignLoadCaveat_lists_other_processes_only()
+    public void ForeignProcesses_lists_other_processes_only()
     {
         var own = Environment.ProcessId;
         var procs = new[]
@@ -110,23 +110,7 @@ public class EnergyEfficiencyTests
             new GpuProcessInfo(own, 100, "LLM-Pilot"),
             new GpuProcessInfo(9999, 200, "OtherApp"),
         };
-        var caveat = EnergyEfficiencyCalculator.ForeignLoadCaveat(procs, own);
-        Assert.NotNull(caveat);
-        Assert.Contains("OtherApp", caveat);
-        Assert.DoesNotContain("LLM-Pilot", caveat);
-    }
-
-    [Fact]
-    public void ForeignLoadCaveat_null_when_only_own_process()
-    {
-        var own = Environment.ProcessId;
-        var procs = new[] { new GpuProcessInfo(own, 100, "LLM-Pilot") };
-        Assert.Null(EnergyEfficiencyCalculator.ForeignLoadCaveat(procs, own));
-    }
-
-    [Fact]
-    public void ForeignLoadCaveat_null_when_no_processes()
-    {
-        Assert.Null(EnergyEfficiencyCalculator.ForeignLoadCaveat(System.Array.Empty<GpuProcessInfo>(), 1));
+        Assert.Equal(new[] { "OtherApp" }, EnergyEfficiencyCalculator.ForeignProcesses(procs, own));
+        Assert.Empty(EnergyEfficiencyCalculator.ForeignProcesses(null, own));
     }
 }

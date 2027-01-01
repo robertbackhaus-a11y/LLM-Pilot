@@ -53,9 +53,9 @@ public partial class MainWindow
         }
         if (_config.EnergyHistoryEnabled)
         {
-            try { _energyHistory ??= new EnergyHistoryRecorder(EnergyHistoryStore.Load(), _config.PowerPricePerKwh, _config.Currency); }
+            try { _energyHistory ??= new EnergyHistoryRecorder(EnergyHistoryStore.Load(), _config.Currency); }
             catch { _energyHistory = null; /* persistence must never break monitoring */ }
-            _energyHistory?.UpdatePrice(_config.PowerPricePerKwh, _config.Currency);
+            _energyHistory?.UpdateCurrency(_config.Currency);
         }
         else if (_energyHistory is not null)
         {

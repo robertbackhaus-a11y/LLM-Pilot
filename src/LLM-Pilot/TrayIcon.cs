@@ -6,18 +6,17 @@ using WinForms = System.Windows.Forms;
 namespace LLM_Pilot;
 
 /// <summary>
-/// System-tray icon adapted from LuefterPilot.TrayIcon: dynamic icon, left click shows the compact
-/// window, double click opens the dashboard, right click opens the context menu with "Exit".
+/// System-tray icon adapted from LuefterPilot.TrayIcon: dynamic icon, left click opens the
+/// dashboard, right click opens the context menu with "Exit".
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(Action open, Action showCompact, Action exit, string title = "LLM-PILOT", Action? settings = null)
+    public TrayIcon(Action open, Action exit, string title = "LLM-PILOT", Action? settings = null)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(Item("Open dashboard", open));
-        menu.Items.Add(Item("Show status", showCompact));
         if (settings is not null) menu.Items.Add(Item("Settings", settings));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Exit", exit));
@@ -35,12 +34,10 @@ internal sealed class TrayIcon : IDisposable
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += (_, _) => open();
         _icon.BalloonTipClicked += (_, _) => open();
-        // Left click shows the compact status window, double click opens the dashboard (F01).
         _icon.MouseClick += (_, e) =>
         {
-            if (e.Button == WinForms.MouseButtons.Left) showCompact();
+            if (e.Button == WinForms.MouseButtons.Left) open();
         };
     }
 
