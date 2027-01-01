@@ -160,6 +160,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <controls:KpiTile x:Name="KpiGpu" Grid.Row="0" Grid.Column="0" Label="GPU" Emphasize="True"/>
                 <controls:KpiTile x:Name="KpiVram" Grid.Row="0" Grid.Column="1" Label="VRAM" Emphasize="True"/>
@@ -173,6 +174,9 @@
                 <controls:KpiTile x:Name="KpiCostToday" Grid.Row="2" Grid.Column="1" Label="Cost today" Emphasize="True"/>
                 <!-- DG01: aggregate only (count of confirmed findings); details stay in the Diagnostics view. -->
                 <controls:KpiTile x:Name="KpiDiagnostics" Grid.Row="2" Grid.Column="2" Label="Diagnostics" Emphasize="True"/>
+                <controls:KpiTile x:Name="KpiTokensLocal" Grid.Row="3" Grid.Column="0" Emphasize="True"/>
+                <controls:KpiTile x:Name="KpiTokensClaude" Grid.Row="3" Grid.Column="1" Emphasize="True"/>
+                <controls:KpiTile x:Name="KpiTokensCodex" Grid.Row="3" Grid.Column="2" Emphasize="True"/>
             </Grid>
 
             <!-- Unified model overview: one row per model name, load state, VRAM, actions in the row -->

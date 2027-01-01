@@ -202,6 +202,8 @@ The native WPF charts use an internal `Polyline` control rather than an external
 
 Inference analytics are based on requests initiated by LLM-PILOT (`POST /api/generate` for Ollama, `POST /v1/chat/completions` for Basalt). External client requests are not intercepted.
 
+The overview shows the tokens of today for the local models, Claude Code and Codex. The last two are read from the session logs these programs keep on this computer (`.claude\projects` and `.codex\sessions` in the user folder): only the counters, without an API key and without sending anything. Claude and ChatGPT in the browser, in the apps or through an API key in other programs are not included. The tiles can be switched off in the settings.
+
 Energy is calculated by integrating NVML board-power samples over time:
 
 ```text
