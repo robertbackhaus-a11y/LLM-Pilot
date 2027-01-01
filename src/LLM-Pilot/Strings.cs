@@ -140,6 +140,8 @@ public static class Strings
         ["OpenAI"] = new() { [UiLanguage.German] = "OpenAI", [UiLanguage.English] = "OpenAI" },
         ["Today"] = new() { [UiLanguage.German] = "Heute", [UiLanguage.English] = "Today" },
         ["Month"] = new() { [UiLanguage.German] = "Monat", [UiLanguage.English] = "Month" },
+        ["costs of all keys"] = new() { [UiLanguage.German] = "Kosten aller Schlüssel", [UiLanguage.English] = "costs of all keys" },
+        ["usage.perproject"] = new() { [UiLanguage.German] = "Der Anbieter nennt die Kosten hier nur je Projekt. Sie stehen beim Schlüssel, wenn nur dieser das Modell an dem Tag genutzt hat, sonst beim Projekt.", [UiLanguage.English] = "The provider only reports the costs per project here. They are shown at the key if only that key used the model on that day, otherwise at the project." },
         ["Current month"] = new() { [UiLanguage.German] = "Aktueller Monat", [UiLanguage.English] = "Current month" },
         ["Last month"] = new() { [UiLanguage.German] = "Letzter Monat", [UiLanguage.English] = "Last month" },
         ["All time"] = new() { [UiLanguage.German] = "Gesamt", [UiLanguage.English] = "All time" },

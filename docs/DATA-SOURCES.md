@@ -869,6 +869,8 @@ steht in `basalt_config.json`; `num_ctx` des Benchmarks wird nicht gesendet.
   ersten lückenlosen Tag.
 - Claude Code löscht alte Protokolle. Die Tagessummen aus den Protokollen bleiben deshalb in `log-token-history.json`
   (Projektordner, Modell, Zähler, kein Text). Je Tag gilt die Seite mit der größeren Summe.
+- OpenAI lehnt `group_by=api_key_id` bei `/costs` für manche Organisationen mit HTTP 400 ab. Dann werden die Kosten je Projekt
+  gelesen und einem Schlüssel nur zugeordnet, wenn an dem Tag im Projekt nur er das Modell genutzt hat.
 - OpenAI: Nur die Tokens der Textmodelle (`completions`) sind enthalten. Kosten anderer Dienste erscheinen ohne Tokens.
 
 ## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen

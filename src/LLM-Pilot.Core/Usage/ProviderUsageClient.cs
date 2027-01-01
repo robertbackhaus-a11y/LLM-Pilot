@@ -266,6 +266,8 @@ public sealed class AnthropicUsageClient : ProviderUsageClient
 public sealed class OpenAiUsageClient : ProviderUsageClient
 {
     private readonly Dictionary<string, string> _projects = new(StringComparer.Ordinal);
+    /// <summary>False after the provider refused to split the costs of this organization by API key.</summary>
+    private bool _costsPerKey = true;
 
     internal OpenAiUsageClient(string key, HttpMessageHandler? handler) : base("https://api.openai.com/v1/organization/", handler)
         => Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -276,7 +278,8 @@ public sealed class OpenAiUsageClient : ProviderUsageClient
         var projectOfKey = new Dictionary<string, string>(StringComparer.Ordinal);
         static long Start(DateOnly day) => new DateTimeOffset(day, TimeOnly.MinValue, TimeSpan.Zero).ToUnixTimeSeconds();
         // Without an end the range reaches until now.
-        var range = $"?start_time={Start(first)}" + (end > UtcDay(now) ? "" : $"&end_time={Start(end)}") + "&bucket_width=1d&limit=31&group_by=project_id&group_by=api_key_id";
+        var range = $"?start_time={Start(first)}" + (end > UtcDay(now) ? "" : $"&end_time={Start(end)}") + "&bucket_width=1d&limit=31&group_by=project_id";
+        var keysOfModel = new Dictionary<(DateOnly Day, string Project, string Model), HashSet<string>>();
 
         string Key(JsonElement result)
         {
@@ -284,32 +287,59 @@ public sealed class OpenAiUsageClient : ProviderUsageClient
             if (key.Length > 0 && Text(result, "project_id") is string project) projectOfKey[key] = project;
             return key;
         }
-        await PagesAsync("usage/completions" + range + "&group_by=model", bucket =>
+        await PagesAsync("usage/completions" + range + "&group_by=api_key_id&group_by=model", bucket =>
         {
             foreach (var result in bucket.GetProperty("results").EnumerateArray())
             {
                 var cached = Count(result, "input_cached_tokens"); // part of the input here
+                var use = (Day(bucket), Text(result, "project_id") ?? "", Text(result, "model") ?? "");
+                if (!keysOfModel.TryGetValue(use, out var keys)) keysOfModel[use] = keys = new(StringComparer.Ordinal);
+                keys.Add(Key(result));
                 collector.Add(Day(bucket), Key(result), Text(result, "model"),
                     new TokenUsage(Math.Max(0, Count(result, "input_tokens") - cached), Count(result, "output_tokens"), cached));
             }
         }, ct).ConfigureAwait(false);
-        await PagesAsync("costs" + range + "&group_by=line_item", bucket =>
+        if (_costsPerKey)
+        {
+            try { await ReadCostsAsync("&group_by=api_key_id").ConfigureAwait(false); }
+            // Not every organization gets its costs per key.
+            catch (ProviderUsageException ex) when (ex.Status == 400 && ex.Message.Contains("api_key_id", StringComparison.Ordinal)) { _costsPerKey = false; }
+        }
+        if (!_costsPerKey) await ReadCostsAsync("").ConfigureAwait(false);
+
+        // A cost belongs to a key for certain when only that key used the model in the project on that day.
+        string CostKey(DateOnly day, JsonElement result, string? model)
+        {
+            if (_costsPerKey || Text(result, "project_id") is not { Length: > 0 } project) return Key(result);
+            return keysOfModel.TryGetValue((day, project, model ?? ""), out var keys) && keys.Count == 1 ? keys.First() : project;
+        }
+        Task ReadCostsAsync(string perKey) => PagesAsync("costs" + range + perKey + "&group_by=line_item", bucket =>
         {
             foreach (var result in bucket.GetProperty("results").EnumerateArray())
             {
                 if (!result.TryGetProperty("amount", out var amount) || amount.ValueKind != JsonValueKind.Object) continue;
                 // Without a model it is a service such as storage; its name says more than "other".
                 var model = Text(result, "model") ?? Text(result, "line_item")?.Split(", ")[0];
-                collector.Add(Day(bucket), Key(result), model, Amount(amount, "value"), Text(amount, "currency") ?? "USD");
+                collector.Add(Day(bucket), CostKey(Day(bucket), result, model), model, Amount(amount, "value"), Text(amount, "currency") ?? "USD");
             }
-        }, ct).ConfigureAwait(false);
+        }, ct);
 
+        async Task ReadProjectsAsync(string project)
+        {
+            if (!_projects.ContainsKey(project))
+                await ListAsync("projects?limit=100&include_archived=true", "after", p => _projects[Text(p, "id") ?? ""] = Text(p, "name") ?? "", ct).ConfigureAwait(false);
+        }
+        foreach (var project in collector.Keys.Where(k => k.StartsWith("proj_", StringComparison.Ordinal)).ToList())
+        {
+            try { await ReadProjectsAsync(project).ConfigureAwait(false); }
+            catch (ProviderUsageException) { /* as below */ }
+            KeyNames[project] = UsageTable.ProjectPrefix + (_projects.GetValueOrDefault(project) is { Length: > 0 } name ? name : project);
+        }
         foreach (var project in collector.Keys.Where(k => !KeyNames.ContainsKey(k)).Select(k => projectOfKey.GetValueOrDefault(k)).OfType<string>().Distinct().ToList())
         {
             try
             {
-                if (!_projects.ContainsKey(project))
-                    await ListAsync("projects?limit=100&include_archived=true", "after", p => _projects[Text(p, "id") ?? ""] = Text(p, "name") ?? "", ct).ConfigureAwait(false);
+                await ReadProjectsAsync(project).ConfigureAwait(false);
                 var suffix = _projects.GetValueOrDefault(project) is { Length: > 0 } name ? $" · {name}" : "";
                 await ListAsync($"projects/{Uri.EscapeDataString(project)}/api_keys?limit=100", "after",
                     k => { if (Text(k, "id") is string id) KeyNames[id] = (Text(k, "name") is { Length: > 0 } n ? n : id) + suffix; }, ct).ConfigureAwait(false);

@@ -18,6 +18,9 @@ public sealed record UsageLine(string Name, string? Parent, TokenUsage Tokens, I
 /// <summary>Turns usage rows into the lines of a table.</summary>
 public static class UsageTable
 {
+    /// <summary>Starts a program name that stands for all keys of a project, where the provider only bills per project.</summary>
+    public const string ProjectPrefix = "project:";
+
     public static DateOnly First(UsageRange range, DateOnly today) => range switch
     {
         UsageRange.Today => today,

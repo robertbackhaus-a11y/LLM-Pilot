@@ -240,7 +240,7 @@ public partial class SettingsWindow : Window
             using var client = ProviderUsageClient.Create(provider, key);
             var now = DateTimeOffset.Now;
             var usage = await client.ReadAsync(UsageTable.Earliest(DateOnly.FromDateTime(now.UtcDateTime)), now);
-            ProviderTestText.Text = $"{name}: {Strings.Get("Connection ok")} · {Strings.Get("{0} API keys with usage this month", usage.Rows.Where(r => r.Program.Length > 0).Select(r => r.Program).Distinct().Count())}";
+            ProviderTestText.Text = $"{name}: {Strings.Get("Connection ok")} · {Strings.Get("{0} API keys with usage this month", usage.Rows.Where(r => r.Program.Length > 0 && !r.Program.StartsWith(UsageTable.ProjectPrefix, StringComparison.Ordinal)).Select(r => r.Program).Distinct().Count())}";
         }
         catch (ProviderUsageException ex) { ProviderTestText.Text = $"{name}: {Strings.Message(ex.Message)}"; }
         finally { button.IsEnabled = true; }

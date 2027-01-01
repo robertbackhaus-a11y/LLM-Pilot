@@ -287,6 +287,7 @@ public partial class MainWindow
             if (usage is not null)
                 status.Add($"{Strings.Get("read at")} {Time(usage.FetchedAt)}"
                     + (usage.DataUntil is { } until ? $" · {Strings.Get("figures of the provider up to")} {Time(until)}" : "") + $" · {Strings.Get("days in UTC")}");
+            if (usage?.Rows.Any(r => r.Program.StartsWith(UsageTable.ProjectPrefix, StringComparison.Ordinal)) == true) status.Add(Strings.Get("usage.perproject"));
             if (_usageRange == UsageRange.All && usage?.Since is { } since)
                 status.Add(Since(since) + (_usageMonitors[provider].Monitor!.HistoryComplete(DateTimeOffset.Now) ? "" : $" · {Strings.Get("older months are still missing")}"));
         }
@@ -325,6 +326,8 @@ public partial class MainWindow
                 ? DateOnly.ParseExact(line.Name, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("d", Format.Culture)
                 : line.Parent is null && _usageGrouping == UsageGrouping.Month
                 ? DateOnly.ParseExact(line.Name + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("MMMM yyyy", Format.Culture)
+                : !isModel && line.Name.StartsWith(UsageTable.ProjectPrefix, StringComparison.Ordinal)
+                ? $"{line.Name[UsageTable.ProjectPrefix.Length..]} · {Strings.Get("costs of all keys")}"
                 : line.Name.Length > 0 ? line.Name : Strings.Get(isModel ? noModel : noProgram);
             shown.Add(Row(group, line.Parent is not null, false, (line.Parent is not null ? "      " : open ? "▾ " : "▸ ") + name, line.Tokens, line.Costs));
         }

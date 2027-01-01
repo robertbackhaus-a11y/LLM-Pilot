@@ -102,6 +102,39 @@ public sealed class UsageTests : IDisposable
         Assert.Contains("start_time=1798761600&", server.Requests[0].RequestUri!.Query);
     }
 
+    /// <summary>Refuses costs per key the way OpenAI does for some organizations.</summary>
+    private sealed class NoCostsPerKey(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public int Refused;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (!request.RequestUri!.PathAndQuery.Contains("/costs?") || !request.RequestUri.Query.Contains("api_key_id")) return base.SendAsync(request, ct);
+            Refused++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                { Content = new StringContent("""{"error":{"message":"group_by=api_key_id is unavailable for this organization."}}""") });
+        }
+    }
+
+    [Fact]
+    public async Task OpenAi_costs_per_project_go_to_a_key_only_when_that_is_certain()
+    {
+        const string bucket = "{\"data\":[{\"start_time\":1800316800,\"results\":[";
+        static string Use(string key, string model) => $$"""{"input_tokens":10,"output_tokens":1,"project_id":"proj_1","api_key_id":"{{key}}","model":"{{model}}"}""";
+        static string Cost(string item, string value) => $$"""{"amount":{"value":{{value}},"currency":"usd"},"line_item":"{{item}}","project_id":"proj_1","api_key_id":null}""";
+        var refusing = new NoCostsPerKey(new Server(
+            ("/v1/organization/usage/completions", bucket + Use("key_1", "gpt-a") + "," + Use("key_1", "gpt-b") + "," + Use("key_2", "gpt-b") + "]}],\"has_more\":false}"),
+            ("/v1/organization/costs", bucket + Cost("gpt-a, input", "1") + "," + Cost("gpt-b, input", "2") + "," + Cost("storage", "4") + "]}],\"has_more\":false}"),
+            ("/v1/organization/projects?", """{"data":[{"id":"proj_1","name":"Home"}],"has_more":false}"""),
+            ("/v1/organization/projects/proj_1/api_keys", """{"data":[{"id":"key_1","name":"One"},{"id":"key_2","name":"Two"}],"has_more":false}""")));
+        using var client = ProviderUsageClient.Create(UsageProvider.OpenAi, "sk-admin-x", refusing);
+        var rows = (await client.ReadAsync(First, Now)).Rows;
+        Assert.Equal(new[] { ("One · Home", "gpt-a", 11L, 1.0), ("One · Home", "gpt-b", 11L, 0.0), ("Two · Home", "gpt-b", 11L, 0.0), ("project:Home", "gpt-b", 0L, 2.0), ("project:Home", "storage", 0L, 4.0) },
+            rows.Select(r => (r.Program, r.Model, r.Tokens.Total, r.Cost ?? 0)).OrderBy(r => r.Program, StringComparer.Ordinal).ThenBy(r => r.Model));
+        await client.ReadAsync(First, Now);
+        Assert.Equal(1, refusing.Refused);
+    }
+
     [Theory]
     [InlineData(401, "admin key rejected")]
     [InlineData(403, "the key may not read the usage; an admin key is needed")]

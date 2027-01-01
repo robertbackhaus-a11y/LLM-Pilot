@@ -24,6 +24,8 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ### Known limits
 - The providers only know API keys: two programs with the same key are one line.
+- OpenAI does not report the costs per API key for every organization. Costs that cannot be assigned to one key for certain
+  are then shown for the project.
 - Costs of OpenAI exist per UTC day only, and the figures of Anthropic usually arrive within a few hours.
 - The split of the local tokens by model starts with this version.
 
