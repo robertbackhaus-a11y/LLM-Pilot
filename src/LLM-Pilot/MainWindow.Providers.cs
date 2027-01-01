@@ -39,8 +39,8 @@ public partial class MainWindow
             if (b.Active && PrimaryIsSupported)
                 return Tile(name, b.Endpoint, true, active.State == OllamaState.Online, active.State == OllamaState.Unknown, active.Loaded.Count);
             var other = _backendMonitors.FirstOrDefault(m => SameBackend(m.Endpoint, b.Endpoint))?.Latest;
-            return Tile(name, b.Endpoint, b.Active, other?.State == BackendState.Online,
-                other is null or { State: BackendState.Unknown }, other?.Loaded.Count ?? 0);
+            return Tile(name, b.Endpoint, b.Active, other?.State == OllamaState.Online,
+                other is null or { State: OllamaState.Unknown }, other?.Loaded.Count ?? 0);
         }).ToList();
 
         // Only changed tiles are replaced; a new button would lose a click that has just begun.

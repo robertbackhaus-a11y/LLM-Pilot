@@ -73,10 +73,9 @@ public sealed class ReviewRegressionTests : IDisposable
     [Fact]
     public async Task Unload_all_reports_how_many_models_were_unloaded()
     {
-        using var backend = new OllamaBackend(Serve(path => Models(path, "1")), TimeSpan.FromSeconds(10));
-        var result = await backend.UnloadAllAsync();
-        Assert.True(result.Success);
-        Assert.Equal((2L, 0L), (result.UnloadedCount, result.FailedCount));
+        using var backend = new OllamaClient(Serve(path => Models(path, "1")), TimeSpan.FromSeconds(10));
+        var (unloaded, failed, _) = await backend.UnloadAllAsync();
+        Assert.Equal((2, 0), (unloaded, failed));
     }
 
     /// <summary>The window starts the monitors on its own thread; an unreachable server must not freeze it.</summary>
@@ -85,10 +84,8 @@ public sealed class ReviewRegressionTests : IDisposable
     {
         var silent = Serve(_ => null);
         using var ollama = new OllamaMonitor(e => new OllamaClient(e, TimeSpan.FromSeconds(3)), silent, 1000, 5000);
-        using var backend = new BackendMonitor(e => new OllamaBackend(e, TimeSpan.FromSeconds(3)), silent, 1000, 5000);
         var watch = Stopwatch.StartNew();
         ollama.Start();
-        backend.Start();
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), watch.Elapsed.ToString());
     }
 

@@ -44,7 +44,7 @@ public partial class MainWindow : Window
     /// samples are copied into one id-keyed history that the runtime rules read per backend. Two backends are
     /// never merged into one series.
     /// </summary>
-    private readonly List<LLM_Pilot.Core.Backends.BackendMonitor> _backendMonitors = new();
+    private readonly List<OllamaMonitor> _backendMonitors = new();
     private readonly LLM_Pilot.Core.Diagnostics.BackendAvailabilityHistory _backendAvailability = new();
     private LLM_Pilot.Core.Diagnostics.BackendDiagnosticScope? _backendScope;
     /// <summary>State the model table was last built from.</summary>
@@ -127,7 +127,10 @@ public partial class MainWindow : Window
             config.BackgroundUpdateIntervalMs);
         _backendScope = CreateBackendScope();
         // The active backend is already polled here; a second monitor would only double the requests.
-        _ollama.Probed += RecordAvailability;
+        _ollama.Probed += (endpoint, status) =>
+        {
+            if (PrimaryIsSupported) RecordAvailability(endpoint, status); // nothing can be asked otherwise; that is no outage
+        };
         _net = new ConnectionMonitor(config.OllamaEndpoint, config.UpdateIntervalMs);
         SetupHostMetrics();
 
@@ -977,7 +980,6 @@ public partial class MainWindow : Window
         // DG04/DG05: runtime findings evaluated separately for every configured backend.
         if (_backendScope is not null)
         {
-            CollectBackendAvailability();
             try { findings = findings.Concat(_backendScope.Evaluate()).ToList(); }
             catch { /* a broken history must never break the diagnostics view */ }
         }
@@ -1054,11 +1056,12 @@ public partial class MainWindow : Window
         {
             try
             {
-                var monitor = new LLM_Pilot.Core.Backends.BackendMonitor(
-                    kind => LLM_Pilot.Core.Backends.BackendFactory.Create(backend.Kind, backend.Endpoint, TimeSpan.FromSeconds(5)),
+                var monitor = new OllamaMonitor(
+                    endpoint => LLM_Pilot.Core.Backends.BackendFactory.CreateClient(backend.Kind, endpoint, TimeSpan.FromSeconds(5)),
                     backend.Endpoint,
                     _config.UpdateIntervalMs,
                     _config.BackgroundUpdateIntervalMs);
+                if (LLM_Pilot.Core.Backends.BackendFactory.IsSupported(backend.Kind)) monitor.Probed += RecordAvailability;
                 monitor.Start();
                 _backendMonitors.Add(monitor);
             }
@@ -1080,10 +1083,9 @@ public partial class MainWindow : Window
     private static bool SameBackend(string a, string b)
         => string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Availability of the active backend; called on the polling thread, the history locks itself.</summary>
+    /// <summary>Availability of one backend under its own id; called on the polling thread, the history locks itself.</summary>
     private void RecordAvailability(string endpoint, OllamaStatus status)
     {
-        if (!PrimaryIsSupported) return; // nothing can be asked there; that is no outage
         _backendAvailability.Record(new LLM_Pilot.Core.Diagnostics.BackendAvailabilitySample
         {
             BackendId = LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(endpoint),
@@ -1103,33 +1105,6 @@ public partial class MainWindow : Window
     {
         var endpoint = (config.OllamaEndpoint ?? "").Trim();
         return endpoint.Length == 0 ? "" : LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(endpoint);
-    }
-
-    /// <summary>
-    /// Copy the samples of every backend monitor into the shared id-keyed history. Each sample keeps its own
-    /// backend id, so a failing backend cannot change the values of another one.
-    /// </summary>
-    private readonly Dictionary<string, DateTimeOffset> _collectedUntil = new(StringComparer.OrdinalIgnoreCase);
-
-    private void CollectBackendAvailability()
-    {
-        var window = TimeSpan.FromMinutes(Math.Max(1, _config.DiagnosticRuntimeWindowMinutes));
-        foreach (var monitor in _backendMonitors)
-        {
-            try
-            {
-                // The same id as for the model history, so that one backend is listed once.
-                var backendId = LLM_Pilot.Core.Backends.BackendIds.FromEndpoint(monitor.Endpoint);
-                foreach (var id in monitor.Availability.Backends(window))
-                    foreach (var sample in monitor.Availability.Samples(id, window))
-                    {
-                        if (_collectedUntil.TryGetValue(backendId, out var until) && sample.Timestamp <= until) continue;
-                        _backendAvailability.Record(sample with { BackendId = backendId });
-                        _collectedUntil[backendId] = sample.Timestamp;
-                    }
-            }
-            catch { /* history must never break the diagnostics view */ }
-        }
     }
 
     private static void MarkActiveTab(System.Windows.Controls.Button? button, bool active)
@@ -1291,7 +1266,7 @@ public partial class MainWindow : Window
         if (sender is not System.Windows.Controls.Button { Tag: string tag } button) return;
         var before = VramUsed();
         button.IsEnabled = false;
-        var result = await RunBackendAsync(TimeSpan.FromSeconds(60), client => client.UnloadModelAsync(tag));
+        var result = await RunBackendAsync(TimeSpan.FromSeconds(60), client => client.UnloadModelAsync(tag), OllamaActionResult.Fail);
         button.IsEnabled = true;
         FooterText.Text = DescribeAction(result, "Unloaded: {0}", tag) + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
@@ -1303,7 +1278,7 @@ public partial class MainWindow : Window
         var keepAlive = TimeSpan.FromSeconds(Math.Max(0, _config.DefaultKeepAliveSeconds));
         var before = VramUsed();
         button.IsEnabled = false;
-        var result = await RunBackendAsync(TimeSpan.FromMinutes(10), client => client.LoadModelAsync(tag, keepAlive));
+        var result = await RunBackendAsync(TimeSpan.FromMinutes(10), client => client.LoadModelAsync(tag, keepAlive), OllamaActionResult.Fail);
         button.IsEnabled = true;
         FooterText.Text = DescribeAction(result, "Loaded: {0}", tag) + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
@@ -1313,39 +1288,31 @@ public partial class MainWindow : Window
     {
         UnloadAllButton.IsEnabled = false;
         var before = VramUsed();
-        var unloadAll = await RunBackendAsync(TimeSpan.FromMinutes(10), client => client.UnloadAllAsync());
+        var (unloaded, failed, message) = await RunBackendAsync(TimeSpan.FromMinutes(10), client => client.UnloadAllAsync(), error => (0, 0, error));
         UnloadAllButton.IsEnabled = true;
-        var text = unloadAll.UnloadedCount + unloadAll.FailedCount > 0
-            ? Strings.Get("{0} models unloaded", unloadAll.UnloadedCount)
-            : Strings.Message(unloadAll.Message);
-        if (unloadAll.FailedCount > 0) text += " · " + Strings.Get("{0} failed", unloadAll.FailedCount) + ": " + unloadAll.Message;
+        var text = unloaded + failed > 0
+            ? Strings.Get("{0} models unloaded", unloaded)
+            : Strings.Message(message);
+        if (failed > 0) text += " · " + Strings.Get("{0} failed", failed) + ": " + message;
         FooterText.Text = text + await DescribeVramDeltaAsync(before);
         _ollama.RefreshAsync();
     }
 
-    /// <summary>MB01: single place where this window obtains a backend client; an unknown backend type raises BackendNotSupportedException and the value stays N.</summary>
-    private LLM_Pilot.Core.Backends.IBackendClient NewBackend(TimeSpan timeout)
-        => LLM_Pilot.Core.Backends.BackendFactory.Create(_config.BackendKind, _config.OllamaEndpoint, timeout);
-
     /// <summary>Runs one model action in the background. The click handlers cannot catch anything themselves, so every failure becomes a result.</summary>
-    private async Task<LLM_Pilot.Core.Backends.BackendActionResult> RunBackendAsync(TimeSpan timeout,
-        Func<LLM_Pilot.Core.Backends.IBackendClient, Task<LLM_Pilot.Core.Backends.BackendActionResult>> action)
+    private async Task<T> RunBackendAsync<T>(TimeSpan timeout, Func<LLM_Pilot.Core.Backends.IModelServerClient, Task<T>> action, Func<string, T> failed)
     {
         try
         {
             return await Task.Run(async () =>
             {
-                using var client = NewBackend(timeout);
+                using var client = NewClient(_config.OllamaEndpoint, timeout);
                 return await action(client);
             });
         }
-        catch (Exception ex)
-        {
-            return new LLM_Pilot.Core.Backends.BackendActionResult { BackendId = "", Success = false, Message = ex.Message };
-        }
+        catch (Exception ex) { return failed(ex.Message); }
     }
 
-    private static string DescribeAction(LLM_Pilot.Core.Backends.BackendActionResult result, string success, string model)
+    private static string DescribeAction(OllamaActionResult result, string success, string model)
         => result.Success ? Strings.Get(success, model) : $"{model}: {Strings.Message(result.Message)}";
 
     private ulong? VramUsed()

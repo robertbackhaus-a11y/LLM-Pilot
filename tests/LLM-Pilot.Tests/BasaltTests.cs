@@ -173,11 +173,10 @@ public sealed class BasaltTests : IDisposable
     [Fact]
     public async Task Load_and_unload_name_the_model_and_report_a_busy_server()
     {
-        using var backend = BackendFactory.Create("basalt", _endpoint, TimeSpan.FromSeconds(10));
-        Assert.Equal(BackendKind.Basalt, backend.Kind);
+        using var backend = BackendFactory.CreateClient("basalt", _endpoint, TimeSpan.FromSeconds(10));
         Assert.True((await backend.LoadModelAsync("qwen4", TimeSpan.Zero)).Success);
         var all = await backend.UnloadAllAsync();
-        Assert.Equal(1, all.UnloadedCount);
+        Assert.Equal(1, all.unloaded);
         lock (_requests) Assert.Equal("""{"model":"qwen4"}""", _requests.Single(r => r.Path == "/v1/unload").Body);
 
         _answers["/v1/unload"] = (409, """{"error":{"message":"a request is running or queued"}}""");
