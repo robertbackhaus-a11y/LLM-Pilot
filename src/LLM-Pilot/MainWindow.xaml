@@ -535,7 +535,14 @@
                     <DataGrid x:Name="DiagnosticsGrid" Grid.Row="2" Margin="{StaticResource CardGapTight}" AutoGenerateColumns="False"
                               IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Style="{DynamicResource DataGridStyle}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Rule" Binding="{Binding RuleId}" Width="Auto"/>
+                            <DataGridTextColumn Header="Check" Binding="{Binding RuleText}" Width="Auto">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Margin" Value="2,0"/>
+                                        <Setter Property="ToolTip" Value="{Binding RuleId}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="Target" Binding="{Binding TargetText}" Width="Auto"/>
                             <DataGridTextColumn Header="State" Binding="{Binding StateText}" Width="Auto"/>
                             <DataGridTextColumn Header="Finding" Binding="{Binding FindingText}" Width="*"/>
