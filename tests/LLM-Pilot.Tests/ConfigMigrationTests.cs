@@ -93,7 +93,6 @@ public sealed class ConfigMigrationTests : IDisposable
         Assert.Equal(88, loaded.DiagnosticGpuUtilizationHighPercent, 6);
         Assert.Equal(45, loaded.DiagnosticHistoryRetentionDays);
         Assert.Single(loaded.Backends);
-        Assert.Contains("gpu", loaded.OverviewSlots_.Keys);
 
         // Save again: unknown members from the newer version are written back unchanged.
         var outPath = Path.Combine(_dir, "saved.json");
@@ -134,7 +133,6 @@ public sealed class ConfigMigrationTests : IDisposable
         Assert.False(loaded.MinimizeToTray);
         Assert.True(loaded.StartMinimized);
         Assert.Equal(60, loaded.EnergyHistoryRetentionDays);
-        Assert.Contains("gpu", loaded.OverviewSlots_.Keys);
 
         // Diagnostics fields added later simply take their defaults - nothing of the old file is overwritten.
         Assert.Equal(90, loaded.DiagnosticGpuUtilizationHighPercent);

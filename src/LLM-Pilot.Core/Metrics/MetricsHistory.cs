@@ -143,10 +143,4 @@ public sealed class MetricsHistory
     }
 
     private static double? Share(bool? active) => active is bool a ? (a ? 100 : 0) : null;
-
-    public void ClearAll()
-    {
-        lock (_gate)
-            foreach (var b in _buffers.Values) b.Clear();
-    }
 }

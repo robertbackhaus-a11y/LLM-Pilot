@@ -51,7 +51,6 @@ public partial class MainWindow : Window
     private OllamaStatus _lastStatus = new();
     private HardwareSnapshot? _chartSnapshot;
     private LLM_Pilot.Core.Metrics.InferenceResult? _newestInferenceRow;
-    private bool _closed;
     private readonly LLM_Pilot.Core.Metrics.MetricsHistory _history = new();
     private LLM_Pilot.Core.Metrics.EnergyMonitor? _energy;
     /// <summary>EC03: persistent energy history that survives a restart (energy-history.json).</summary>
@@ -161,7 +160,6 @@ public partial class MainWindow : Window
         Loaded += (_, _) => StartMonitoring();
         Closed += (_, _) =>
         {
-            _closed = true;
             _uiTimer.Stop();
             _hardware.Stop();
             _host.Stop();
@@ -199,24 +197,6 @@ public partial class MainWindow : Window
         System.Threading.Interlocked.Exchange(ref _pollingActive, -1); // apply the cadence of the real state
         ApplyVisibilityPolling();
         Render();
-    }
-
-    /// <summary>Called when the window is re-shown from the tray: restore full polling.</summary>
-    public void ShowCompact()
-    {
-        Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
-        if (_closed)
-        {
-            _closed = false;
-            _uiTimer.Start();
-            _hardware.Start();
-            _host.Start();
-            _net?.Start();
-            StartBackendMonitors();
-            _ollama.SetReducedPolling(false);
-        }
     }
 
     /// <summary>

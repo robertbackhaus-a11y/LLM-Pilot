@@ -18,10 +18,10 @@ public class AppBehaviourTests
     private static EnergyHistoryDocument WithCurrencyChange()
     {
         var doc = new EnergyHistoryDocument();
-        var euro = new EnergyHistoryRecorder(doc, 0.50, "EUR");
+        var euro = new EnergyHistoryRecorder(doc, "EUR");
         euro.RecordStep(new EnergyStep(Local(6, 1, 10), Local(6, 1, 11), 1000), GpuActivity.Active, 0.50);
         euro.RecordStep(new EnergyStep(Local(6, 2, 10), Local(6, 2, 11), 1000), GpuActivity.IdleLoaded, 0.50);
-        new EnergyHistoryRecorder(doc, 0.30, "CHF")
+        new EnergyHistoryRecorder(doc, "CHF")
             .RecordStep(new EnergyStep(Local(6, 2, 12), Local(6, 2, 13), 1000), GpuActivity.IdleLoaded, 0.30);
         return doc;
     }

@@ -55,7 +55,6 @@ public static class ConfigStore
         if (string.IsNullOrWhiteSpace(c.OllamaEndpoint)) c.OllamaEndpoint = "http://127.0.0.1:11434";
         if (string.IsNullOrWhiteSpace(c.Currency)) c.Currency = "EUR";
         MigrateBackends(c);
-        c.OverviewSlots_ ??= new();
         c.WindowWidth = LimitNullable(c.WindowWidth, 200, 4096);
         c.WindowHeight = LimitNullable(c.WindowHeight, 150, 4096);
         c.WindowLeft = LimitNullable(c.WindowLeft, -10000, 10000);

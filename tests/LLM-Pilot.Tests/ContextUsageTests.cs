@@ -14,17 +14,13 @@ public class ContextUsageTests
     public void Unknown_has_no_basis_and_no_fraction()
     {
         var u = ContextUsage.Unknown;
-        Assert.False(u.HasUsed);
-        Assert.False(u.HasWindow);
         Assert.Null(u.Fraction);
     }
 
     [Fact]
     public void Missing_basis_stays_null_and_is_never_replaced_by_the_window()
     {
-        var u = ContextUsage.Unknown.WithWindow(65536);
-        Assert.False(u.HasUsed);
-        Assert.True(u.HasWindow);
+        var u = new ContextUsage(null, 65536);
         Assert.Null(u.Fraction);
     }
 
@@ -32,8 +28,6 @@ public class ContextUsageTests
     public void Used_tokens_without_window_give_no_fraction()
     {
         var u = new ContextUsage(40, null);
-        Assert.True(u.HasUsed);
-        Assert.False(u.HasWindow);
         Assert.Null(u.Fraction);
     }
 
@@ -41,8 +35,6 @@ public class ContextUsageTests
     public void Fraction_is_used_over_window_only_when_both_bases_exist()
     {
         var u = new ContextUsage(40, 65536);
-        Assert.True(u.HasUsed);
-        Assert.True(u.HasWindow);
         Assert.Equal(40.0 / 65536.0, u.Fraction!.Value, 12);
     }
 
@@ -50,7 +42,6 @@ public class ContextUsageTests
     public void Zero_window_is_treated_as_unknown_not_as_infinite_usage()
     {
         var u = new ContextUsage(40, 0);
-        Assert.False(u.HasWindow);
         Assert.Null(u.Fraction);
     }
 

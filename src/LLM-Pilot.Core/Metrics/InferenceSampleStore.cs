@@ -186,8 +186,4 @@ public static class InferenceSampleStore
             Outcome = r.Outcome.ToString(),
         };
     }
-
-    /// <summary>Converts a batch of results, oldest first.</summary>
-    public static List<InferenceSample> ToSamples(IEnumerable<InferenceResult> results)
-        => results?.Select(ToSample).ToList() ?? new List<InferenceSample>();
 }

@@ -73,17 +73,14 @@ public sealed class EnergyHistoryStoreTests : IDisposable
     }
 
     [Fact]
-    public void Recorder_Only_Records_Positive_Observed_Energy()
+    public void Recorder_Writes_A_Step_Into_All_Four_Periods()
     {
         var doc = new EnergyHistoryDocument();
-        var rec = new EnergyHistoryRecorder(doc, 0.35, "EUR");
+        var rec = new EnergyHistoryRecorder(doc, "EUR");
         var t0 = At("2025-06-01T10:00:00");
-        rec.SetBaseline(t0);
 
-        rec.Record(t0.AddMinutes(1), null);            // no sample -> nothing recorded
-        rec.Record(t0.AddMinutes(2), 0);              // zero energy -> nothing recorded
-        rec.Record(t0.AddMinutes(3), 1.0);            // observed 1 Wh
-        rec.Record(t0.AddMinutes(4), 1.0);            // no change since last call -> nothing added
+        rec.RecordStep(new EnergyStep(t0, t0, 1.0), GpuActivity.Active, 0.35); // no time passed -> nothing recorded
+        rec.RecordStep(new EnergyStep(t0, t0.AddMinutes(1), 1.0), GpuActivity.Active, 0.35);
 
         var days = EnergyHistoryStore.Select(doc, EnergyPeriod.Day);
         var entry = Assert.Single(days);
@@ -125,13 +122,11 @@ public sealed class EnergyHistoryStoreTests : IDisposable
     public void Price_Change_Does_Not_Rewrite_Historical_Cost()
     {
         var doc = new EnergyHistoryDocument();
-        var rec = new EnergyHistoryRecorder(doc, 0.35, "EUR");
+        var rec = new EnergyHistoryRecorder(doc, "EUR");
         var t0 = At("2025-06-01T23:00:00");
-        rec.SetBaseline(t0);
 
-        rec.Record(t0.AddMinutes(30), 10.0);   // 2025-06-01 23:30, cumulative 10 Wh at price 0.35 EUR/kWh
-        rec.UpdatePrice(0.70, "EUR");
-        rec.Record(t0.AddMinutes(90), 20.0); // 2025-06-02 00:30, cumulative 20 Wh -> 10 Wh at price 0.70
+        rec.RecordStep(new EnergyStep(t0, t0.AddMinutes(30), 10.0), GpuActivity.Active, 0.35);
+        rec.RecordStep(new EnergyStep(t0.AddMinutes(61), t0.AddMinutes(90), 10.0), GpuActivity.Active, 0.70); // next day
 
         var days = EnergyHistoryStore.Select(doc, EnergyPeriod.Day);
         Assert.Equal(new[] { "2025-06-01", "2025-06-02" }, days.Select(e => e.Key).ToArray());

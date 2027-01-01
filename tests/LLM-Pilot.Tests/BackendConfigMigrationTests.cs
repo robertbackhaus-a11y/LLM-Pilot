@@ -57,8 +57,6 @@ public class BackendConfigMigrationTests
         Assert.Equal(0.35, c.PowerPricePerKwh, 6);
         Assert.Equal(30, c.EnergyHistoryRetentionDays);
         Assert.Equal("de", c.Language);
-        Assert.NotNull(c.OverviewSlots_);
-        Assert.Contains("gpu", c.OverviewSlots_.Keys);
     }
 
     [Fact]

@@ -614,7 +614,6 @@ public static class Strings
         ["no VRAM change measured"] = new() { [UiLanguage.German] = "keine VRAM-Änderung gemessen", [UiLanguage.English] = "no VRAM change measured" },
         ["currency changed this month"] = new() { [UiLanguage.German] = "Währung in diesem Monat gewechselt", [UiLanguage.English] = "currency changed this month" },
         ["Open dashboard"] = new() { [UiLanguage.German] = "Dashboard öffnen", [UiLanguage.English] = "Open dashboard" },
-        ["Show status"] = new() { [UiLanguage.German] = "Status anzeigen", [UiLanguage.English] = "Show status" },
         ["LLM-PILOT is already running."] = new() { [UiLanguage.German] = "LLM-PILOT läuft bereits.", [UiLanguage.English] = "LLM-PILOT is already running." },
         ["Autostart now points at {0}"] = new() { [UiLanguage.German] = "Autostart zeigt jetzt auf {0}", [UiLanguage.English] = "Autostart now points at {0}" },
         ["host"] = new() { [UiLanguage.German] = "dieser PC", [UiLanguage.English] = "host" },

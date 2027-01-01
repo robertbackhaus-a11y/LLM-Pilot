@@ -7,7 +7,6 @@ using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Models;
-using LLM_Pilot.Core.Overview;
 
 namespace LLM_Pilot;
 
@@ -59,7 +58,6 @@ public partial class App : Application
 
         _config = ConfigStore.Load(ConfigStore.DefaultPath) ?? new AppConfig();
         ConfigStore.Sanitize(_config);
-        OverviewSlots.Fill(_config);
         _configOwned = true;
         SaveNow();
 
@@ -92,7 +90,7 @@ public partial class App : Application
             }
         };
 
-        _tray = new TrayIcon(ShowWindow, ShowCompact, ExitApp, "LLM-PILOT", OpenSettings);
+        _tray = new TrayIcon(ShowWindow, ExitApp, "LLM-PILOT", OpenSettings);
         _window.AlertRaised += text => _tray?.ShowWarning(text);
         _window.UpdateFound += text => _tray?.ShowInfo(text);
         _tray.SetText(StatusText());
@@ -286,12 +284,6 @@ public partial class App : Application
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
-    }
-
-    private void ShowCompact()
-    {
-        if (_window is null) return;
-        _window.ShowCompact();
     }
 
     /// <summary>Opens the settings window on top of the (possibly hidden) dashboard.</summary>

@@ -135,6 +135,4 @@ public sealed record HardwareSnapshot
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;
     public IReadOnlyList<GpuSnapshot> Gpus { get; init; } = Array.Empty<GpuSnapshot>();
     public CpuRamSnapshot CpuRam { get; init; } = new();
-
-    public bool HasGpuTelemetry => Gpus.Any(g => g.Availability == MetricAvailability.Available);
 }

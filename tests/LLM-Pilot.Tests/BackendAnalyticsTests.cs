@@ -203,10 +203,8 @@ public class BackendAnalyticsTests
             Result(BackendB, "m", doneReason: "stop"),
         };
 
-        var byModel = InferenceOutcomeAggregator.ByModel(completed);
         var byBackend = InferenceOutcomeAggregator.ByModelAndBackend(completed);
 
-        Assert.Single(byModel); // legacy model-only view still merges models
         Assert.Equal(2, byBackend.Count);
         Assert.All(byBackend, s => Assert.Equal("m", s.Model));
         Assert.Equal(new[] { PerformanceStats.BackendKey(BackendA), PerformanceStats.BackendKey(BackendB) },

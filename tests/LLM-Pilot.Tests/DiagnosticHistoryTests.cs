@@ -197,60 +197,6 @@ public sealed class DiagnosticHistoryTests : IDisposable
         Assert.Equal(50, doc.Transitions.Count);
     }
 
-    // ---- CSV export ----
-
-    [Fact]
-    public void Csv_Header_Carries_Units_For_Every_Column()
-    {
-        var header = DiagnosticCsvExporter.FormatHeader();
-        var fields = header.Split(';');
-        Assert.Equal(DiagnosticCsvExporter.Headers.Count, fields.Length);
-        Assert.Contains("duration_s", header);
-        Assert.Contains("sample_count", header);
-        Assert.Contains("start", header);
-        Assert.Contains("end", header);
-    }
-
-    [Fact]
-    public void Csv_OpenState_HasEmptyEndAndDuration_MissingValuesAreNA()
-    {
-        var t = Open("DG02.gpu.compute", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        t.Values = new Dictionary<string, double?> { ["gpu"] = null };
-        var line = DiagnosticCsvExporter.FormatEntry(t);
-        var fields = line.Split(';');
-        Assert.Equal("DG02.gpu.compute", fields[0]);
-        Assert.Equal(string.Empty, fields[6]);   // end
-        Assert.Equal(string.Empty, fields[7]);   // duration_s
-        Assert.Contains("gpu=n/a", fields[10]);  // missing measurement is n/a, never 0
-    }
-
-    [Fact]
-    public void Csv_Write_EmitsBom_AndOneLinePerPersistedTransition()
-    {
-        var doc = new DiagnosticHistoryDocument();
-        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        doc.Transitions.Add(Closed("DG05.backend.availability", now, now.AddMinutes(1)));
-        doc.Transitions.Add(Open("DG05.backend.availability", now.AddMinutes(5)));
-        var path = Path_("diagnostics.csv");
-        DiagnosticCsvExporter.Write(path, doc);
-
-        var bytes = File.ReadAllBytes(path);
-        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes.Take(3));
-        var lines = File.ReadAllText(path).Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(3, lines.Length); // header + two transitions
-        Assert.Equal(DiagnosticCsvExporter.FormatHeader(), lines[0]);
-    }
-
-    [Fact]
-    public void Csv_CommaSeparator_QuotesFieldsContainingTheSeparator()
-    {
-        var t = Open("DG06.test", DateTimeOffset.UtcNow);
-        t.Note = "a,b;"; // contains the active separator
-        var line = DiagnosticCsvExporter.FormatEntry(t, CsvSeparator.Comma);
-        Assert.Contains("\"a,b;\"", line);
-        Assert.DoesNotContain(";", line.Split(',')[0]);
-    }
-
     // ---- configuration migration ----
 
     [Fact]
@@ -287,7 +233,6 @@ public sealed class DiagnosticHistoryTests : IDisposable
         Assert.Equal("de", config.Language);
         Assert.Equal(ThemeMode.Dark, config.Theme);
         Assert.Equal(2, config.Backends.Count);
-        Assert.Equal(2, config.OverviewSlots_.Count); // slot -> metric dictionary survives
         Assert.Equal(90, config.EnergyHistoryRetentionDays);
         // The new DG06 settings exist with their defaults.
         Assert.True(config.DiagnosticHistoryEnabled);

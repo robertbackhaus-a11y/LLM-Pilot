@@ -80,7 +80,7 @@ public class InferenceOutcomeTests
             Result("b", "stop", at: t0.AddSeconds(5)),
         };
 
-        var stats = InferenceOutcomeAggregator.ByModel(list);
+        var stats = InferenceOutcomeAggregator.ByModelAndBackend(list);
         Assert.Equal(2, stats.Count);
 
         var a = stats[0];
@@ -109,7 +109,7 @@ public class InferenceOutcomeTests
     [Fact]
     public void Rates_are_null_without_samples()
     {
-        var stats = InferenceOutcomeAggregator.ByModel(new List<InferenceResult>());
+        var stats = InferenceOutcomeAggregator.ByModelAndBackend(new List<InferenceResult>());
         Assert.Empty(stats);
 
         var empty = new InferenceOutcomeStats { Model = "x" };
@@ -122,7 +122,7 @@ public class InferenceOutcomeTests
     [Fact]
     public void Unknown_model_name_is_grouped_as_na()
     {
-        var stats = InferenceOutcomeAggregator.ByModel(new List<InferenceResult> { Result("", "stop") });
+        var stats = InferenceOutcomeAggregator.ByModelAndBackend(new List<InferenceResult> { Result("", "stop") });
         Assert.Single(stats);
         Assert.Equal("n/a", stats[0].Model);
         Assert.Equal(1, stats[0].N);

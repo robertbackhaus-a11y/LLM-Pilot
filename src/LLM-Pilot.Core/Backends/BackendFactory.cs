@@ -8,11 +8,6 @@ namespace LLM_Pilot.Core.Backends;
 /// </summary>
 public static class BackendFactory
 {
-    /// <summary>Known backend type names. Anything not listed here is unknown by definition.</summary>
-    public static IReadOnlyList<string> KnownKinds { get; } = new[] { BackendKinds.OllamaId, BackendKinds.BasaltId };
-
-    public static BackendKind ResolveKind(string? configuredKind) => BackendKinds.Resolve(configuredKind);
-
     /// <summary>True when the configured type is supported in this version.</summary>
     public static bool IsSupported(string? configuredKind) => BackendKinds.Resolve(configuredKind) != BackendKind.Unknown;
 

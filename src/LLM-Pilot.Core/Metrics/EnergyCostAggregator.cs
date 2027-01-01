@@ -48,26 +48,6 @@ public static class EnergyCostAggregator
             .Select(kv => Formatting.Format.Number(kv.Value, "0.0000") + " " + kv.Key));
     }
 
-    /// <summary>
-    /// Price description valid for the given entries: the single price when all of them share it,
-    /// otherwise the distinct prices listed. Never invents a price where none was recorded.
-    /// </summary>
-    public static string DescribePrice(IEnumerable<EnergyHistoryEntry>? entries)
-    {
-        var prices = (entries ?? Enumerable.Empty<EnergyHistoryEntry>())
-            .SelectMany(e => e.PriceSegments)
-            .Select(s => (s.Currency, s.PricePerKwh))
-            .Distinct()
-            .OrderBy(p => p.Currency, StringComparer.Ordinal)
-            .ThenBy(p => p.PricePerKwh)
-            .ToList();
-        if (prices.Count == 0) return "n/a";
-        if (prices.Count == 1)
-            return Formatting.Format.Number(prices[0].PricePerKwh, "0.0000") + " " + prices[0].Currency + "/kWh";
-        return string.Join(" + ", prices.Select(p =>
-            Formatting.Format.Number(p.PricePerKwh, "0.0000") + " " + p.Currency + "/kWh"));
-    }
-
     private static IEnumerable<(string Currency, double Cost)> SegmentCosts(EnergyHistoryEntry entry)
     {
         foreach (var segment in entry.PriceSegments)

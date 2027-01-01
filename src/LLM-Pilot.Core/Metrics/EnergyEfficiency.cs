@@ -11,10 +11,10 @@ namespace LLM_Pilot.Core.Metrics;
 /// </summary>
 public sealed record EnergyEfficiencyBasis
 {
-    /// <summary>Number of completed requests LLM-PILOT itself triggered (InferenceTracker.CompletedCount).</summary>
+    /// <summary>Number of completed requests LLM-PILOT itself triggered.</summary>
     public long? RequestCount { get; init; }
 
-    /// <summary>Sum of completion tokens over those requests (InferenceTracker.TotalEvalCount).</summary>
+    /// <summary>Sum of completion tokens over those requests.</summary>
     public long? GeneratedTokens { get; init; }
 
     /// <summary>Integrated energy in Wh (GPU telemetry only); null while NVML is silent.</summary>
@@ -116,18 +116,6 @@ public static class EnergyEfficiencyCalculator
             TotalCost = totalCost,
             Currency = currency,
         };
-    }
-
-    /// <summary>
-    /// Caveat about simultaneous foreign GPU load, or null when nothing foreign is observable.
-    /// Only used as a hint: the efficiency figures stay GPU-only and are never corrected by it.
-    /// </summary>
-    public static string? ForeignLoadCaveat(IEnumerable<LLM_Pilot.Core.Hardware.GpuProcessInfo>? processes, int? ownPid)
-    {
-        var names = ForeignProcesses(processes, ownPid);
-        if (names.Count == 0) return null;
-        return "caveat: other processes hold GPU memory (" + string.Join(", ", names) +
-               ") - the energy of this GPU is shared, so the figures above are not attributable to LLM-PILOT alone";
     }
 
     /// <summary>Names of up to five other processes that hold GPU memory.</summary>

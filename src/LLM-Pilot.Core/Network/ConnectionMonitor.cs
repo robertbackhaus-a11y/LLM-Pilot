@@ -119,11 +119,6 @@ public sealed record OllamaConnectionSnapshot
 
     public int Total => Connections.Count;
     public int Established => Connections.Count(c => c.IsEstablished);
-    public int OwnCount => Connections.Count(c => c.IsOwnProcess);
-    public int NonEstablishedCount => Connections.Count(c => !c.IsEstablished);
-    public int LocalCount => Connections.Count(c => c.Scope == ConnectionScope.Local);
-    public int RemoteCount => Connections.Count(c => c.Scope != ConnectionScope.Local);
-    public int WithProcess => Connections.Count(c => c.ProcessResolved);
 }
 
 /// <summary>
