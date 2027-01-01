@@ -1,5 +1,5 @@
 // Stand-ins for Ollama and Basalt with invented models and answers, plus an invented history for LLM-PILOT.
-// Only used by New-Screenshots.ps1. Roles: "seed <folder>", "server", "basalt", "runner", "client".
+// Only used by New-Screenshots.ps1. Roles: "seed <folder> <work folder>", "server", "basalt", "runner", "client".
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const [, , role, ...args] = process.argv;
 const PORT = 11434, BASALT_PORT = 8080, GiB = 1024 ** 3;
@@ -134,6 +134,13 @@ function seed() {
             TotalSeconds: load + 64 / speed + 0.05, LoadSeconds: load, TokensPerSecond: speed, TtftSeconds: load + 0.05 + random() * 0.03, Streamed: true, Phase: cold ? 'Cold' : 'Warm', Outcome: 'stop' });
     }
     write('inference-samples.json', { Version: 2, Samples: samples });
+
+    const log = (folder, name, line) => {
+        fs.mkdirSync(path.join(args[1], folder), { recursive: true });
+        fs.writeFileSync(path.join(args[1], folder, name), JSON.stringify({ timestamp: now.toISOString(), ...line }) + '\n');
+    };
+    log('claude/projects/example', 'example.jsonl', { type: 'assistant', requestId: 'r', message: { id: 'm', model: 'claude-example', usage: { input_tokens: 4210, cache_creation_input_tokens: 381400, cache_read_input_tokens: 9127300, output_tokens: 96840 } } });
+    log('codex/sessions/2026/12/28', 'rollout-example.jsonl', { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 2418600, cached_input_tokens: 2201100, output_tokens: 41730 } } } });
 }
 
 ({ seed, server, basalt, runner, client })[role]();

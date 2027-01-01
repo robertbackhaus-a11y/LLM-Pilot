@@ -5,6 +5,17 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ## [Unreleased]
 
+### Added
+- **Tokens of today in the overview**, one tile each for the local models, Claude Code and Codex, split into input and
+  output. Tokens from the prompt cache are named separately and are not part of the sum.
+- The tokens of Claude Code and Codex come from the session logs of both programs on this computer. No API key is needed and
+  nothing is sent. The two tiles can be switched off in the settings.
+
+### Known limits
+- Claude and ChatGPT in the browser, in the apps, on other computers (also in WSL) or through an API key in other
+  programs are not included.
+- The tokens of the local models are counted while LLM-PILOT is running; very short requests can be missed.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
