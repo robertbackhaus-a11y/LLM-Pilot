@@ -27,11 +27,7 @@ public partial class MainWindow
         catch { _localTokens = new LocalTokenLog(); }
         _host = new HostMetricsMonitor(_config.OllamaEndpoint) { Kind = ActiveKind };
         _host.Sampled += snapshot => _history.Record(snapshot);
-        _host.Sampled += snapshot =>
-        {
-            if (snapshot.Activity.Busy is not null)
-                _localTokens.Add(snapshot.Activity.NewPromptTokens, snapshot.Activity.NewGeneratedTokens, snapshot.Timestamp);
-        };
+        _host.Sampled += CountLocalTokens;
         MarkHistoryRange();
     }
 
@@ -102,62 +98,6 @@ public partial class MainWindow
         TileThermalZone.Value = Fmt.Temp(host.ThermalZoneCelsius);
         TileThermalZone.Detail = Strings.Get(host.ThermalZoneCelsius is null
             ? "this PC reports none; CPU core temperature needs a driver" : "board sensor, not the CPU core temperature");
-    }
-
-    // ---- tokens of today --------------------------------------------------------------
-
-    private static readonly TimeSpan CloudTokenInterval = TimeSpan.FromSeconds(30);
-    private LocalTokenLog _localTokens = new();
-    private CloudTokenReader? _cloudReader;
-    private CloudTokens? _cloudTokens;
-    private DateTimeOffset _cloudTokensAt;
-    private bool _cloudTokensReading;
-
-    /// <summary>Counts an own request only where the runner activity cannot be observed; otherwise it is in there already.</summary>
-    private void CountOwnTokens(InferenceResult result)
-    {
-        if (result.Success && _host.Latest.Activity.Busy is null)
-            _localTokens.Add(result.PromptEvalCount, result.EvalCount, DateTimeOffset.Now);
-    }
-
-    private void RenderTokens()
-    {
-        var now = DateTimeOffset.Now;
-        RenderTokenTile(KpiTokensLocal, "local models", _localTokens.Day(now), "the model activity cannot be observed", "tokens.local.tooltip");
-        KpiTokensClaude.Visibility = KpiTokensCodex.Visibility = _config.CloudTokensEnabled ? Visibility.Visible : Visibility.Collapsed;
-        if (!_config.CloudTokensEnabled) return;
-        var missing = _cloudTokens is null ? "reading the logs..." : "no logs on this computer";
-        RenderTokenTile(KpiTokensClaude, "Claude Code", _cloudTokens?.ClaudeCode, missing, "tokens.claude.tooltip");
-        RenderTokenTile(KpiTokensCodex, "Codex", _cloudTokens?.Codex, missing, "tokens.codex.tooltip");
-        if (now - _cloudTokensAt >= CloudTokenInterval || now.Date != _cloudTokensAt.Date) ReadCloudTokens();
-    }
-
-    private static void RenderTokenTile(Controls.KpiTile tile, string source, TokenUsage? usage, string missing, string tooltip)
-    {
-        tile.Label = $"{Strings.Get("Tokens today")} · {Strings.Get(source)}";
-        tile.Value = Fmt.Count(usage?.Total);
-        tile.Detail = usage is not { } u ? Strings.Get(missing)
-            : $"{Strings.Get("input")} {Fmt.Count(u.Input)} · {Strings.Get("output")} {Fmt.Count(u.Output)}"
-              + (u.CacheRead > 0 ? $" · {Strings.Get("plus from cache")} {Fmt.Count(u.CacheRead)}" : "");
-        tile.ToolTip = Strings.Get(tooltip);
-    }
-
-    /// <summary>Only runs while the overview is visible; the logs keep everything in between.</summary>
-    private async void ReadCloudTokens()
-    {
-        if (_cloudTokensReading) return;
-        _cloudTokensReading = true;
-        try
-        {
-            var reader = _cloudReader ??= CloudTokenReader.ForCurrentUser();
-            _cloudTokens = await System.Threading.Tasks.Task.Run(() => reader.Scan(DateTimeOffset.Now));
-        }
-        catch { /* logs of other programs must never break the dashboard; the last values stay */ }
-        finally
-        {
-            _cloudTokensAt = DateTimeOffset.Now;
-            _cloudTokensReading = false;
-        }
     }
 
     private static string Speed(double? bytesPerSecond) => bytesPerSecond is null ? Format.Na : Format.Number(bytesPerSecond / 1e6, "#,0.#") + " MB/s";

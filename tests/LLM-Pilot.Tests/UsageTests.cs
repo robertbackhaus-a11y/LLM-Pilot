@@ -1,0 +1,206 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using LLM_Pilot.Core.Metrics;
+using LLM_Pilot.Core.Ollama;
+using LLM_Pilot.Core.Usage;
+using Xunit;
+
+namespace LLM_Pilot.Tests;
+
+public sealed class UsageTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2027, 1, 20, 9, 30, 0, TimeSpan.Zero);
+    private static readonly DateOnly First = new(2027, 1, 1);
+    private readonly string _root = Directory.CreateTempSubdirectory("llm-pilot-usage").FullName;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    /// <summary>Answers by the start of path and query and keeps what was asked.</summary>
+    private sealed class Server(params (string Start, string Body)[] answers) : HttpMessageHandler
+    {
+        public readonly List<HttpRequestMessage> Requests = new();
+        public HttpStatusCode Status = HttpStatusCode.OK;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            // The most specific answer first: a following page is the same address with more behind it.
+            var asked = request.RequestUri!.PathAndQuery;
+            var body = answers.Where(a => a.Start.Split('*') is var parts && asked.StartsWith(parts[0]) && (parts.Length == 1 || asked.EndsWith(parts[1])))
+                .OrderByDescending(a => a.Start.Length).Select(a => a.Body).FirstOrDefault();
+            return Task.FromResult(new HttpResponseMessage(body is null ? HttpStatusCode.NotFound : Status) { Content = new StringContent(body ?? "{}") });
+        }
+    }
+
+    private static string Row(string key, string model, string kind, string values, string day = "2027-01-19") =>
+        $$$"""{"starting_at":"{{{day}}}T00:00:00Z","group":{"api_key_id":{{{key}}},"model":{{{model}}}},"{{{kind}}}":{{{values}}}}""";
+
+    private static Server Anthropic() => new(
+        ("/v1/organizations/analytics/usage", $$"""
+            {"data":[{{Row("\"apikey_1111\"", "\"claude-a\"", "usage", """{"uncached_input_tokens":100,"cache_creation":{"ephemeral_1h_input_tokens":5,"ephemeral_5m_input_tokens":20},"cache_read_input_tokens":900,"output_tokens":30}""")}}],
+             "has_more":true,"next_page":"p/2","data_refreshed_at":"2027-01-20T08:00:00Z"}
+            """),
+        ("/v1/organizations/analytics/usage*&page=p%2F2", $$"""
+            {"data":[{{Row("\"apikey_2222\"", "\"claude-a\"", "usage", """{"uncached_input_tokens":7,"cache_creation":null,"cache_read_input_tokens":0,"output_tokens":3}""")}},
+                     {{Row("null", "\"claude-a\"", "usage", """{"uncached_input_tokens":1,"output_tokens":1}""")}}],"has_more":false,"next_page":null}
+            """),
+        ("/v1/organizations/analytics/cost", $$"""
+            {"data":[{{Row("\"apikey_1111\"", "\"claude-a\"", "cost", """{"currency":"USD","amount":"1234.500000"}""")}},
+                     {{Row("\"apikey_1111\"", "null", "cost", """{"currency":"USD","amount":"50.000000"}""")}}],"has_more":false,"next_page":null}
+            """),
+        ("/v1/organizations/api_keys", """{"data":[{"id":"apikey_1111","name":"Editor"},{"id":"apikey_2222","name":"Editor"}],"has_more":false,"last_id":"apikey_2222"}"""));
+
+    [Fact]
+    public async Task Anthropic_usage_and_costs_are_joined_per_key_and_model()
+    {
+        var server = Anthropic();
+        using var client = ProviderUsageClient.Create(UsageProvider.Anthropic, " sk-ant-admin-x ", server);
+        var usage = await client.ReadAsync(First, Now);
+
+        var day = new DateOnly(2027, 1, 19);
+        Assert.Equal(new[]
+        {
+            new UsageRow(day, "Editor (…1111)", "claude-a", new TokenUsage(125, 30, 900), 12.345, "USD"), // cents; the same name twice
+            new UsageRow(day, "Editor (…2222)", "claude-a", new TokenUsage(7, 3)),
+            new UsageRow(day, "", "claude-a", new TokenUsage(1, 1)),
+            new UsageRow(day, "Editor (…1111)", "", default, 0.5, "USD"), // e.g. a web search
+        }, usage.Rows);
+        Assert.Equal(new DateTimeOffset(2027, 1, 20, 8, 0, 0, TimeSpan.Zero), usage.DataUntil);
+        Assert.All(server.Requests, r =>
+        {
+            Assert.Equal(HttpMethod.Get, r.Method);
+            Assert.Equal("api.anthropic.com", r.RequestUri!.Host);
+            Assert.Equal("sk-ant-admin-x", Assert.Single(r.Headers.GetValues("x-api-key")));
+        });
+        Assert.Contains("starting_at=2027-01-01T00:00:00Z&ending_at=2027-01-21T00:00:00Z", server.Requests[0].RequestUri!.Query);
+
+        var asked = server.Requests.Count;
+        await client.ReadAsync(First, Now);
+        Assert.Equal(asked + 3, server.Requests.Count); // the names are known by now
+    }
+
+    [Fact]
+    public async Task OpenAi_usage_and_costs_are_joined_per_key_and_model()
+    {
+        const string bucket = "{\"data\":[{\"start_time\":1800316800,\"results\":[";
+        var server = new Server(
+            ("/v1/organization/usage/completions", bucket + """
+                {"input_tokens":1000,"input_cached_tokens":400,"output_tokens":50,"project_id":"proj_1","api_key_id":"key_1","model":"gpt-a"}]}],"has_more":false,"next_page":null}
+                """),
+            ("/v1/organization/costs", bucket + """
+                {"amount":{"value":0.25,"currency":"usd"},"line_item":"gpt-a, input_tokens","model":"gpt-a","project_id":"proj_1","api_key_id":"key_1"},
+                {"amount":{"value":"0.5","currency":"usd"},"line_item":"gpt-a, output_tokens","model":null,"project_id":"proj_1","api_key_id":"key_1"},
+                {"amount":{"value":0,"currency":"usd"},"line_item":"storage","project_id":"proj_2","api_key_id":null}]}],"has_more":false,"next_page":null}
+                """),
+            ("/v1/organization/projects?", """{"data":[{"id":"proj_1","name":"Home"}],"has_more":false,"last_id":"proj_1"}"""),
+            ("/v1/organization/projects/proj_1/api_keys", """{"data":[{"id":"key_1","name":"Script"}],"has_more":false,"last_id":"key_1"}"""));
+        using var client = ProviderUsageClient.Create(UsageProvider.OpenAi, "sk-admin-x", server);
+        var row = Assert.Single((await client.ReadAsync(First, Now)).Rows);
+        Assert.Equal(new UsageRow(new DateOnly(2027, 1, 19), "Script · Home", "gpt-a", new TokenUsage(600, 50, 400), 0.75, "USD"), row);
+        Assert.All(server.Requests, r => Assert.Equal("Bearer sk-admin-x", r.Headers.Authorization!.ToString()));
+        Assert.Contains("start_time=1798761600&", server.Requests[0].RequestUri!.Query);
+    }
+
+    [Theory]
+    [InlineData(401, "admin key rejected")]
+    [InlineData(403, "the key may not read the usage; an admin key is needed")]
+    [InlineData(500, "HTTP 500")]
+    public async Task A_refused_request_is_named(int status, string expected)
+    {
+        var server = Anthropic();
+        server.Status = (HttpStatusCode)status;
+        using var client = ProviderUsageClient.Create(UsageProvider.Anthropic, "k", server);
+        Assert.Equal(expected, (await Assert.ThrowsAsync<ProviderUsageException>(() => client.ReadAsync(First, Now))).Message);
+        Assert.Single(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a\nb")]
+    [InlineData("schlüssel")]
+    public void A_key_that_is_no_header_value_never_reaches_a_message(string key)
+        => Assert.Equal("the admin key is not valid", Assert.Throws<ProviderUsageException>(() => ProviderUsageClient.Create(UsageProvider.OpenAi, key)).Message);
+
+    [Fact]
+    public async Task The_monitor_keeps_the_figures_and_asks_rarely()
+    {
+        var path = Path.Combine(_root, "usage.json");
+        var server = Anthropic();
+        using (var monitor = new ProviderUsageMonitor(UsageProvider.Anthropic, ProviderUsageClient.Create(UsageProvider.Anthropic, "secret-key", server), path))
+        {
+            await monitor.RefreshAsync(Now);
+            await monitor.RefreshAsync(Now.AddMinutes(10));
+            Assert.Equal(4, monitor.Latest!.Rows.Count);
+            server.Status = HttpStatusCode.Unauthorized;
+            await monitor.RefreshAsync(Now.AddMinutes(20));
+            Assert.Equal("admin key rejected", monitor.Error);
+            Assert.Equal(4, monitor.Latest!.Rows.Count); // the last figures stay
+        }
+        Assert.DoesNotContain("secret-key", File.ReadAllText(path));
+
+        var silent = new Server();
+        using var restarted = new ProviderUsageMonitor(UsageProvider.Anthropic, ProviderUsageClient.Create(UsageProvider.Anthropic, "k", silent), path);
+        await restarted.RefreshAsync(Now.AddMinutes(5));
+        Assert.Equal(4, restarted.Latest!.Rows.Count);
+        Assert.Empty(silent.Requests);
+    }
+
+    [Fact]
+    public void A_table_lists_groups_with_their_details()
+    {
+        var day = new DateOnly(2027, 1, 19);
+        var rows = new[]
+        {
+            new UsageRow(day, "A", "x", new TokenUsage(10, 1), 1, "USD"),
+            new UsageRow(day.AddDays(1), "A", "y", new TokenUsage(20, 2), 2, "USD"),
+            new UsageRow(day, "B", "x", new TokenUsage(900, 90)),
+        };
+        static string Text(IEnumerable<UsageLine> lines) => string.Join(" ", lines.Select(l => (l.Parent is null ? "" : "-") + l.Name + "=" + l.Tokens.Total));
+        Assert.Equal("A=33 -y=22 -x=11 B=990 -x=990", Text(UsageTable.Build(rows, UsageGrouping.Program))); // costs before tokens
+        Assert.Equal("y=22 -A=22 x=1001 -A=11 -B=990", Text(UsageTable.Build(rows, UsageGrouping.Model)));
+        Assert.Equal("2027-01-20=22 -A=22 2027-01-19=1001 -A=11 -B=990", Text(UsageTable.Build(rows, UsageGrouping.Day)));
+        Assert.Equal(3, UsageTable.Costs(rows)["USD"]);
+        Assert.Empty(UsageTable.Costs(rows[2..]));
+    }
+
+    [Theory]
+    [InlineData("2027-01-03", "2026-12-28")]
+    [InlineData("2027-01-31", "2027-01-01")]
+    public void The_window_covers_every_range_within_31_days(string today, string first)
+        => Assert.Equal(DateOnly.Parse(first), UsageTable.Earliest(DateOnly.Parse(today)));
+
+    [Fact]
+    public void A_runner_is_named_by_the_manifest_of_its_file()
+    {
+        void Manifest(string path, string digest)
+        {
+            var file = Path.Combine(_root, "manifests", path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, $$"""{"layers":[{"mediaType":"application/vnd.ollama.image.license","digest":"sha256:cc"},{"mediaType":"application/vnd.ollama.image.model","digest":"sha256:{{digest}}"}]}""");
+        }
+        Manifest("registry.ollama.ai/library/qwen3/8b", "aa");
+        Manifest("registry.ollama.ai/library/qwen3/latest", "aa");
+        Manifest("registry.ollama.ai/someone/tool/v1", "bb");
+        Manifest("hf.co/org/model/Q4", "dd");
+        string Blob(string digest) => Path.Combine(_root, "blobs", "sha256-" + digest);
+        var names = new OllamaModelNames();
+        Assert.Equal("qwen3:latest", names.Find(Blob("aa"), new[] { "qwen3:latest" }));
+        Assert.Equal("qwen3:8b", names.Find(Blob("aa"), Array.Empty<string>()));
+        Assert.Equal("someone/tool:v1", names.Find(Blob("bb"), Array.Empty<string>()));
+        Assert.Equal("hf.co/org/model:Q4", names.Find(Blob("dd"), Array.Empty<string>()));
+        Assert.Null(names.Find(Blob("cc"), Array.Empty<string>())); // only a licence
+        Assert.Null(names.Find(@"C:\models\example.gguf", Array.Empty<string>()));
+        Assert.Null(names.Find(null, Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Tokens_are_split_by_runner()
+    {
+        var tracker = new RunnerActivityTracker();
+        IReadOnlyList<RunnerSlot> Slot(long prompt, long generated) => new[] { new RunnerSlot(0, true, 1, prompt, generated) };
+        tracker.Observe(new[] { (1, Slot(100, 0)), (2, Slot(50, 5)) }, Now);
+        var activity = tracker.Observe(new[] { (1, Slot(100, 40)), (2, Slot(50, 5)) }, Now.AddSeconds(2));
+        Assert.Equal(new[] { (1, 0L, 40L) }, activity.NewTokensByRunner);
+    }
+}

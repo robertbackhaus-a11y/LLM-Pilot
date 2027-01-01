@@ -1,0 +1,66 @@
+using LLM_Pilot.Core.Metrics;
+
+namespace LLM_Pilot.Core.Usage;
+
+/// <summary>
+/// Tokens of one day, program and model. An empty program or model means that the source did not name it.
+/// <see cref="Cost"/> is null when the source reports no cost, which is not the same as 0.
+/// </summary>
+public sealed record UsageRow(DateOnly Day, string Program, string Model, TokenUsage Tokens, double? Cost = null, string Currency = "");
+
+public enum UsageRange { Today, Week, Month }
+public enum UsageGrouping { Program, Model, Day }
+
+/// <summary>One line of a usage table; <see cref="Parent"/> is set for the details below a group.</summary>
+public sealed record UsageLine(string Name, string? Parent, TokenUsage Tokens, IReadOnlyDictionary<string, double> Costs);
+
+/// <summary>Turns usage rows into the lines of a table.</summary>
+public static class UsageTable
+{
+    public static DateOnly First(UsageRange range, DateOnly today) => range switch
+    {
+        UsageRange.Today => today,
+        UsageRange.Week => today.AddDays(-6),
+        _ => new DateOnly(today.Year, today.Month, 1),
+    };
+
+    /// <summary>First day any range needs; never more than 31 days including today, the most one API request covers.</summary>
+    public static DateOnly Earliest(DateOnly today)
+    {
+        var month = First(UsageRange.Month, today);
+        var week = First(UsageRange.Week, today);
+        return month < week ? month : week;
+    }
+
+    public static IEnumerable<UsageRow> Within(IEnumerable<UsageRow> rows, DateOnly first, DateOnly last)
+        => rows.Where(r => r.Day >= first && r.Day <= last);
+
+    public static TokenUsage Sum(IEnumerable<UsageRow> rows) => rows.Aggregate(default(TokenUsage), (sum, r) => sum + r.Tokens);
+
+    /// <summary>Costs per currency; currencies are never added up. Empty when no row has a cost.</summary>
+    public static IReadOnlyDictionary<string, double> Costs(IEnumerable<UsageRow> rows)
+        => rows.Where(r => r.Cost is not null).GroupBy(r => r.Currency).ToDictionary(g => g.Key, g => g.Sum(r => r.Cost!.Value));
+
+    /// <summary>
+    /// Every group is followed by its details: the models of a program, otherwise the programs. Days are listed
+    /// newest first, everything else by cost and then by tokens.
+    /// </summary>
+    public static IReadOnlyList<UsageLine> Build(IEnumerable<UsageRow> rows, UsageGrouping grouping)
+    {
+        Func<UsageRow, string> group = grouping switch
+        {
+            UsageGrouping.Program => r => r.Program,
+            UsageGrouping.Model => r => r.Model,
+            _ => r => r.Day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        };
+        Func<UsageRow, string> detail = grouping == UsageGrouping.Program ? r => r.Model : r => r.Program;
+
+        var groups = Lines(rows, group, null);
+        if (grouping == UsageGrouping.Day) groups = groups.OrderByDescending(g => g.Line.Name, StringComparer.Ordinal);
+        return groups.SelectMany(g => Lines(g.Rows, detail, g.Line.Name).Select(d => d.Line).Prepend(g.Line)).ToList();
+    }
+
+    private static IEnumerable<(UsageLine Line, List<UsageRow> Rows)> Lines(IEnumerable<UsageRow> rows, Func<UsageRow, string> key, string? parent)
+        => rows.GroupBy(key).Select(g => (Line: new UsageLine(g.Key, parent, Sum(g), Costs(g)), Rows: g.ToList()))
+            .OrderByDescending(g => g.Line.Costs.Values.Sum()).ThenByDescending(g => g.Line.Tokens.Total).ThenBy(g => g.Line.Name, StringComparer.Ordinal);
+}

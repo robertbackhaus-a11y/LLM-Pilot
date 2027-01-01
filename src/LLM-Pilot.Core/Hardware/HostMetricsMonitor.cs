@@ -37,6 +37,8 @@ public sealed record HostSnapshot
 {
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;
     public RunnerActivity Activity { get; init; } = RunnerActivity.Unknown("not observed yet");
+    /// <summary>Model files by the process id of their runner.</summary>
+    public IReadOnlyDictionary<int, string> ModelPaths { get; init; } = new Dictionary<int, string>();
     public int? OllamaProcessCount { get; init; }
     public long? OllamaWorkingSetBytes { get; init; }
     public long? OllamaPrivateBytes { get; init; }
@@ -152,6 +154,7 @@ public sealed class HostMetricsMonitor : IDisposable
         {
             Timestamp = now,
             Activity = activity,
+            ModelPaths = ollama?.Runners.Where(r => r.ModelPath is not null).DistinctBy(r => r.Pid).ToDictionary(r => r.Pid, r => r.ModelPath!) ?? new(),
             OllamaProcessCount = memory?.Count,
             OllamaWorkingSetBytes = memoryKnown ? memory!.Sum(m => m!.Value.WorkingSet) : null,
             OllamaPrivateBytes = memoryKnown ? memory!.Sum(m => m!.Value.Private) : null,

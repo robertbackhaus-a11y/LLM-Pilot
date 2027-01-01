@@ -19,6 +19,23 @@
             <Style x:Key="EstimateCellStyle" TargetType="DataGridCell">
                 <Setter Property="ToolTip" Value="{Binding EstimateTooltip}"/>
             </Style>
+            <Style x:Key="UsageName" TargetType="TextBlock">
+                <Setter Property="Margin" Value="6,0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                <Setter Property="ToolTip" Value="{Binding Name}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsTotal}" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="UsageNumber" TargetType="TextBlock">
+                <Setter Property="Margin" Value="6,0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsTotal}" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -175,8 +192,8 @@
                 <!-- DG01: aggregate only (count of confirmed findings); details stay in the Diagnostics view. -->
                 <controls:KpiTile x:Name="KpiDiagnostics" Grid.Row="2" Grid.Column="2" Label="Diagnostics" Emphasize="True"/>
                 <controls:KpiTile x:Name="KpiTokensLocal" Grid.Row="3" Grid.Column="0" Emphasize="True"/>
-                <controls:KpiTile x:Name="KpiTokensClaude" Grid.Row="3" Grid.Column="1" Emphasize="True"/>
-                <controls:KpiTile x:Name="KpiTokensCodex" Grid.Row="3" Grid.Column="2" Emphasize="True"/>
+                <controls:KpiTile x:Name="KpiTokensAnthropic" Grid.Row="3" Grid.Column="1" Emphasize="True"/>
+                <controls:KpiTile x:Name="KpiTokensOpenAi" Grid.Row="3" Grid.Column="2" Emphasize="True"/>
             </Grid>
 
             <!-- Unified model overview: one row per model name, load state, VRAM, actions in the row -->
@@ -460,6 +477,13 @@
             <Border x:Name="EnergyCard" Grid.Row="8" Style="{DynamicResource CardStyle}" Margin="{StaticResource CardGap}">
                 <StackPanel>
                     <TextBlock Style="{DynamicResource SectionTitleStyle}" Text="Energy &amp; Costs"/>
+                    <WrapPanel Margin="0,6,0,3">
+                        <Button x:Name="UsageEnergyButton" Content="Energy" Tag="Energy" Click="UsageTab_Click"/>
+                        <Button x:Name="UsageLocalButton" Content="Local" Tag="Local" Click="UsageTab_Click"/>
+                        <Button x:Name="UsageAnthropicButton" Content="Anthropic" Tag="Anthropic" Click="UsageTab_Click"/>
+                        <Button x:Name="UsageOpenAiButton" Content="OpenAI" Tag="OpenAi" Click="UsageTab_Click"/>
+                    </WrapPanel>
+                    <StackPanel x:Name="EnergyPanel">
                     <DockPanel Margin="{StaticResource CardGapTight}">
                         <Button Content="Back" Click="OverviewView_Click"/>
                         <Button Content="Reset session" Margin="8,0,0,0" Click="ResetEnergy_Click"/>
@@ -519,6 +543,47 @@
                     </Grid>
                     <TextBlock x:Name="EnergyNoteText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                Text="GPU values come from the NVIDIA driver and exclude CPU, display and other devices. Whole-PC values need a metering plug in Home Assistant. Charts show GPU values and only observed periods; a dashed marker marks a period without data."/>
+                    </StackPanel>
+
+                    <!-- Tokens and costs of one source. What a provider bills and what the logs on this computer
+                         say stay in two tables, because a program with an API key appears in both. -->
+                    <StackPanel x:Name="UsagePanel" Visibility="Collapsed">
+                        <DockPanel Margin="{StaticResource CardGapTight}" LastChildFill="False">
+                            <Button x:Name="UsageTodayButton" Content="Today" Tag="Today" Click="UsageRange_Click"/>
+                            <Button x:Name="UsageWeekButton" Content="7 days" Tag="Week" Click="UsageRange_Click"/>
+                            <Button x:Name="UsageMonthButton" Content="Month" Tag="Month" Click="UsageRange_Click"/>
+                            <Button x:Name="UsageByDayButton" DockPanel.Dock="Right" Content="Day" Tag="Day" Margin="0" Click="UsageGrouping_Click"/>
+                            <Button x:Name="UsageByModelButton" DockPanel.Dock="Right" Content="Model" Tag="Model" Click="UsageGrouping_Click"/>
+                            <Button x:Name="UsageByProgramButton" DockPanel.Dock="Right" Content="Program" Tag="Program" Click="UsageGrouping_Click"/>
+                            <TextBlock DockPanel.Dock="Right" Text="Group by" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                        </DockPanel>
+                        <TextBlock x:Name="UsageTitle" Style="{DynamicResource SectionTitleStyle}" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="UsageStatusText" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                        <DataGrid x:Name="UsageGrid" Margin="0,6,0,0" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                                  Style="{DynamicResource DataGridStyle}" PreviewMouseLeftButtonUp="UsageGrid_Click" PreviewKeyDown="UsageGrid_KeyDown">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Program" Binding="{Binding Name}" Width="*" MinWidth="180" ElementStyle="{StaticResource UsageName}"/>
+                                <DataGridTextColumn Header="Input" Binding="{Binding Input}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                <DataGridTextColumn Header="Output" Binding="{Binding Output}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                <DataGridTextColumn Header="From cache" Binding="{Binding Cache}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                <DataGridTextColumn Header="Costs" Binding="{Binding Cost}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel x:Name="LogUsageSection">
+                            <TextBlock x:Name="LogUsageTitle" Style="{DynamicResource SectionTitleStyle}" Margin="0,14,0,0"/>
+                            <TextBlock x:Name="LogUsageText" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                            <DataGrid x:Name="LogUsageGrid" Margin="0,6,0,0" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                                      Style="{DynamicResource DataGridStyle}" PreviewMouseLeftButtonUp="UsageGrid_Click" PreviewKeyDown="UsageGrid_KeyDown">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Program" Binding="{Binding Name}" Width="*" MinWidth="180" ElementStyle="{StaticResource UsageName}"/>
+                                    <DataGridTextColumn Header="Input" Binding="{Binding Input}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                    <DataGridTextColumn Header="Output" Binding="{Binding Output}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                    <DataGridTextColumn Header="From cache" Binding="{Binding Cache}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                    <DataGridTextColumn Header="Costs" Binding="{Binding Cost}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

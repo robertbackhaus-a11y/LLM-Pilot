@@ -1,6 +1,7 @@
 using System.IO;
 using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Ollama;
+using LLM_Pilot.Core.Usage;
 using Xunit;
 
 namespace LLM_Pilot.Tests;
@@ -13,6 +14,12 @@ public sealed class TokenTests : IDisposable
     private string Codex => Path.Combine(_root, "codex");
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private static DateOnly Today => DateOnly.FromDateTime(Now.LocalDateTime);
+
+    /// <summary>Tokens of one day; null when the tool has no logs.</summary>
+    private static TokenUsage? On(IReadOnlyList<UsageRow>? rows, DateOnly? day = null)
+        => rows is null ? null : UsageTable.Sum(rows.Where(r => r.Day == (day ?? Today)));
 
     private CloudTokenReader Reader() => new(new[] { Claude }, new[] { Codex });
 
@@ -38,7 +45,8 @@ public sealed class TokenTests : IDisposable
     {
         Assert.Equal(new CloudTokens(null, null), Reader().Scan(Now));
         Directory.CreateDirectory(Claude);
-        Assert.Equal(new CloudTokens(new TokenUsage(0, 0), null), Reader().Scan(Now));
+        Assert.Empty(Reader().Scan(Now).ClaudeCode!);
+        Assert.Null(Reader().Scan(Now).Codex);
     }
 
     [Fact]
@@ -47,7 +55,8 @@ public sealed class TokenTests : IDisposable
         Append(Path.Combine(Claude, "a"), "one.jsonl", """{"type":"user","message":{"content":"\"usage\""}}""" + "\n" + "{damaged \"usage\"\n"
             + Answer("m1", 3) + Answer("m1", 80) + Answer("old", 500, Now.AddDays(-1)) + Answer("local", 500, model: "qwen3:8b"));
         Append(Path.Combine(Claude, "a", "one", "subagents"), "agent.jsonl", Answer("m1", 80) + Answer("m2", 20));
-        Assert.Equal(new TokenUsage(30, 100, 2000), Reader().Scan(Now).ClaudeCode);
+        Assert.Equal(new TokenUsage(30, 100, 2000), On(Reader().Scan(Now).ClaudeCode));
+        Assert.Equal(500, On(Reader().Scan(Now).ClaudeCode, Today.AddDays(-1))!.Value.Output);
     }
 
     [Fact]
@@ -56,13 +65,15 @@ public sealed class TokenTests : IDisposable
         var reader = Reader();
         var line = Answer("m1", 7);
         Append(Claude, "one.jsonl", line[..40]);
-        Assert.Equal(new TokenUsage(0, 0), reader.Scan(Now).ClaudeCode);
+        Assert.Empty(reader.Scan(Now).ClaudeCode!);
         Append(Claude, "one.jsonl", line[40..]);
-        Assert.Equal(7, reader.Scan(Now).ClaudeCode!.Value.Output);
+        Assert.Equal(7, On(reader.Scan(Now).ClaudeCode)!.Value.Output);
         Append(Claude, "one.jsonl", new string('x', 200_000) + "\n" + Answer("m2", 5)); // longer than the read buffer
-        Assert.Equal(12, reader.Scan(Now).ClaudeCode!.Value.Output);
-        Assert.Equal(12, reader.Scan(Now).ClaudeCode!.Value.Output);
-        Assert.Equal(0, reader.Scan(Now.AddDays(1)).ClaudeCode!.Value.Output); // a new day starts at 0
+        Assert.Equal(12, On(reader.Scan(Now).ClaudeCode)!.Value.Output);
+        Assert.Equal(12, On(reader.Scan(Now).ClaudeCode)!.Value.Output);
+        Assert.Equal(0, On(reader.Scan(Now.AddDays(1)).ClaudeCode, Today.AddDays(1))!.Value.Output); // a new day starts at 0
+        Assert.Empty(reader.Scan(Now.AddDays(40)).ClaudeCode!); // and old days leave the window
+        Assert.Equal(12, On(reader.Scan(Now).ClaudeCode)!.Value.Output); // the clock was set back
     }
 
     [Fact]
@@ -73,7 +84,7 @@ public sealed class TokenTests : IDisposable
             + Count(Usage(200, 150, 20), Usage(300, 150, 30)) + Count(Usage(200, 150, 20), Usage(300, 150, 30)) // repeated
             + Count(null, null)
             + Count(null, Usage(360, 190, 35))); // only the running total
-        Assert.Equal(new TokenUsage(70, 25, 190), Reader().Scan(Now).Codex);
+        Assert.Equal(new TokenUsage(70, 25, 190), On(Reader().Scan(Now).Codex));
     }
 
     [Fact]
@@ -84,7 +95,7 @@ public sealed class TokenTests : IDisposable
         Append(Codex, "rollout-fork.jsonl", Meta("0199-5", ",\"forked_from_id\":\"0199-1\"") + Meta("0199-1", "") + Turn("0199-2")
             + Count(Usage(900, 0, 90), Usage(900, 0, 90)) + Turn("0199-6") + Count(Usage(50, 40, 5), Usage(950, 40, 95)));
         Append(Codex, "rollout-local.jsonl", Meta("0199-7", ",\"model_provider\":\"ollama\"") + Count(Usage(70, 0, 7), Usage(70, 0, 7)));
-        Assert.Equal(new TokenUsage(10, 5, 40), Reader().Scan(Now).Codex);
+        Assert.Equal(new TokenUsage(10, 5, 40), On(Reader().Scan(Now).Codex));
     }
 
     [Fact]
@@ -92,9 +103,24 @@ public sealed class TokenTests : IDisposable
     {
         var reader = new CloudTokenReader(Array.Empty<string>(), new[] { Path.Combine(Codex, "sessions"), Path.Combine(Codex, "archive") });
         Append(Path.Combine(Codex, "sessions"), "rollout-a.jsonl", Count(Usage(10, 0, 1), null));
-        Assert.Equal(11, reader.Scan(Now).Codex!.Value.Total);
+        Assert.Equal(11, On(reader.Scan(Now).Codex)!.Value.Total);
         Directory.Move(Path.Combine(Codex, "sessions"), Path.Combine(Codex, "archive"));
-        Assert.Equal(11, reader.Scan(Now).Codex!.Value.Total);
+        Assert.Equal(11, On(reader.Scan(Now).Codex)!.Value.Total);
+    }
+
+    [Fact]
+    public void Logs_are_split_by_project_folder_and_model()
+    {
+        static string In(string folder, string line) => line.Replace("{\"type\":\"assistant\"", "{\"cwd\":\"" + folder + "\",\"type\":\"assistant\"");
+        Append(Path.Combine(Claude, "a"), "one.jsonl", In("/a", Answer("m1", 1)) + In("/a/sub", Answer("m2", 2)) + In("/a", Answer("m3", 4, model: "claude-haiku")));
+        Append(Path.Combine(Claude, "b"), "two.jsonl", In("/b", Answer("m4", 8)));
+        static string Turn(string model) => $$$$"""{"type":"turn_context","payload":{"turn_id":"1","model":"{{{{model}}}}"}}""" + "\n";
+        Append(Codex, "rollout-a.jsonl", """{"type":"session_meta","payload":{"id":"1","cwd":"/c"}}""" + "\n"
+            + Turn("gpt-a") + Count(Usage(5, 0, 1), null) + Turn("gpt-b") + Count(Usage(7, 0, 2), null));
+        var tokens = Reader().Scan(Now);
+        Assert.Equal(new[] { ("/a", "claude-haiku", 4L), ("/a", "claude-opus", 3L), ("/b", "claude-opus", 8L) },
+            tokens.ClaudeCode!.Select(r => (r.Program, r.Model, r.Tokens.Output)).Order());
+        Assert.Equal(new[] { ("/c", "gpt-a", 1L), ("/c", "gpt-b", 2L) }, tokens.Codex!.Select(r => (r.Program, r.Model, r.Tokens.Output)).Order());
     }
 
     [Fact]
@@ -128,6 +154,13 @@ public sealed class TokenTests : IDisposable
         loaded.Add(1, 2, Now);
         Assert.Equal(new TokenUsage(101, 22), loaded.Day(Now));
         Assert.Null(loaded.Day(Now.AddDays(-10)));
+        File.WriteAllText(path, $$$"""{"{{{Today:yyyy-MM-dd}}}":{"Input":100,"Output":20,"CacheRead":0,"Total":120}}"""); // written by 1.5.0
+        loaded = LocalTokenLog.Load(path);
+        loaded.Add(5, 1, Now, "Ollama", "qwen3:8b");
+        loaded.Save(5, Now, path);
+        loaded = LocalTokenLog.Load(path);
+        Assert.Equal(new TokenUsage(105, 21), loaded.Day(Now));
+        Assert.Equal(new[] { new UsageRow(Today, "Ollama", "qwen3:8b", new TokenUsage(5, 1)), new UsageRow(Today, "", "", new TokenUsage(100, 20)) }, loaded.Rows());
         File.WriteAllText(path, "{broken");
         Assert.Null(LocalTokenLog.Load(path).Day(Now));
         Assert.True(File.Exists(path + ".defekt"));

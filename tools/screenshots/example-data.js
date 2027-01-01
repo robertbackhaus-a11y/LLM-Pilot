@@ -135,12 +135,31 @@ function seed() {
     }
     write('inference-samples.json', { Version: 2, Samples: samples });
 
+    // Tokens and costs of the last days: local models, both providers and the logs of Claude Code and Codex.
+    const daysBack = back => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, back ? 12 : 0, 1);
+    const localDay = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, utcDay = back => new Date(now - back * day).toISOString().slice(0, 10);
+    const tokenDays = {};
+    for (let back = 9; back > 0; back--) {
+        const models = [['qwen3-coder:30b', 61000, 24000], ['mistral-small3.2:24b', 18000, 9000]].map(([Model, input, output]) =>
+            ({ Backend: 'Ollama', Model, Input: Math.round(input * (0.5 + random())), Output: Math.round(output * (0.5 + random())) }));
+        tokenDays[localDay(daysBack(back))] = { Input: models.reduce((s, m) => s + m.Input, 0), Output: models.reduce((s, m) => s + m.Output, 0), Models: models };
+    }
+    write('token-history.json', tokenDays);
+    const billed = (name, until, lines) => write(name, { FetchedAt: now.toISOString(), DataUntil: until, Rows: [...Array(7).keys()].flatMap(back => lines.map(([Program, Model, input, output, cached, cost]) => {
+        const share = (back ? 0.6 : 0.3) + random() * 0.5;
+        return { Day: utcDay(back), Program, Model, Tokens: { Input: Math.round(input * share), Output: Math.round(output * share), CacheRead: Math.round(cached * share) }, Cost: cost * share, Currency: 'USD' };
+    })) });
+    billed('usage-anthropic.json', new Date(now - 40 * 6e4).toISOString(), [['Editor', 'claude-example-large', 310000, 42000, 980000, 2.9], ['Editor', 'claude-example-small', 120000, 11000, 150000, 0.2], ['Mail assistant', 'claude-example-small', 64000, 8500, 0, 0.11]]);
+    billed('usage-openai.json', null, [['Script · Home', 'gpt-example', 88000, 15000, 30000, 0.37], ['Translator · Work', 'gpt-example-mini', 41000, 39000, 0, 0.05]]);
+
     const log = (folder, name, line) => {
         fs.mkdirSync(path.join(args[1], folder), { recursive: true });
-        fs.writeFileSync(path.join(args[1], folder, name), JSON.stringify({ timestamp: now.toISOString(), ...line }) + '\n');
+        fs.writeFileSync(path.join(args[1], folder, name), line.map(l => JSON.stringify({ timestamp: now.toISOString(), ...l }) + '\n').join(''));
     };
-    log('claude/projects/example', 'example.jsonl', { type: 'assistant', requestId: 'r', message: { id: 'm', model: 'claude-example', usage: { input_tokens: 4210, cache_creation_input_tokens: 381400, cache_read_input_tokens: 9127300, output_tokens: 96840 } } });
-    log('codex/sessions/2026/12/28', 'rollout-example.jsonl', { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 2418600, cached_input_tokens: 2201100, output_tokens: 41730 } } } });
+    log('claude/projects/example', 'example.jsonl', [{ type: 'assistant', cwd: 'C:\\Projects\\Website', requestId: 'r', message: { id: 'm', model: 'claude-example', usage: { input_tokens: 4210, cache_creation_input_tokens: 381400, cache_read_input_tokens: 9127300, output_tokens: 96840 } } },
+        ...[1, 2, 3].map(back => ({ type: 'assistant', timestamp: daysBack(back).toISOString(), requestId: 'r' + back, message: { id: 'm' + back, model: 'claude-example', usage: { input_tokens: 9100, cache_creation_input_tokens: 512300, cache_read_input_tokens: 8027300, output_tokens: 71200 } } }))]);
+    log('claude/projects/second', 'second.jsonl', [{ type: 'assistant', timestamp: daysBack(1).toISOString(), cwd: 'C:\\Projects\\Invoices', requestId: 's', message: { id: 's', model: 'claude-example-small', usage: { input_tokens: 2400, cache_creation_input_tokens: 90400, cache_read_input_tokens: 1127300, output_tokens: 18300 } } }]);
+    log('codex/sessions/2026/12/28', 'rollout-example.jsonl', [{ type: 'session_meta', payload: { id: '1', cwd: 'C:\\Projects\\Website' } }, { type: 'turn_context', payload: { turn_id: '1', model: 'gpt-example' } }, { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 2418600, cached_input_tokens: 2201100, output_tokens: 41730 } } } }]);
 }
 
 ({ seed, server, basalt, runner, client })[role]();

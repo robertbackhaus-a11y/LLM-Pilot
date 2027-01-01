@@ -70,7 +70,7 @@ try {
         "${name}: ok"
     }
 
-    foreach ($id in 'BackendsButton', 'EnergyButton', 'DiagnosticsButton', 'AnalyticsButton', 'OverviewButton', 'HistoryDayButton', 'SettingsButton') {
+    foreach ($id in 'BackendsButton', 'EnergyButton', 'UsageLocalButton', 'UsageAnthropicButton', 'UsageMonthButton', 'UsageByModelButton', 'UsageOpenAiButton', 'DiagnosticsButton', 'AnalyticsButton', 'OverviewButton', 'HistoryDayButton', 'SettingsButton') {
         $byId = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), $id
         $button = $window.FindFirst('Descendants', $byId)
         if (-not $button) { throw "$id not found" }

@@ -142,6 +142,7 @@ public partial class MainWindow : Window
             config.Currency);
         _energy.Integrated += step => _pendingSteps.Enqueue((step, CurrentActivity(), false));
         ApplyEnergySettings();
+        ApplyUsageSettings();
         _chartWindowMinutes = Math.Clamp(config.ChartWindowMinutes, 1, 60);
         SetView(DashboardView.Overview); // default view: overview (KPIs, live history, connections)
         SetupCharts();
@@ -173,6 +174,7 @@ public partial class MainWindow : Window
             // The process may end before a cancelled measurement gets to restore the limit itself.
             PowerLimitSweep.RestorePending(watts => _hardware.SetPowerLimit(0, watts));
             _systemPower?.Dispose();
+            StopUsage();
             // Reduced polling while the dashboard is closed (requirement F01 / section 6).
             _ollama.SetReducedPolling(true);
             SaveEnergyHistory();
@@ -265,6 +267,8 @@ public partial class MainWindow : Window
 
         RenderOllama(_ollama.Latest);
         RenderEnergy();
+        if (_view is DashboardView.Overview or DashboardView.Energy) RefreshUsageSources();
+        if (_view == DashboardView.Energy) RenderUsage();
         if (_view == DashboardView.Analytics) RenderInference();
         if (_view != DashboardView.Overview) return;
         RenderHardware(_hardware.Latest);
@@ -1202,6 +1206,7 @@ public partial class MainWindow : Window
         _diagnostics.Thresholds.FromConfig(_config);
         // EC04: a price change applies to energy recorded from now on; persisted entries keep their price.
         ApplyEnergySettings();
+        ApplyUsageSettings();
         var endpointChanged = previousKind != _config.BackendKind || !string.Equals(previousEndpoint, _config.OllamaEndpoint, StringComparison.Ordinal);
         if (previousBackends != BackendKey(_config) || endpointChanged)
         {
@@ -1241,6 +1246,7 @@ public partial class MainWindow : Window
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {
         _ollama.RefreshAsync();
+        RefreshUsageSources(force: true);
         FooterText.Text = Strings.Get("Refreshing...");
     }
 

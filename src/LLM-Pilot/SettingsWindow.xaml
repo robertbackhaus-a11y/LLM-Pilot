@@ -187,6 +187,42 @@
                     </Grid>
                 </GroupBox>
 
+                <GroupBox x:Name="ProvidersGroup" Header="Anthropic and OpenAI (API usage and costs)" Margin="0,0,0,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,6" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                                   Text="Optional. An admin key reads the usage of your organization per API key and model. It can do more than that, so give it an expiry date. It is stored encrypted for your Windows user and is only sent to its provider."/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Anthropic admin key (empty = keep)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <WrapPanel Grid.Row="1" Grid.Column="1" Margin="8,4,0,4">
+                            <PasswordBox x:Name="AnthropicKeyBox" Width="240" Margin="0,0,8,0" Padding="4,3"/>
+                            <Button x:Name="TestAnthropicButton" Content="Test" Tag="Anthropic" Click="TestProvider_Click"/>
+                            <Button x:Name="RemoveAnthropicButton" Content="Remove" Tag="Anthropic" Click="RemoveProviderKey_Click"/>
+                        </WrapPanel>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="OpenAI admin key (empty = keep)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <WrapPanel Grid.Row="2" Grid.Column="1" Margin="8,4,0,4">
+                            <PasswordBox x:Name="OpenAiKeyBox" Width="240" Margin="0,0,8,0" Padding="4,3"/>
+                            <Button x:Name="TestOpenAiButton" Content="Test" Tag="OpenAi" Click="TestProvider_Click"/>
+                            <Button x:Name="RemoveOpenAiButton" Content="Remove" Tag="OpenAi" Click="RemoveProviderKey_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="ProviderTestText" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                        <CheckBox x:Name="ClaudeCodeApiCheck" Grid.Row="4" Grid.ColumnSpan="2" Content="Claude Code uses an API key instead of a plan"
+                                  ToolTip="The figures of the provider then already contain the program, so its logs are not added to the sum."/>
+                        <CheckBox x:Name="CodexApiCheck" Grid.Row="5" Grid.ColumnSpan="2" Margin="0,6,0,0" Content="Codex uses an API key instead of a plan"
+                                  ToolTip="The figures of the provider then already contain the program, so its logs are not added to the sum."/>
+                    </Grid>
+                </GroupBox>
+
                 <GroupBox x:Name="AlertsGroup" Header="Alerts" Margin="0,0,0,12">
                     <Grid>
                         <Grid.ColumnDefinitions>

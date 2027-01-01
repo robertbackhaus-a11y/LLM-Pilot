@@ -58,6 +58,8 @@ public static class ConfigStore
         c.HomeAssistantUrl = (c.HomeAssistantUrl ?? "").Trim().TrimEnd('/');
         c.HomeAssistantEntity = (c.HomeAssistantEntity ?? "").Trim();
         c.HomeAssistantTokenProtected ??= "";
+        c.AnthropicAdminKeyProtected ??= "";
+        c.OpenAiAdminKeyProtected ??= "";
         c.BudgetAlertShown ??= "";
         c.UpdateNotified ??= "";
         c.BasaltFolder = (c.BasaltFolder ?? "").Trim().Trim('"').TrimEnd('\\', '/');

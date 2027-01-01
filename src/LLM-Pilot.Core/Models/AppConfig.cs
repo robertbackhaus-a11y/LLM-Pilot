@@ -167,6 +167,13 @@ public sealed class AppConfig
     /// <summary>Show today's tokens of Claude Code and Codex, read from their session logs on this computer.</summary>
     public bool CloudTokensEnabled { get; set; } = true;
 
+    /// <summary>Admin keys for the usage and costs at the provider, encrypted for this Windows user (DPAPI). Empty = not asked.</summary>
+    public string AnthropicAdminKeyProtected { get; set; } = "";
+    public string OpenAiAdminKeyProtected { get; set; } = "";
+    /// <summary>The program is billed through an API key instead of a plan, so the provider's figures already contain it.</summary>
+    public bool ClaudeCodeUsesApiKey { get; set; }
+    public bool CodexUsesApiKey { get; set; }
+
     // ---- Windows notifications; the limits are the diagnostic thresholds below ----
     public bool AlertTemperature { get; set; } = true;
     public bool AlertVram { get; set; } = true;

@@ -8,6 +8,7 @@ using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Hardware;
 using LLM_Pilot.Core.Models;
 using LLM_Pilot.Core.Ollama;
+using LLM_Pilot.Core.Usage;
 using AppTheme = LLM_Pilot.Core.Models.ThemeMode;
 
 namespace LLM_Pilot;
@@ -72,6 +73,10 @@ public partial class SettingsWindow : Window
         StartMinimizedCheck.IsChecked = _working.StartMinimized;
         UpdateCheckCheck.IsChecked = _working.UpdateCheckEnabled;
         CloudTokensCheck.IsChecked = _working.CloudTokensEnabled;
+        ClaudeCodeApiCheck.IsChecked = _working.ClaudeCodeUsesApiKey;
+        CodexApiCheck.IsChecked = _working.CodexUsesApiKey;
+        RemoveAnthropicButton.IsEnabled = _working.AnthropicAdminKeyProtected.Length > 0;
+        RemoveOpenAiButton.IsEnabled = _working.OpenAiAdminKeyProtected.Length > 0;
         MinimizeToTrayCheck.IsChecked = _working.MinimizeToTray;
         AutoStartCheck.IsChecked = _autostartAvailable && _working.AutoStartEnabled;
         AutoStartCheck.IsEnabled = _autostartAvailable;
@@ -217,6 +222,38 @@ public partial class SettingsWindow : Window
         finally { TestPowerMeterButton.IsEnabled = true; }
     }
 
+    private static UsageProvider ProviderOf(object sender) => Enum.Parse<UsageProvider>((string)((FrameworkElement)sender).Tag);
+
+    /// <summary>Asks the provider once with the key in the form, or with the stored one, without saving anything.</summary>
+    private async void TestProvider_Click(object sender, RoutedEventArgs e)
+    {
+        var provider = ProviderOf(sender);
+        var (box, stored) = provider == UsageProvider.Anthropic ? (AnthropicKeyBox, _working.AnthropicAdminKeyProtected) : (OpenAiKeyBox, _working.OpenAiAdminKeyProtected);
+        var name = provider == UsageProvider.Anthropic ? "Anthropic" : "OpenAI";
+        var key = box.Password.Trim().Length > 0 ? box.Password : TokenProtector.Unprotect(stored);
+        if (key.Trim().Length == 0) { ProviderTestText.Text = $"{name}: {Strings.Get("admin key missing")}"; return; }
+        var button = (Button)sender;
+        button.IsEnabled = false;
+        ProviderTestText.Text = $"{name}: {Strings.Get("reading the usage...")}";
+        try
+        {
+            using var client = ProviderUsageClient.Create(provider, key);
+            var now = DateTimeOffset.Now;
+            var usage = await client.ReadAsync(UsageTable.Earliest(DateOnly.FromDateTime(now.UtcDateTime)), now);
+            ProviderTestText.Text = $"{name}: {Strings.Get("Connection ok")} · {Strings.Get("{0} API keys with usage this month", usage.Rows.Where(r => r.Program.Length > 0).Select(r => r.Program).Distinct().Count())}";
+        }
+        catch (ProviderUsageException ex) { ProviderTestText.Text = $"{name}: {Strings.Message(ex.Message)}"; }
+        finally { button.IsEnabled = true; }
+    }
+
+    private void RemoveProviderKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProviderOf(sender) == UsageProvider.Anthropic) { _working.AnthropicAdminKeyProtected = ""; AnthropicKeyBox.Clear(); }
+        else { _working.OpenAiAdminKeyProtected = ""; OpenAiKeyBox.Clear(); }
+        ((Button)sender).IsEnabled = false;
+        ProviderTestText.Text = Strings.Get("The key is removed when you save. Delete it at the provider as well if you no longer need it.");
+    }
+
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -266,6 +303,10 @@ public partial class SettingsWindow : Window
         _working.StartMinimized = StartMinimizedCheck.IsChecked == true;
         _working.UpdateCheckEnabled = UpdateCheckCheck.IsChecked == true;
         _working.CloudTokensEnabled = CloudTokensCheck.IsChecked == true;
+        if (AnthropicKeyBox.Password.Trim().Length > 0) _working.AnthropicAdminKeyProtected = TokenProtector.Protect(AnthropicKeyBox.Password);
+        if (OpenAiKeyBox.Password.Trim().Length > 0) _working.OpenAiAdminKeyProtected = TokenProtector.Protect(OpenAiKeyBox.Password);
+        _working.ClaudeCodeUsesApiKey = ClaudeCodeApiCheck.IsChecked == true;
+        _working.CodexUsesApiKey = CodexApiCheck.IsChecked == true;
         _working.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
         if (_autostartAvailable) _working.AutoStartEnabled = AutoStartCheck.IsChecked == true;
 

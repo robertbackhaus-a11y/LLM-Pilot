@@ -15,6 +15,13 @@ foreach ($name in 'ollama', 'basalt', 'llama-server', 'python') { Copy-Item $nod
 $data = Join-Path $PSScriptRoot 'example-data.js'
 & $node $data seed (Join-Path $env:APPDATA 'LLM-Pilot') $work
 if ($LASTEXITCODE) { throw 'No example history' }
+# The seeded figures are fresh, so this invented key is never sent while the screenshots are taken.
+Add-Type -AssemblyName System.Security
+$key = [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes('example'), $null, 'CurrentUser'))
+$configFile = Join-Path $env:APPDATA 'LLM-Pilot\config.json'
+$config = Get-Content $configFile -Raw | ConvertFrom-Json
+foreach ($name in 'AnthropicAdminKeyProtected', 'OpenAiAdminKeyProtected') { $config | Add-Member $name $key }
+[IO.File]::WriteAllText($configFile, ($config | ConvertTo-Json -Depth 5))
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @'
@@ -96,6 +103,19 @@ try {
     Save 'analytics'
     Press 'DiagnosticsButton'; Save 'diagnostics'
     Press 'EnergyButton'; Save 'energy'
+    Press 'UsageLocalButton'; Press 'UsageWeekButton'; Save 'usage-local'
+    Press 'UsageAnthropicButton'
+    # Opens the first group the way a keyboard user does.
+    $isRow = New-Object Windows.Automation.PropertyCondition $automation::ControlTypeProperty, ([Windows.Automation.ControlType]::DataItem)
+    $row = (Find 'UsageGrid').FindFirst('Descendants', $isRow)
+    $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $row.SetFocus()
+    Add-Type -AssemblyName System.Windows.Forms
+    [Windows.Forms.SendKeys]::SendWait(' ')
+    Start-Sleep -Seconds 2
+    Save 'usage-anthropic'
+    Press 'UsageOpenAiButton'; Save 'usage-openai'
+    Press 'UsageEnergyButton'
     Press 'BackendsButton'
     (Find 'PullModelBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('phi4:14b')
     Press 'PullButton'; Save 'backends'; Press 'PullCancelButton'

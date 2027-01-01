@@ -115,6 +115,8 @@ The screenshots were taken from v1.5.0 with example data; GPU, models, costs and
 
 ![Energy and costs](docs/images/energy.png)
 
+![Tokens and costs of programs with an Anthropic API key, and of Claude Code](docs/images/usage-anthropic.png)
+
 **Models and backend with Ollama**
 
 ![Models and backend with Ollama](docs/images/backends.png)
@@ -202,7 +204,13 @@ The native WPF charts use an internal `Polyline` control rather than an external
 
 Inference analytics are based on requests initiated by LLM-PILOT (`POST /api/generate` for Ollama, `POST /v1/chat/completions` for Basalt). External client requests are not intercepted.
 
-The overview shows the tokens of today for the local models, Claude Code and Codex. The last two are read from the session logs these programs keep on this computer (`.claude\projects` and `.codex\sessions` in the user folder): only the counters, without an API key and without sending anything. Claude and ChatGPT in the browser, in the apps or through an API key in other programs are not included. The tiles can be switched off in the settings.
+The overview shows the tokens of today for the local models, Anthropic and OpenAI. "Energy & Costs" splits them up in the tabs "Local", "Anthropic" and "OpenAI": by program, model or day, for today, 7 days or the month.
+
+- **Local models:** tokens per backend and model, for all programs, while LLM-PILOT is running. The backends do not report which program asked.
+- **Claude Code and Codex:** read from the session logs these programs keep on this computer (`.claude\projects` and `.codex\sessions` in the user folder), per project folder and model. Only the counters are read and nothing is sent. This can be switched off in the settings.
+- **Programs with an API key:** tokens and costs per API key and model as billed by the provider. This needs an admin key in the settings; for Anthropic it requires an organization in the Console. Give every program its own API key to see it as its own line. Days are UTC days, and the figures of Anthropic usually arrive within a few hours.
+
+An admin key can do more than read the usage, so give it an expiry date. LLM-PILOT stores it encrypted for the current Windows user (DPAPI), sends only read requests and sends the key only to its provider. Programs running under the same Windows user could still read it. Claude and ChatGPT in the browser and in the apps are not included.
 
 Energy is calculated by integrating NVML board-power samples over time:
 

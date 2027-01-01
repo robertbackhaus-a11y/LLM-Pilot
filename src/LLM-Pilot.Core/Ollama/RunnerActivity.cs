@@ -23,6 +23,8 @@ public sealed record RunnerActivity
     /// <summary>Tokens noticed with the last observation; lower bounds for the same reason as <see cref="RequestsSeen"/>.</summary>
     public long NewPromptTokens { get; init; }
     public long NewGeneratedTokens { get; init; }
+    /// <summary>The same new tokens by the process id of the runner; only runners with new tokens.</summary>
+    public IReadOnlyList<(int Pid, long Prompt, long Generated)> NewTokensByRunner { get; init; } = Array.Empty<(int, long, long)>();
     public string? Reason { get; init; }
 
     public static RunnerActivity Unknown(string reason) => new() { Reason = reason };
@@ -77,9 +79,11 @@ public sealed class RunnerActivityTracker
     {
         double? speed = null;
         long newPrompt = 0, newGenerated = 0;
+        var byRunner = new List<(int, long, long)>();
         foreach (var (pid, slots) in runners)
         {
             var firstLook = _knownRunners.Add(pid);
+            var (promptBefore, generatedBefore) = (newPrompt, newGenerated);
             foreach (var slot in slots)
             {
                 var known = _last.TryGetValue((pid, slot.Id), out var before);
@@ -100,6 +104,8 @@ public sealed class RunnerActivityTracker
                     speed = (speed ?? 0) + tokens / seconds;
                 _last[(pid, slot.Id)] = (slot, now);
             }
+            if (newPrompt + newGenerated > promptBefore + generatedBefore)
+                byRunner.Add((pid, newPrompt - promptBefore, newGenerated - generatedBefore));
         }
         _knownRunners.IntersectWith(runners.Select(r => r.Pid));
         foreach (var gone in _last.Keys.Where(k => !_knownRunners.Contains(k.Pid)).ToList()) _last.Remove(gone);
@@ -116,6 +122,7 @@ public sealed class RunnerActivityTracker
             RequestsSeen = _seen,
             NewPromptTokens = newPrompt,
             NewGeneratedTokens = newGenerated,
+            NewTokensByRunner = byRunner,
         };
     }
 
