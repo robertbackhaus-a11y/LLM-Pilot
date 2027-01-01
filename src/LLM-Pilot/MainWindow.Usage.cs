@@ -37,6 +37,8 @@ public partial class MainWindow
     private UsageTab _usageTab = UsageTab.Energy;
     private UsageRange _usageRange = UsageRange.Today;
     private UsageGrouping _usageGrouping = UsageGrouping.Program;
+    /// <summary>Grouping to return to after the view of all months.</summary>
+    private UsageGrouping? _groupingBeforeAll;
     /// <summary>Opened groups, with the table they belong to.</summary>
     private readonly HashSet<(DataGrid Grid, string Group)> _openGroups = new();
 
@@ -204,13 +206,21 @@ public partial class MainWindow
 
     private void UsageRange_Click(object sender, RoutedEventArgs e)
     {
-        _usageRange = Enum.Parse<UsageRange>((string)((FrameworkElement)sender).Tag);
+        var range = Enum.Parse<UsageRange>((string)((FrameworkElement)sender).Tag);
+        if (range == _usageRange) return;
+        // "All" starts with one line per month; months say nothing within the other ranges.
+        if (range == UsageRange.All) (_groupingBeforeAll, _usageGrouping) = (_usageGrouping, UsageGrouping.Month);
+        else if (_usageRange == UsageRange.All)
+            _usageGrouping = _usageGrouping != UsageGrouping.Month ? _usageGrouping : _groupingBeforeAll ?? UsageGrouping.Program;
+        _usageRange = range;
+        _openGroups.Clear();
         RenderUsage();
     }
 
     private void UsageGrouping_Click(object sender, RoutedEventArgs e)
     {
         _usageGrouping = Enum.Parse<UsageGrouping>((string)((FrameworkElement)sender).Tag);
+        if (_usageGrouping == UsageGrouping.Day && _usageRange == UsageRange.All) _usageGrouping = UsageGrouping.Month;
         _openGroups.Clear();
         RenderUsage();
     }
@@ -228,9 +238,12 @@ public partial class MainWindow
         MarkActiveTab(UsageTodayButton, _usageRange == UsageRange.Today);
         MarkActiveTab(UsageWeekButton, _usageRange == UsageRange.Week);
         MarkActiveTab(UsageMonthButton, _usageRange == UsageRange.Month);
+        MarkActiveTab(UsageLastMonthButton, _usageRange == UsageRange.LastMonth);
+        MarkActiveTab(UsageAllButton, _usageRange == UsageRange.All);
         MarkActiveTab(UsageByProgramButton, _usageGrouping == UsageGrouping.Program);
         MarkActiveTab(UsageByModelButton, _usageGrouping == UsageGrouping.Model);
-        MarkActiveTab(UsageByDayButton, _usageGrouping == UsageGrouping.Day);
+        MarkActiveTab(UsageByDayButton, _usageGrouping is UsageGrouping.Day or UsageGrouping.Month);
+        UsageByDayButton.Content = Strings.Get(_usageRange == UsageRange.All ? "Month" : "Day");
         UsageByProgramButton.Content = Strings.Get(_usageTab == UsageTab.Local ? "Backend" : "Program");
         LogUsageSection.Visibility = _usageTab == UsageTab.Local || !_config.CloudTokensEnabled ? Visibility.Collapsed : Visibility.Visible;
         if (_usageTab == UsageTab.Local) RenderLocalUsage();
@@ -240,16 +253,23 @@ public partial class MainWindow
     private void RenderLocalUsage()
     {
         UsageTitle.Text = Strings.Get("Local models");
-        UsageStatusText.Text = Strings.Get("usage.local.note") + Environment.NewLine + $"{Strings.Get("electricity (GPU only)")}: {LocalCost()}";
-        Show(UsageGrid, InRange(_localTokens.Rows(), utc: false), "Backend", "not split up", "not split up", showCost: false);
+        var rows = _localTokens.Rows();
+        UsageStatusText.Text = Strings.Get("usage.local.note") + Environment.NewLine + $"{Strings.Get("electricity (GPU only)")}: {LocalCost()}" + Since(rows);
+        Show(UsageGrid, InRange(rows, utc: false), "Backend", "not split up", "not split up", showCost: false);
     }
+
+    /// <summary>Since when the view of all months has figures; empty in the other ranges.</summary>
+    private string Since(IReadOnlyList<UsageRow>? rows)
+        => _usageRange == UsageRange.All && rows is { Count: > 0 } ? " · " + Since(rows.Min(r => r.Day)) : "";
+
+    private static string Since(DateOnly day) => $"{Strings.Get("recorded since")} {day.ToString("d", Format.Culture)}";
 
     /// <summary>Electricity of the same days as the table. It is measured for the whole GPU and not per model.</summary>
     private string LocalCost()
     {
         if (_energyHistory is null) return _usageRange == UsageRange.Today ? _energy!.FormatCost(_energy.TodayWh) : Format.Na;
         string Key(DateOnly day) => EnergyHistoryStore.KeyFor(EnergyPeriod.Day, new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0))));
-        var (first, last) = (Key(UsageTable.First(_usageRange, Today(utc: false))), Key(Today(utc: false)));
+        var (first, last) = (Key(UsageTable.First(_usageRange, Today(utc: false))), Key(UsageTable.Last(_usageRange, Today(utc: false))));
         var days = _energyHistory.Document.Entries.Where(e => e.Period == EnergyPeriod.Day
             && string.CompareOrdinal(e.Key, first) >= 0 && string.CompareOrdinal(e.Key, last) <= 0).ToList();
         return days.Count == 0 ? Format.Na : Money(days.SelectMany(d => d.CostByCurrency).GroupBy(c => c.Key).ToDictionary(g => g.Key, g => g.Sum(c => c.Value)));
@@ -267,6 +287,8 @@ public partial class MainWindow
             if (usage is not null)
                 status.Add($"{Strings.Get("read at")} {Time(usage.FetchedAt)}"
                     + (usage.DataUntil is { } until ? $" · {Strings.Get("figures of the provider up to")} {Time(until)}" : "") + $" · {Strings.Get("days in UTC")}");
+            if (_usageRange == UsageRange.All && usage?.Since is { } since)
+                status.Add(Since(since) + (_usageMonitors[provider].Monitor!.HistoryComplete(DateTimeOffset.Now) ? "" : $" · {Strings.Get("older months are still missing")}"));
         }
         UsageStatusText.Text = string.Join(Environment.NewLine, status);
         Show(UsageGrid, usage is null ? null : InRange(usage.Rows, utc: true), "Program (API key)", "without an API key", "other", showCost: true);
@@ -274,7 +296,7 @@ public partial class MainWindow
         if (!_config.CloudTokensEnabled) return;
         var logs = LogRows(provider);
         LogUsageTitle.Text = $"{LogProgram(provider)} · {Strings.Get("from the logs on this computer")}";
-        LogUsageText.Text = logs is null ? LogProblem() : Strings.Get(LogsAreInApi(provider) ? "usage.logs.api" : "usage.logs.plan");
+        LogUsageText.Text = logs is null ? LogProblem() : Strings.Get(LogsAreInApi(provider) ? "usage.logs.api" : "usage.logs.plan") + Since(logs);
         Show(LogUsageGrid, logs is null ? null : InRange(logs, utc: false), "Project folder", "unknown folder", "unknown model", showCost: false);
     }
 
@@ -282,13 +304,13 @@ public partial class MainWindow
         => time.LocalDateTime.Date == DateTime.Today ? time.LocalDateTime.ToString("t", Format.Culture) : time.LocalDateTime.ToString("g", Format.Culture);
 
     private List<UsageRow> InRange(IEnumerable<UsageRow> rows, bool utc)
-        => UsageTable.Within(rows, UsageTable.First(_usageRange, Today(utc)), Today(utc)).ToList();
+        => UsageTable.Within(rows, UsageTable.First(_usageRange, Today(utc)), UsageTable.Last(_usageRange, Today(utc))).ToList();
 
     private void Show(DataGrid grid, List<UsageRow>? rows, string programHeader, string noProgram, string noModel, bool showCost)
     {
         grid.Visibility = rows is null ? Visibility.Collapsed : Visibility.Visible;
         if (rows is null) return;
-        grid.Columns[0].Header = Strings.Get(_usageGrouping switch { UsageGrouping.Program => programHeader, UsageGrouping.Model => "Model", _ => "Day" });
+        grid.Columns[0].Header = Strings.Get(_usageGrouping switch { UsageGrouping.Program => programHeader, UsageGrouping.Model => "Model", UsageGrouping.Month => "Month", _ => "Day" });
         grid.Columns[3].Visibility = _usageTab == UsageTab.Local ? Visibility.Collapsed : Visibility.Visible;
         grid.Columns[4].Visibility = showCost ? Visibility.Visible : Visibility.Collapsed;
 
@@ -301,6 +323,8 @@ public partial class MainWindow
             var isModel = line.Parent is null ? _usageGrouping == UsageGrouping.Model : _usageGrouping == UsageGrouping.Program;
             var name = line.Parent is null && _usageGrouping == UsageGrouping.Day
                 ? DateOnly.ParseExact(line.Name, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("d", Format.Culture)
+                : line.Parent is null && _usageGrouping == UsageGrouping.Month
+                ? DateOnly.ParseExact(line.Name + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("MMMM yyyy", Format.Culture)
                 : line.Name.Length > 0 ? line.Name : Strings.Get(isModel ? noModel : noProgram);
             shown.Add(Row(group, line.Parent is not null, false, (line.Parent is not null ? "      " : open ? "▾ " : "▸ ") + name, line.Tokens, line.Costs));
         }

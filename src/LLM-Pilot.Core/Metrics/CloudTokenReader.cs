@@ -19,8 +19,8 @@ public readonly record struct TokenUsage(long Input, long Output, long CacheRead
 public sealed record CloudTokens(IReadOnlyList<UsageRow>? ClaudeCode, IReadOnlyList<UsageRow>? Codex);
 
 /// <summary>
-/// Reads the tokens of Claude Code and Codex since the start of the month, at least of seven days, from the session
-/// logs both tools write on this computer. Nothing is sent anywhere and only the counters are kept, never any text. Usage in the browser, in the apps, on other computers
+/// Reads the tokens of Claude Code and Codex from the session logs both tools write on this computer. Claude Code deletes
+/// old logs, so the sums per day are kept in a file of their own. Only the first scan reads all logs. Nothing is sent anywhere and only the counters are kept, never any text. Usage in the browser, in the apps, on other computers
 /// or through an API key in other programs is not in these logs. Not thread-safe: one scan at a time.
 /// </summary>
 public sealed class CloudTokenReader
@@ -38,9 +38,22 @@ public sealed class CloudTokenReader
     /// <summary>Claude Code repeats an answer on several lines and copies it into resumed sessions; its id counts once.</summary>
     private readonly Dictionary<string, UsageRow> _claudeAnswers = new(StringComparer.Ordinal);
     private DateOnly _first;
+    private readonly string? _historyPath;
+    private History? _history;
 
-    public CloudTokenReader(IReadOnlyList<string> claudeFolders, IReadOnlyList<string> codexFolders)
-        => (_claudeFolders, _codexFolders) = (claudeFolders, codexFolders);
+    /// <summary>The sums at the time of the last save; the days since then are read from the logs again.</summary>
+    private sealed record History(DateOnly SavedOn, IReadOnlyList<UsageRow>? ClaudeCode, IReadOnlyList<UsageRow>? Codex);
+
+    /// <summary>Without <paramref name="historyPath"/> only the days still in the logs are known.</summary>
+    public CloudTokenReader(IReadOnlyList<string> claudeFolders, IReadOnlyList<string> codexFolders, string? historyPath = null)
+    {
+        (_claudeFolders, _codexFolders, _historyPath) = (claudeFolders, codexFolders, historyPath);
+        try { _history = File.Exists(historyPath) ? JsonSerializer.Deserialize<History>(File.ReadAllText(historyPath)) : null; }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException) { /* the logs are read in full again */ }
+    }
+
+    public static string HistoryPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "log-token-history.json");
 
     /// <summary>Uses the folders of the current user, or those set by CLAUDE_CONFIG_DIR and CODEX_HOME.</summary>
     public static CloudTokenReader ForCurrentUser()
@@ -53,22 +66,52 @@ public sealed class CloudTokenReader
             string.IsNullOrWhiteSpace(claude)
                 ? new[] { Path.Combine(home, ".claude", "projects"), Path.Combine(home, ".config", "claude", "projects") }
                 : new[] { Path.Combine(claude, "projects") },
-            new[] { Path.Combine(codex, "sessions"), Path.Combine(codex, "archived_sessions") });
+            new[] { Path.Combine(codex, "sessions"), Path.Combine(codex, "archived_sessions") }, HistoryPath);
     }
 
     /// <summary>Reads what was appended since the last scan and returns the rows up to the local day of <paramref name="now"/>.</summary>
     public CloudTokens Scan(DateTimeOffset now)
     {
         var today = DateOnly.FromDateTime(now.LocalDateTime);
-        var first = UsageTable.Earliest(today);
+        var first = UsageTable.Beginning;
+        if (_history is not null)
+        {
+            first = UsageTable.First(UsageRange.LastMonth, today);
+            if (_history.SavedOn.AddDays(-1) < first) first = _history.SavedOn.AddDays(-1);
+        }
         if (first < _first) Clear(); // the clock was set back: older lines were skipped
         _first = first;
         var claude = ReadNew(_claudeFolders, _claudeFiles, now, ReadClaude);
         var codex = ReadNew(_codexFolders, _codexFiles, now, ReadCodex);
         foreach (var old in _claudeAnswers.Where(a => a.Value.Day < first).Select(a => a.Key).ToList()) _claudeAnswers.Remove(old);
-        return new CloudTokens(
-            claude ? Merge(_claudeAnswers.Values, first, today) : null,
-            codex ? Merge(_codexFiles.Values.SelectMany(f => f.Usage.Select(u => new UsageRow(u.Key.Day, f.Project, u.Key.Model, u.Value))), first, today) : null);
+        var tokens = new CloudTokens(
+            WithHistory(claude ? Merge(_claudeAnswers.Values, first, today) : null, _history?.ClaudeCode, today),
+            WithHistory(codex ? Merge(_codexFiles.Values.SelectMany(f => f.Usage.Select(u => new UsageRow(u.Key.Day, f.Project, u.Key.Model, u.Value))), first, today) : null, _history?.Codex, today));
+        if (_historyPath is not null && _history?.SavedOn != today) Save(new History(today, tokens.ClaudeCode, tokens.Codex));
+        return tokens;
+    }
+
+    /// <summary>A day counts as a whole from the side that knows more of it, because logs disappear one by one.</summary>
+    private static IReadOnlyList<UsageRow>? WithHistory(List<UsageRow>? read, IReadOnlyList<UsageRow>? kept, DateOnly today)
+    {
+        if (kept is null || kept.Count == 0) return read;
+        static long Size(IEnumerable<UsageRow> rows) => UsageTable.Sum(rows) is var sum ? sum.Total + sum.CacheRead : 0;
+        var days = (read ?? new()).ToLookup(r => r.Day);
+        var old = kept.Where(r => r.Day <= today).ToLookup(r => r.Day);
+        return days.Select(d => d.Key).Union(old.Select(d => d.Key)).Order()
+            .SelectMany(day => Size(days[day]) >= Size(old[day]) ? days[day] : old[day]).ToList();
+    }
+
+    private void Save(History history)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_historyPath)!);
+            File.WriteAllText(_historyPath + ".tmp", JsonSerializer.Serialize(history));
+            File.Move(_historyPath + ".tmp", _historyPath!, overwrite: true);
+            _history = history;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the next scan tries again */ }
     }
 
     private void Clear()

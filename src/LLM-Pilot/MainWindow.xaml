@@ -551,7 +551,9 @@
                         <DockPanel Margin="{StaticResource CardGapTight}" LastChildFill="False">
                             <Button x:Name="UsageTodayButton" Content="Today" Tag="Today" Click="UsageRange_Click"/>
                             <Button x:Name="UsageWeekButton" Content="7 days" Tag="Week" Click="UsageRange_Click"/>
-                            <Button x:Name="UsageMonthButton" Content="Month" Tag="Month" Click="UsageRange_Click"/>
+                            <Button x:Name="UsageMonthButton" Content="Current month" Tag="Month" Click="UsageRange_Click"/>
+                            <Button x:Name="UsageLastMonthButton" Content="Last month" Tag="LastMonth" Click="UsageRange_Click"/>
+                            <Button x:Name="UsageAllButton" Content="All time" Tag="All" Click="UsageRange_Click"/>
                             <Button x:Name="UsageByDayButton" DockPanel.Dock="Right" Content="Day" Tag="Day" Margin="0" Click="UsageGrouping_Click"/>
                             <Button x:Name="UsageByModelButton" DockPanel.Dock="Right" Content="Model" Tag="Model" Click="UsageGrouping_Click"/>
                             <Button x:Name="UsageByProgramButton" DockPanel.Dock="Right" Content="Program" Tag="Program" Click="UsageGrouping_Click"/>

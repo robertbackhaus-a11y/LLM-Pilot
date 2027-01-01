@@ -98,17 +98,12 @@ public sealed class LocalTokenLog
         }
     }
 
-    /// <summary>Drops expired days and writes the file atomically.</summary>
-    public void Save(int retentionDays, DateTimeOffset now, string? path = null)
+    /// <summary>Writes the file atomically. All days are kept; a year needs about 100 KB.</summary>
+    public void Save(string? path = null)
     {
         path ??= DefaultPath;
         string json;
-        lock (_gate)
-        {
-            var oldest = Key(now.AddDays(-retentionDays));
-            foreach (var day in _days.Keys.Where(d => string.CompareOrdinal(d, oldest) < 0).ToList()) _days.Remove(day);
-            json = JsonSerializer.Serialize(_days);
-        }
+        lock (_gate) json = JsonSerializer.Serialize(_days);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, json);

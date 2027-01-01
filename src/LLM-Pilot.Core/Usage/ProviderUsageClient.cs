@@ -9,9 +9,10 @@ public enum UsageProvider { Anthropic, OpenAi }
 
 /// <summary>
 /// Usage billed by a provider. Days are UTC days, as on the provider's invoice. <see cref="DataUntil"/> is the time
-/// up to which the provider says its figures are complete; null when it does not say.
+/// up to which the provider says its figures are complete; null when it does not say. The rows have no gap from
+/// <see cref="Since"/> on.
 /// </summary>
-public sealed record ProviderUsage(IReadOnlyList<UsageRow> Rows, DateTimeOffset FetchedAt, DateTimeOffset? DataUntil);
+public sealed record ProviderUsage(IReadOnlyList<UsageRow> Rows, DateTimeOffset FetchedAt, DateTimeOffset? DataUntil, DateOnly? Since = null);
 
 /// <summary>Carries a short text that can be shown and translated, never a part of the key or of the answer.</summary>
 public sealed class ProviderUsageException(string message) : Exception(message);
@@ -23,6 +24,8 @@ public sealed class ProviderUsageException(string message) : Exception(message);
 public abstract class ProviderUsageClient : IDisposable
 {
     private const int MaxPages = 100;
+    /// <summary>The most days one request covers.</summary>
+    internal const int MaxDays = 31;
     private readonly HttpClient _http;
     /// <summary>Names of API keys by id. An id without a known name is its own name, so it is asked for only once.</summary>
     protected readonly Dictionary<string, string> KeyNames = new(StringComparer.Ordinal);
@@ -48,10 +51,26 @@ public abstract class ProviderUsageClient : IDisposable
         return provider == UsageProvider.Anthropic ? new AnthropicUsageClient(key, handler) : new OpenAiUsageClient(key, handler);
     }
 
-    /// <summary>Usage per UTC day from <paramref name="first"/> until now. Throws <see cref="ProviderUsageException"/>.</summary>
-    public async Task<ProviderUsage> ReadAsync(DateOnly first, DateTimeOffset now, CancellationToken ct = default)
+    /// <summary>
+    /// Usage per UTC day from <paramref name="first"/> until the day before <paramref name="end"/>, by default until now.
+    /// Throws <see cref="ProviderUsageException"/>.
+    /// </summary>
+    public async Task<ProviderUsage> ReadAsync(DateOnly first, DateTimeOffset now, DateOnly? end = null, CancellationToken ct = default)
     {
-        try { return await FetchAsync(first, now, ct).ConfigureAwait(false); }
+        try
+        {
+            var rows = new List<UsageRow>();
+            DateTimeOffset? until = null;
+            // Backwards, so the newest request is never for the running day alone.
+            for (var to = end ?? UtcDay(now).AddDays(1); to > first; to = to.AddDays(-MaxDays))
+            {
+                var from = to.AddDays(-MaxDays) is var start && start > first ? start : first;
+                var part = await FetchAsync(from, to, now, ct).ConfigureAwait(false);
+                rows.InsertRange(0, part.Rows.Where(r => r.Day >= from && r.Day < to));
+                until ??= part.DataUntil;
+            }
+            return new ProviderUsage(Named(rows), now, until, first);
+        }
         catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             throw new ProviderUsageException("not reachable");
@@ -62,7 +81,20 @@ public abstract class ProviderUsageClient : IDisposable
         }
     }
 
-    protected abstract Task<ProviderUsage> FetchAsync(DateOnly first, DateTimeOffset now, CancellationToken ct);
+    /// <summary>Reads at most <see cref="MaxDays"/> days; <paramref name="end"/> is exclusive. The rows only need the id of the key.</summary>
+    protected abstract Task<ProviderUsage> FetchAsync(DateOnly first, DateOnly end, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>First day the provider still has figures for.</summary>
+    public virtual DateOnly Oldest(DateOnly today) => today.AddDays(-364);
+
+    /// <summary>Gives the rows the current names of their keys. Different keys with the same name stay apart.</summary>
+    public IReadOnlyList<UsageRow> Named(IReadOnlyList<UsageRow> rows)
+    {
+        var ambiguous = rows.Select(r => r.Key).Distinct().Where(KeyNames.ContainsKey).GroupBy(k => KeyNames[k])
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        return rows.Select(r => !KeyNames.TryGetValue(r.Key, out var name) ? r
+            : r with { Program = ambiguous.Contains(name) && r.Key.Length > 4 ? $"{name} (…{r.Key[^4..]})" : name }).ToList();
+    }
 
     /// <summary>Follows "next_page" and hands over every element of "data". Returns the first page.</summary>
     protected async Task<JsonElement> PagesAsync(string url, Action<JsonElement> read, CancellationToken ct)
@@ -127,17 +159,10 @@ public abstract class ProviderUsageClient : IDisposable
             _rows[(day, key ?? "", model ?? "")] = (row.Tokens, (row.Cost ?? 0) + cost, currency.ToUpperInvariant());
         }
 
-        public IReadOnlyList<UsageRow> Rows(IReadOnlyDictionary<string, string> names)
-        {
-            // Different keys may have the same name; they stay apart.
-            var ambiguous = Keys.GroupBy(Name).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
-            return _rows.Where(r => r.Value.Tokens != default || r.Value.Cost is not (null or 0))
-                .Select(r => new UsageRow(r.Key.Day, Label(r.Key.Key), r.Key.Model, r.Value.Tokens, r.Value.Cost, r.Value.Currency))
+        public IReadOnlyList<UsageRow> Rows()
+            => _rows.Where(r => r.Value.Tokens != default || r.Value.Cost is not (null or 0))
+                .Select(r => new UsageRow(r.Key.Day, r.Key.Key, r.Key.Model, r.Value.Tokens, r.Value.Cost, r.Value.Currency, r.Key.Key))
                 .OrderBy(r => r.Day).ToList();
-
-            string Name(string id) => names.TryGetValue(id, out var name) ? name : id;
-            string Label(string id) => id.Length > 4 && ambiguous.Contains(Name(id)) ? $"{Name(id)} (…{id[^4..]})" : Name(id);
-        }
     }
 
     protected static DateOnly UtcDay(DateTimeOffset time) => DateOnly.FromDateTime(time.UtcDateTime);
@@ -170,15 +195,18 @@ public sealed class AnthropicUsageClient : ProviderUsageClient
         Headers.Add("anthropic-beta", "analytics-usage-cost-2026-08-24");
     }
 
-    protected override async Task<ProviderUsage> FetchAsync(DateOnly first, DateTimeOffset now, CancellationToken ct)
+    /// <summary>The API has no figures before 2026 and none older than 365 days.</summary>
+    public override DateOnly Oldest(DateOnly today) => base.Oldest(today) is var day && day > new DateOnly(2026, 1, 1) ? day : new DateOnly(2026, 1, 1);
+
+    protected override async Task<ProviderUsage> FetchAsync(DateOnly first, DateOnly end, DateTimeOffset now, CancellationToken ct)
     {
-        // The end is exclusive, so the running day is included.
-        try { return await FetchAsync(first, UtcDay(now).AddDays(1), now, ct).ConfigureAwait(false); }
+        var today = UtcDay(now);
+        try { return await ReadRangeAsync(first, end, now, ct).ConfigureAwait(false); }
         // The documentation does not say whether an end in the future is allowed.
-        catch (ProviderUsageException ex) when (ex.Message == "HTTP 400" && first < UtcDay(now)) { return await FetchAsync(first, UtcDay(now), now, ct).ConfigureAwait(false); }
+        catch (ProviderUsageException ex) when (ex.Message == "HTTP 400" && end > today && first < today) { return await ReadRangeAsync(first, today, now, ct).ConfigureAwait(false); }
     }
 
-    private async Task<ProviderUsage> FetchAsync(DateOnly first, DateOnly end, DateTimeOffset now, CancellationToken ct)
+    private async Task<ProviderUsage> ReadRangeAsync(DateOnly first, DateOnly end, DateTimeOffset now, CancellationToken ct)
     {
         var collector = new Collector();
         var range = $"?starting_at={first:yyyy-MM-dd}T00:00:00Z&ending_at={end:yyyy-MM-dd}T00:00:00Z"
@@ -205,7 +233,7 @@ public sealed class AnthropicUsageClient : ProviderUsageClient
             foreach (var key in collector.Keys) KeyNames.TryAdd(key, key);
         }
         DateTimeOffset? until = start.TryGetProperty("data_refreshed_at", out var at) && at.ValueKind == JsonValueKind.String ? at.GetDateTimeOffset() : null;
-        return new ProviderUsage(collector.Rows(KeyNames), now, until);
+        return new ProviderUsage(collector.Rows(), now, until);
     }
 
     private static DateOnly Day(JsonElement row) => UtcDay(row.GetProperty("starting_at").GetDateTimeOffset());
@@ -219,11 +247,13 @@ public sealed class OpenAiUsageClient : ProviderUsageClient
     internal OpenAiUsageClient(string key, HttpMessageHandler? handler) : base("https://api.openai.com/v1/organization/", handler)
         => Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
-    protected override async Task<ProviderUsage> FetchAsync(DateOnly first, DateTimeOffset now, CancellationToken ct)
+    protected override async Task<ProviderUsage> FetchAsync(DateOnly first, DateOnly end, DateTimeOffset now, CancellationToken ct)
     {
         var collector = new Collector();
         var projectOfKey = new Dictionary<string, string>(StringComparer.Ordinal);
-        var range = $"?start_time={new DateTimeOffset(first, TimeOnly.MinValue, TimeSpan.Zero).ToUnixTimeSeconds()}&bucket_width=1d&limit=31&group_by=project_id&group_by=api_key_id";
+        static long Start(DateOnly day) => new DateTimeOffset(day, TimeOnly.MinValue, TimeSpan.Zero).ToUnixTimeSeconds();
+        // Without an end the range reaches until now.
+        var range = $"?start_time={Start(first)}" + (end > UtcDay(now) ? "" : $"&end_time={Start(end)}") + "&bucket_width=1d&limit=31&group_by=project_id&group_by=api_key_id";
 
         string Key(JsonElement result)
         {
@@ -264,7 +294,7 @@ public sealed class OpenAiUsageClient : ProviderUsageClient
             catch (ProviderUsageException) { /* e.g. an archived project; the figures are worth showing without names */ }
         }
         foreach (var key in collector.Keys) KeyNames.TryAdd(key, key);
-        return new ProviderUsage(collector.Rows(KeyNames), now, null);
+        return new ProviderUsage(collector.Rows(), now, null);
     }
 
     private static DateOnly Day(JsonElement bucket) => UtcDay(DateTimeOffset.FromUnixTimeSeconds(bucket.GetProperty("start_time").GetInt64()));

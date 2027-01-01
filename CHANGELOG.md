@@ -7,15 +7,20 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 
 ### Added
 - **Tokens and costs by source**: "Energy & Costs" has the tabs Energy, Local, Anthropic and OpenAI. The last three split the
-  tokens by program, model or day, for today, 7 days or the month. A click on a line shows its details.
+  tokens by program, model or day, for today, 7 days, the current month, the last month or all recorded months. A click on a line shows its details.
 - **Usage billed by Anthropic and OpenAI** per API key and model, with costs in USD. It is off until an admin key is entered
   in the settings. The key is stored encrypted for the Windows user and is only sent to its provider.
 - The tokens of Claude Code and Codex are split by project folder and model, those of the local models by backend and model.
   Worktrees of Claude Code count for the project they were made from.
+- **All recorded months** in one table. Anthropic and OpenAI are asked once for up to a year back, and the logs of Claude Code
+  and Codex are read in full once. The sums per day then stay on this computer, even when a provider or Claude Code deletes
+  its own.
 
 ### Changed
 - The overview shows one tile each for the local models, Anthropic and OpenAI. Plan and API usage are added up there; a
   program that uses an API key can be marked in the settings so that it is not counted twice.
+
+- The tokens of the local models are kept permanently instead of for 90 days.
 
 ### Known limits
 - The providers only know API keys: two programs with the same key are one line.

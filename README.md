@@ -204,7 +204,7 @@ The native WPF charts use an internal `Polyline` control rather than an external
 
 Inference analytics are based on requests initiated by LLM-PILOT (`POST /api/generate` for Ollama, `POST /v1/chat/completions` for Basalt). External client requests are not intercepted.
 
-The overview shows the tokens of today for the local models, Anthropic and OpenAI. "Energy & Costs" splits them up in the tabs "Local", "Anthropic" and "OpenAI": by program, model or day, for today, 7 days or the month.
+The overview shows the tokens of today for the local models, Anthropic and OpenAI. "Energy & Costs" splits them up in the tabs "Local", "Anthropic" and "OpenAI": by program, model or day, for today, 7 days, the current month, the last month or all recorded months.
 
 - **Local models:** tokens per backend and model, for all programs, while LLM-PILOT is running. The backends do not report which program asked.
 - **Claude Code and Codex:** read from the session logs these programs keep on this computer (`.claude\projects` and `.codex\sessions` in the user folder), per project folder and model. Only the counters are read and nothing is sent. This can be switched off in the settings.

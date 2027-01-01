@@ -61,10 +61,10 @@ public sealed class UsageTests : IDisposable
         var day = new DateOnly(2027, 1, 19);
         Assert.Equal(new[]
         {
-            new UsageRow(day, "Editor (…1111)", "claude-a", new TokenUsage(125, 30, 900), 12.345, "USD"), // cents; the same name twice
-            new UsageRow(day, "Editor (…2222)", "claude-a", new TokenUsage(7, 3)),
+            new UsageRow(day, "Editor (…1111)", "claude-a", new TokenUsage(125, 30, 900), 12.345, "USD", "apikey_1111"), // cents; the same name twice
+            new UsageRow(day, "Editor (…2222)", "claude-a", new TokenUsage(7, 3), Key: "apikey_2222"),
             new UsageRow(day, "", "claude-a", new TokenUsage(1, 1)),
-            new UsageRow(day, "Editor (…1111)", "", default, 0.5, "USD"), // e.g. a web search
+            new UsageRow(day, "Editor (…1111)", "", default, 0.5, "USD", "apikey_1111"), // e.g. a web search
         }, usage.Rows);
         Assert.Equal(new DateTimeOffset(2027, 1, 20, 8, 0, 0, TimeSpan.Zero), usage.DataUntil);
         Assert.All(server.Requests, r =>
@@ -97,7 +97,7 @@ public sealed class UsageTests : IDisposable
             ("/v1/organization/projects/proj_1/api_keys", """{"data":[{"id":"key_1","name":"Script"}],"has_more":false,"last_id":"key_1"}"""));
         using var client = ProviderUsageClient.Create(UsageProvider.OpenAi, "sk-admin-x", server);
         var row = Assert.Single((await client.ReadAsync(First, Now)).Rows);
-        Assert.Equal(new UsageRow(new DateOnly(2027, 1, 19), "Script · Home", "gpt-a", new TokenUsage(600, 50, 400), 0.75, "USD"), row);
+        Assert.Equal(new UsageRow(new DateOnly(2027, 1, 19), "Script · Home", "gpt-a", new TokenUsage(600, 50, 400), 0.75, "USD", "key_1"), row);
         Assert.All(server.Requests, r => Assert.Equal("Bearer sk-admin-x", r.Headers.Authorization!.ToString()));
         Assert.Contains("start_time=1798761600&", server.Requests[0].RequestUri!.Query);
     }
@@ -162,6 +162,71 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("2027-01-20=22 -A=22 2027-01-19=1001 -A=11 -B=990", Text(UsageTable.Build(rows, UsageGrouping.Day)));
         Assert.Equal(3, UsageTable.Costs(rows)["USD"]);
         Assert.Empty(UsageTable.Costs(rows[2..]));
+    }
+
+    /// <summary>Has one row on the first day of every request and can refuse requests for older days.</summary>
+    private sealed class Months : HttpMessageHandler
+    {
+        public readonly List<(DateOnly First, DateOnly End)> Asked = new();
+        public DateOnly RefuseBefore;
+        public string Name = "Editor";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var url = request.RequestUri!;
+            var (status, body) = (HttpStatusCode.OK, """{"data":[],"has_more":false}""");
+            if (url.AbsolutePath.EndsWith("/api_keys")) body = $$"""{"data":[{"id":"apikey_1111","name":"{{Name}}"}],"has_more":false}""";
+            else if (url.AbsolutePath.EndsWith("/usage"))
+            {
+                DateOnly Day(string name) => DateOnly.Parse(url.Query.Split(name + "=")[1][..10]);
+                var first = Day("starting_at");
+                if (first < RefuseBefore) status = HttpStatusCode.TooManyRequests;
+                else Asked.Add((first, Day("ending_at")));
+                body = $$"""{"data":[{{Row("\"apikey_1111\"", "\"claude-a\"", "usage", """{"uncached_input_tokens":1}""", $"{first:yyyy-MM-dd}")}}],"has_more":false}""";
+            }
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        }
+    }
+
+    [Fact]
+    public async Task Older_months_are_read_once_and_kept()
+    {
+        var path = Path.Combine(_root, "months.json");
+        ProviderUsageMonitor Monitor(Months server) => new(UsageProvider.Anthropic, ProviderUsageClient.Create(UsageProvider.Anthropic, "k", server), path);
+        var server = new Months { RefuseBefore = new DateOnly(2026, 9, 1) };
+        using (var monitor = Monitor(server))
+        {
+            await monitor.RefreshAsync(Now);
+            Assert.Null(monitor.Error); // the current figures are there
+            Assert.False(monitor.HistoryComplete(Now));
+            server.RefuseBefore = default;
+            await monitor.RefreshAsync(Now.AddMinutes(20));
+            Assert.True(monitor.HistoryComplete(Now));
+            Assert.Equal(new DateOnly(2026, 1, 21), monitor.Latest!.Since);
+            // Without a gap, without an overlap and never too long.
+            var asked = server.Asked.Where(a => a.First != First).OrderBy(a => a.First).ToList();
+            Assert.All(server.Asked, a => Assert.InRange(a.End.DayNumber - a.First.DayNumber, 1, 31));
+            Assert.Equal(asked.Skip(1).Select(a => a.First), asked.SkipLast(1).Select(a => a.End));
+        }
+        server = new Months { Name = "Renamed" };
+        using var later = Monitor(server);
+        var months = Now.AddDays(70);
+        await later.RefreshAsync(months);
+        Assert.Equal(new DateOnly(2027, 1, 18), server.Asked.Min(a => a.First)); // from the last known day on
+        Assert.Equal(new DateOnly(2026, 1, 21), later.Latest!.Since);
+        Assert.Equal(new DateOnly(2026, 1, 21), later.Latest!.Rows[0].Day); // the provider no longer has it
+        Assert.All(later.Latest.Rows, r => Assert.Equal("Renamed", r.Program));
+    }
+
+    [Fact]
+    public void Months_are_ranges_and_groups()
+    {
+        var today = new DateOnly(2027, 1, 1);
+        Assert.Equal((new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)), (UsageTable.First(UsageRange.LastMonth, today), UsageTable.Last(UsageRange.LastMonth, today)));
+        Assert.Equal((today, today), (UsageTable.First(UsageRange.Month, today), UsageTable.Last(UsageRange.Month, today)));
+        var rows = new[] { -40, -2, -1, 0 }.Select(d => new UsageRow(today.AddDays(d), "A", "x", new TokenUsage(1, 0)));
+        Assert.Equal(new[] { ("2027-01", 1L), ("2026-12", 2L), ("2026-11", 1L) },
+            UsageTable.Build(rows, UsageGrouping.Month).Where(l => l.Parent is null).Select(l => (l.Name, l.Tokens.Total)));
     }
 
     [Theory]

@@ -115,6 +115,7 @@ try {
     [Windows.Forms.SendKeys]::SendWait(' ')
     Start-Sleep -Seconds 2
     Save 'usage-anthropic'
+    Press 'UsageAllButton'; Save 'usage-months'; Press 'UsageWeekButton'
     Press 'UsageOpenAiButton'; Save 'usage-openai'
     Press 'UsageEnergyButton'
     Press 'BackendsButton'

@@ -863,6 +863,12 @@ steht in `basalt_config.json`; `num_ctx` des Benchmarks wird nicht gesendet.
 - Abgefragt wird höchstens alle 15 Minuten, auf Klick auf „Aktualisieren“ höchstens jede Minute, und nur, solange die
   Übersicht oder „Energie & Kosten“ sichtbar ist. Der letzte Stand liegt ohne Schlüssel in
   `%APPDATA%\LLM-Pilot\usage-anthropic.json` und `usage-openai.json`.
+- „Gesamt“: Ältere Monate werden einmal in Abschnitten von höchstens 31 Tagen gelesen, bis zu 365 Tage zurück (Anthropic
+  nicht vor dem 01.01.2026), und bleiben danach in diesen Dateien. Der letzte Monat wird einmal am Tag neu gelesen, weil sich
+  Werte nachträglich ändern können. Schlägt ein Abschnitt fehl, folgt er mit der nächsten Abfrage; die Ansicht nennt den
+  ersten lückenlosen Tag.
+- Claude Code löscht alte Protokolle. Die Tagessummen aus den Protokollen bleiben deshalb in `log-token-history.json`
+  (Projektordner, Modell, Zähler, kein Text). Je Tag gilt die Seite mit der größeren Summe.
 - OpenAI: Nur die Tokens der Textmodelle (`completions`) sind enthalten. Kosten anderer Dienste erscheinen ohne Tokens.
 
 ## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen

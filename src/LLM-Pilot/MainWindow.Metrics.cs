@@ -36,7 +36,7 @@ public partial class MainWindow
         if (!_config.MetricHistoryEnabled) return;
         try { _metricLog.Save(_config.MetricHistoryRetentionDays, DateTimeOffset.Now); }
         catch { /* never break monitoring or shutdown over persistence */ }
-        try { _localTokens.Save(_config.MetricHistoryRetentionDays, DateTimeOffset.Now); }
+        try { _localTokens.Save(); }
         catch { /* as above */ }
     }
 

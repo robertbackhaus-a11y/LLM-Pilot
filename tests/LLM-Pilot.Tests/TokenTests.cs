@@ -72,7 +72,7 @@ public sealed class TokenTests : IDisposable
         Assert.Equal(12, On(reader.Scan(Now).ClaudeCode)!.Value.Output);
         Assert.Equal(12, On(reader.Scan(Now).ClaudeCode)!.Value.Output);
         Assert.Equal(0, On(reader.Scan(Now.AddDays(1)).ClaudeCode, Today.AddDays(1))!.Value.Output); // a new day starts at 0
-        Assert.Empty(reader.Scan(Now.AddDays(40)).ClaudeCode!); // and old days leave the window
+        Assert.Equal(12, On(reader.Scan(Now.AddDays(400)).ClaudeCode)!.Value.Output); // and old days stay
         Assert.Equal(12, On(reader.Scan(Now).ClaudeCode)!.Value.Output); // the clock was set back
     }
 
@@ -132,6 +132,32 @@ public sealed class TokenTests : IDisposable
         => Assert.Equal(project, CloudTokenReader.ProjectFolder(folder));
 
     [Fact]
+    public void Days_stay_known_after_their_logs_are_deleted()
+    {
+        var path = Path.Combine(_root, "history", "log-token-history.json");
+        CloudTokenReader Reader() => new(new[] { Claude }, new[] { Codex }, path);
+        var old = Now.AddDays(-100);
+        Append(Path.Combine(Claude, "a"), "old.jsonl", Answer("m1", 7, old));
+        Append(Path.Combine(Claude, "a"), "gone.jsonl", Answer("m2", 5, Now.AddDays(-3)));
+        Append(Path.Combine(Claude, "a"), "new.jsonl", Answer("m3", 3));
+        Assert.Equal(15, UsageTable.Sum(Reader().Scan(Now).ClaudeCode!).Output); // the first scan reads everything
+
+        File.Delete(Path.Combine(Claude, "a", "old.jsonl"));
+        File.Delete(Path.Combine(Claude, "a", "gone.jsonl"));
+        Append(Path.Combine(Claude, "a"), "new.jsonl", Answer("m4", 20));
+        var reader = Reader();
+        var rows = reader.Scan(Now).ClaudeCode!;
+        Assert.Equal(7, On(rows, DateOnly.FromDateTime(old.LocalDateTime))!.Value.Output);
+        Assert.Equal(5, On(rows, Today.AddDays(-3))!.Value.Output);
+        Assert.Equal(23, On(rows)!.Value.Output);
+
+        Append(Path.Combine(Claude, "a"), "new.jsonl", Answer("m5", 1, Now.AddDays(1)));
+        Assert.Equal(36, UsageTable.Sum(reader.Scan(Now.AddDays(1)).ClaudeCode!).Output);
+        File.WriteAllText(path, "{broken");
+        Assert.Equal(24, UsageTable.Sum(Reader().Scan(Now.AddDays(1)).ClaudeCode!).Output);
+    }
+
+    [Fact]
     public void Runner_observations_add_only_what_is_new()
     {
         var tracker = new RunnerActivityTracker();
@@ -150,22 +176,22 @@ public sealed class TokenTests : IDisposable
     }
 
     [Fact]
-    public void Local_tokens_survive_a_restart_and_expire()
+    public void Local_tokens_survive_a_restart()
     {
         var path = Path.Combine(_root, "token-history.json");
         var log = new LocalTokenLog();
         Assert.Null(log.Day(Now));
-        log.Add(1, 1, Now.AddDays(-10));
+        log.Add(1, 1, Now.AddDays(-400));
         log.Add(100, 20, Now);
-        log.Save(5, Now, path);
+        log.Save(path);
         var loaded = LocalTokenLog.Load(path);
         loaded.Add(1, 2, Now);
         Assert.Equal(new TokenUsage(101, 22), loaded.Day(Now));
-        Assert.Null(loaded.Day(Now.AddDays(-10)));
+        Assert.Equal(new TokenUsage(1, 1), loaded.Day(Now.AddDays(-400)));
         File.WriteAllText(path, $$$"""{"{{{Today:yyyy-MM-dd}}}":{"Input":100,"Output":20,"CacheRead":0,"Total":120}}"""); // written by 1.5.0
         loaded = LocalTokenLog.Load(path);
         loaded.Add(5, 1, Now, "Ollama", "qwen3:8b");
-        loaded.Save(5, Now, path);
+        loaded.Save(path);
         loaded = LocalTokenLog.Load(path);
         Assert.Equal(new TokenUsage(105, 21), loaded.Day(Now));
         Assert.Equal(new[] { new UsageRow(Today, "Ollama", "qwen3:8b", new TokenUsage(5, 1)), new UsageRow(Today, "", "", new TokenUsage(100, 20)) }, loaded.Rows());

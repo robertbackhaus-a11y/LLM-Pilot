@@ -139,13 +139,13 @@ function seed() {
     const daysBack = back => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, back ? 12 : 0, 1);
     const localDay = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, utcDay = back => new Date(now - back * day).toISOString().slice(0, 10);
     const tokenDays = {};
-    for (let back = 9; back > 0; back--) {
+    for (let back = 95; back > 0; back--) {
         const models = [['qwen3-coder:30b', 61000, 24000], ['mistral-small3.2:24b', 18000, 9000]].map(([Model, input, output]) =>
             ({ Backend: 'Ollama', Model, Input: Math.round(input * (0.5 + random())), Output: Math.round(output * (0.5 + random())) }));
         tokenDays[localDay(daysBack(back))] = { Input: models.reduce((s, m) => s + m.Input, 0), Output: models.reduce((s, m) => s + m.Output, 0), Models: models };
     }
     write('token-history.json', tokenDays);
-    const billed = (name, until, lines) => write(name, { FetchedAt: now.toISOString(), DataUntil: until, Rows: [...Array(7).keys()].flatMap(back => lines.map(([Program, Model, input, output, cached, cost]) => {
+    const billed = (name, until, lines) => write(name, { FetchedAt: now.toISOString(), DataUntil: until, Since: utcDay(364), Rows: [...Array(95).keys()].flatMap(back => lines.map(([Program, Model, input, output, cached, cost]) => {
         const share = (back ? 0.6 : 0.3) + random() * 0.5;
         return { Day: utcDay(back), Program, Model, Tokens: { Input: Math.round(input * share), Output: Math.round(output * share), CacheRead: Math.round(cached * share) }, Cost: cost * share, Currency: 'USD' };
     })) });
