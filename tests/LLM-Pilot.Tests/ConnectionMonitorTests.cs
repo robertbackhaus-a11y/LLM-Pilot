@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using LLM_Pilot.Core.Network;
 using LLM_Pilot.Core.Ollama;
@@ -93,15 +95,55 @@ public class ConnectionMonitorTests
         Assert.Equal(2, inactive.HiddenOwn); // own established + own CloseWait (own check wins)
         Assert.Equal(0, inactive.HiddenNonEstablished);
 
-        // Preset "All" ignores both switches.
-        var all = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.FromPreset(LLM_Pilot.Core.Models.ConnectionFilterPreset.All, showOwn: false, showNonEstablished: false));
+        var all = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.From(showOwn: true, showNonEstablished: true));
         Assert.Equal(5, all.Visible.Count);
         Assert.Equal(0, all.HiddenTotal);
+    }
 
-        // Preset ExternalEstablishedOnly behaves like the recommended default.
-        var external = ConnectionMonitor.ApplyFilter(rows, ConnectionFilterOptions.FromPreset(LLM_Pilot.Core.Models.ConnectionFilterPreset.ExternalEstablishedOnly, showOwn: true, showNonEstablished: true));
-        Assert.Equal(2, external.Visible.Count);
-        Assert.Equal(3, external.HiddenTotal);
+    private static TcpRow Tcp(string local, int localPort, string remote, int remotePort, TcpState state = TcpState.Established)
+        => new(state, IPAddress.Parse(local), localPort, IPAddress.Parse(remote), remotePort, 0);
+
+    [Fact]
+    public void Other_computers_are_listed_and_local_connections_only_once()
+    {
+        var rows = new[]
+        {
+            Tcp("0.0.0.0", 11434, "0.0.0.0", 0, TcpState.Listen),
+            Tcp("127.0.0.1", 50000, "127.0.0.1", 11434),         // client on this PC
+            Tcp("127.0.0.1", 11434, "127.0.0.1", 50000),         // the same connection, server end
+            Tcp("192.168.1.5", 50001, "192.168.1.5", 11434),     // the same over the LAN address
+            Tcp("192.168.1.5", 11434, "192.168.1.5", 50001),
+            Tcp("192.168.1.5", 11434, "192.168.1.7", 50002),     // another computer
+            Tcp("fe80::1", 11434, "fe80::2", 50003),             // another computer over IPv6
+            Tcp("192.168.1.5", 50004, "192.168.1.9", 443),       // something else
+        };
+
+        foreach (var endpoint in new[] { "http://127.0.0.1:11434", "http://localhost:11434", "http://" + Dns.GetHostName() + ":11434" })
+        {
+            var found = ConnectionMonitor.Select(rows, endpoint);
+            Assert.Equal(new[] { 11434, 11434, 50002, 50003 }, found.Select(c => c.RemotePort));
+            Assert.Equal(new[] { "192.168.1.7", "fe80::2" }, found.Where(c => c.Incoming).Select(c => c.RemoteAddress));
+        }
+        Assert.Equal("192.168.1.7", Assert.Single(ConnectionMonitor.Select(rows, "http://192.168.1.5:11434"), c => c.Incoming).RemoteAddress);
+        // The configured server runs elsewhere, so clients of a server on this PC are not its clients.
+        Assert.DoesNotContain(ConnectionMonitor.Select(rows, "http://192.168.1.20:11434"), c => c.Incoming);
+    }
+
+    /// <summary>Ollama on all addresses listens with one IPv6 socket; its IPv4 clients must still be found.</summary>
+    [Fact]
+    public void Windows_table_contains_the_server_end_of_an_ipv6_socket_with_an_ipv4_client()
+    {
+        using var listener = new TcpListener(IPAddress.IPv6Any, 0);
+        listener.Server.DualMode = true;
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        client.Connect(IPAddress.Loopback, port);
+        using var accepted = listener.AcceptTcpClient();
+
+        var clientPort = ((IPEndPoint)client.Client.LocalEndPoint!).Port;
+        Assert.Contains(TcpTableNative.ReadConnections(), r => r.LocalPort == port && r.RemotePort == clientPort
+            && r.Remote.Equals(IPAddress.Loopback) && r.State == TcpState.Established && r.Pid == Environment.ProcessId);
     }
 
     /// <summary>Config defaults must match the UX03 requirement: own connections off, non-established off.</summary>
@@ -111,7 +153,6 @@ public class ConnectionMonitorTests
         var config = new LLM_Pilot.Core.Models.AppConfig();
         Assert.False(config.ShowOwnConnections);
         Assert.False(config.ShowNonEstablishedConnections);
-        Assert.Equal(LLM_Pilot.Core.Models.ConnectionFilterPreset.Recommended, config.ConnectionFilter);
     }
 
     private static OllamaConnectionInfo Row(string state, string? processName, int remotePort) => new()

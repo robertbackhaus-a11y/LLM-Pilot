@@ -59,6 +59,7 @@ public sealed class EnergyHistoryEntry
     public List<EnergyPriceSegment> Segments { get; set; } = new();
 
     /// <summary>Segments of this entry, defaulting to the flat price/currency pair for legacy files.</summary>
+    [JsonIgnore]
     public IReadOnlyList<EnergyPriceSegment> PriceSegments =>
         Segments is { Count: > 0 } ? Segments : new[] { new EnergyPriceSegment(PricePerKwh, Currency, EnergyWh) };
 
@@ -66,9 +67,11 @@ public sealed class EnergyHistoryEntry
     /// Cost of this entry, always Wh * price of the matching segment / 1000, per currency. Never mixes
     /// two currencies into one number.
     /// </summary>
+    [JsonIgnore]
     public Dictionary<string, double> CostByCurrency => EnergyCostAggregator.CostByCurrency(this);
 
     /// <summary>Cost of this entry in its own currency: Wh * price / 1000.</summary>
+    [JsonIgnore]
     public double Cost => EnergyWh / 1000.0 * PricePerKwh;
 
     /// <summary>One price segment: the energy observed while a given price/currency was in force.</summary>
@@ -237,12 +240,16 @@ public static class EnergyHistoryStore
     }
 
     /// <summary>
-    /// Retention: drops entries whose period ended before <paramref name="cutoff"/>. Only entries that are
-    /// clearly older are removed; anything at or after the cutoff stays, and nothing is added or zeroed.
+    /// Retention: drops entries whose period ended more than <paramref name="retentionDays"/> days ago. The running
+    /// month always stays complete, because its costs and the budget warning are added up from its days.
     /// </summary>
-    public static int Prune(EnergyHistoryDocument document, DateTimeOffset cutoff)
+    public static int Prune(EnergyHistoryDocument document, DateTimeOffset now, int retentionDays)
     {
         if (document?.Entries is null) return 0;
+        var local = now.ToLocalTime();
+        DateTimeOffset month = new DateTime(local.Year, local.Month, 1);
+        var cutoff = now.AddDays(-retentionDays);
+        if (month < cutoff) cutoff = month;
         int before = document.Entries.Count;
         document.Entries.RemoveAll(e => e.End < cutoff);
         return before - document.Entries.Count;

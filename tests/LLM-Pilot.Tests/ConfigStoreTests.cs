@@ -29,7 +29,6 @@ public sealed class ConfigStoreTests : IDisposable
             DefaultKeepAliveSeconds = 900,
             ShowOwnConnections = true,
             ShowNonEstablishedConnections = true,
-            ConnectionFilter = ConnectionFilterPreset.ExternalEstablishedOnly,
             PowerPricePerKwh = 0.42,
             Currency = "CHF",
             ChartWindowMinutes = 15,
@@ -47,7 +46,6 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal(900, loaded!.DefaultKeepAliveSeconds);
         Assert.True(loaded.ShowOwnConnections);
         Assert.True(loaded.ShowNonEstablishedConnections);
-        Assert.Equal(ConnectionFilterPreset.ExternalEstablishedOnly, loaded.ConnectionFilter);
         Assert.Equal(2500, loaded.UpdateIntervalMs);
         Assert.Equal(9000, loaded.BackgroundUpdateIntervalMs);
         Assert.Equal(15, loaded.ChartWindowMinutes);
@@ -77,12 +75,31 @@ public sealed class ConfigStoreTests : IDisposable
 
         Assert.True(sanitized.DefaultKeepAliveSeconds >= 0);
         Assert.True(sanitized.UpdateIntervalMs >= 100);
-        Assert.True(sanitized.BackgroundUpdateIntervalMs >= sanitized.UpdateIntervalMs);
+        Assert.Equal(10_000, sanitized.BackgroundUpdateIntervalMs); // longer ones switched the warnings off
         Assert.True(sanitized.ChartWindowMinutes >= 1);
         Assert.True(sanitized.PowerPricePerKwh >= 0);
         Assert.False(string.IsNullOrWhiteSpace(sanitized.Currency));
         Assert.False(string.IsNullOrWhiteSpace(sanitized.OllamaEndpoint));
         Assert.Equal("en", sanitized.Language);
+    }
+
+    /// <summary>The list shows after the update what it showed before, and the old member is gone.</summary>
+    [Theory]
+    [InlineData("All", false, true)]
+    [InlineData("ExternalEstablishedOnly", true, false)]
+    [InlineData("Recommended", true, true)]
+    [InlineData("Recommended", false, false)]
+    public void The_former_filter_preset_moves_into_the_switches(string preset, bool switches, bool expected)
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "config.json");
+        var value = switches ? "true" : "false";
+        File.WriteAllText(path, $$"""{ "ConnectionFilter": "{{preset}}", "ShowOwnConnections": {{value}}, "ShowNonEstablishedConnections": {{value}} }""");
+
+        var loaded = ConfigStore.Load(path)!;
+        Assert.Equal((expected, expected), (loaded.ShowOwnConnections, loaded.ShowNonEstablishedConnections));
+        ConfigStore.Save(loaded, path);
+        Assert.DoesNotContain("ConnectionFilter", File.ReadAllText(path));
     }
 
     [Fact]
@@ -92,7 +109,6 @@ public sealed class ConfigStoreTests : IDisposable
 
         Assert.False(sanitized.ShowOwnConnections);
         Assert.False(sanitized.ShowNonEstablishedConnections);
-        Assert.Equal(ConnectionFilterPreset.Recommended, sanitized.ConnectionFilter);
         Assert.Equal(300, sanitized.DefaultKeepAliveSeconds);
     }
 }

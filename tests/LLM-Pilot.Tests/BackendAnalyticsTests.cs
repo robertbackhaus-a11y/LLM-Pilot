@@ -228,7 +228,6 @@ public class BackendAnalyticsTests
         Assert.Null(result.PromptEvalCachedCount);
         Assert.Null(result.ContextLength);
         Assert.Null(result.ContextTokenCount);
-        Assert.Null(result.ContextUsage.Fraction);
         Assert.Null(result.TtftSeconds);
         Assert.Null(sample.TtftSeconds);
         Assert.Null(sample.LoadSeconds);

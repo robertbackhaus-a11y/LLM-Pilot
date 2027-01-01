@@ -99,6 +99,7 @@ public sealed class ConnectionRow
     /// <summary>UX03: a TCP connection is not a running inference; it only proves an open socket.</summary>
     public string NoteText => _c.IsOwnProcess
         ? Strings.Get("own LLM-PILOT connection - not an inference")
+        : _c.Incoming ? Strings.Get("another computer uses this server - not a running inference")
         : Strings.Get("TCP connection only - not a running inference");
 }
 
@@ -215,7 +216,7 @@ public sealed class InferenceRow
     public string ContextWindowText => Fmt.Count(_contextWindow);
 
     /// <summary>IA03: utilisation = used/window, "n/a" whenever either basis is missing.</summary>
-    public string ContextUtilText => Fmt.Rate(_r.ContextUsage.Fraction);
+    public string ContextUtilText => Fmt.Rate(new ContextUsage(_r.ContextTokenCount, _contextWindow).Fraction);
 
     /// <summary>IA03: basis note for the row - which figures are measured and which are configuration.</summary>
     public string ContextBasisText => _r.ContextTokenCount is null

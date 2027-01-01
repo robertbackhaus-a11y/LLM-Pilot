@@ -11,9 +11,26 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - When the settings cannot be saved, the dialog stays open and says why.
 - An aborted benchmark keeps the measurements made so far, and a timeout only fails that one request.
 - An update no longer changes the autostart, and the settings show its real state.
+- Other computers that use a model server on this PC now appear in the connection list, also over IPv6.
+- A short energy history retention no longer lowers the costs of the running month; its days are always kept.
+- "1.5h" as keep-alive means one and a half hours on a German Windows as well, not 15. An unreadable time is reported
+  instead of becoming 5 minutes.
+- The energy chart no longer shows a gap after the end of daylight saving time.
+- A streamed answer that stalls ends with the time limit instead of blocking LLM-PILOT until a restart.
+- The context utilisation of own requests is shown; the column was always empty.
+- Backend addresses without "http://" get it added. Before, "pc1:11434" and "pc2:11434" shared one history.
+- Two Windows users signed in at the same time no longer interfere with each other when LLM-PILOT is started again.
+- Settings of a backend written by a newer version survive saving in an older one.
 - The CPU load is measured with `GetSystemTimes` instead of WMI, which skipped samples. The number of logical processors is right.
 
+### Changed
+- Both update intervals are limited to 10 seconds, longer ones are reduced to that. They silently switched off the
+  warnings.
+- The energy history file no longer contains calculated values and is smaller.
+
 ### Removed
+- The preset of the connection filter, which contradicted the two switches next to it. The switches take over what the
+  list showed before.
 - "Show status" in the tray menu, which opened the same window as "Open dashboard". A left click opens the dashboard.
 
 ## [1.6.0] - 2027-01-01

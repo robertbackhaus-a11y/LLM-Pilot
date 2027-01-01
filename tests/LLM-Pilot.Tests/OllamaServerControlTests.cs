@@ -210,13 +210,15 @@ public class OllamaServerControlTests
         new byte[] { 127, 0, 0, 1 }.CopyTo(v4, 4 + 4);
         new byte[] { 0x2C, 0xAA }.CopyTo(v4, 4 + 8);
         BitConverter.GetBytes(4711).CopyTo(v4, 4 + 20);
-        Assert.Equal((IPAddress.Loopback, 11434, 4711), Assert.Single(TcpTableNative.ParseListeners(v4, ipv6: false)));
+        var row = Assert.Single(TcpTableNative.ParseRows(v4, ipv6: false));
+        Assert.Equal((IPAddress.Loopback, 11434, 4711), (row.Local, row.LocalPort, row.Pid));
 
         var v6 = new byte[4 + 56];
         v6[0] = 1;
         new byte[] { 0x2C, 0xAA }.CopyTo(v6, 4 + 20);
         BitConverter.GetBytes(4712).CopyTo(v6, 4 + 52);
-        Assert.Equal((IPAddress.IPv6Any, 11434, 4712), Assert.Single(TcpTableNative.ParseListeners(v6, ipv6: true)));
+        row = Assert.Single(TcpTableNative.ParseRows(v6, ipv6: true));
+        Assert.Equal((IPAddress.IPv6Any, 11434, 4712), (row.Local, row.LocalPort, row.Pid));
     }
 
     [Theory]

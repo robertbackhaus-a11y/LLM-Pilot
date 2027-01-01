@@ -37,7 +37,7 @@ public sealed record InferenceResult
 
     /// <summary>
     /// IA03: kept for completeness - <c>/api/generate</c> of Ollama 0.40.21 delivers no <c>context_length</c>
-    /// field, so this stays null; the configured window is <see cref="ContextWindowTokens"/>.
+    /// field, so this stays null; the configured window comes from <c>/api/ps</c>.
     /// </summary>
     public long? ContextLength { get; init; }
 
@@ -47,15 +47,6 @@ public sealed record InferenceResult
     /// it is never filled from the configured context window.
     /// </summary>
     public long? ContextTokenCount { get; init; }
-
-    /// <summary>
-    /// IA03: configured context window of the model (from <c>/api/ps</c> <c>context_length</c>). This is a
-    /// configuration figure, never a measurement of usage; null when the model is not listed as loaded.
-    /// </summary>
-    public long? ContextWindowTokens { get; init; }
-
-    /// <summary>IA03: used/window pair for display; both bases may be unknown independently.</summary>
-    public ContextUsage ContextUsage => new(ContextTokenCount, ContextWindowTokens);
 
     /// <summary>IA04: when this request was recorded (local time), used as the reference period.</summary>
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;

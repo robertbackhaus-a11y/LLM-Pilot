@@ -99,11 +99,34 @@ public sealed class EnergyHistoryStoreTests : IDisposable
         EnergyHistoryStore.Observe(doc, DayEntry("2025-05-01", At("2025-05-01T00:00:00"), At("2025-05-01T01:00:00"), 6.0), At("2025-05-01T01:00:00"));
         EnergyHistoryStore.Observe(doc, DayEntry("2025-06-01", At("2025-06-01T00:00:00"), At("2025-06-01T01:00:00"), 7.0), At("2025-06-01T01:00:00"));
 
-        int removed = EnergyHistoryStore.Prune(doc, At("2025-04-15T00:00:00"));
+        int removed = EnergyHistoryStore.Prune(doc, At("2025-06-04T00:00:00"), 50);
 
         Assert.Equal(1, removed);
         var keys = EnergyHistoryStore.Select(doc, EnergyPeriod.Day).Select(e => e.Key).ToArray();
         Assert.Equal(new[] { "2025-05-01", "2025-06-01" }, keys);
+    }
+
+    /// <summary>The month's costs and the budget warning add up its days.</summary>
+    [Fact]
+    public void A_short_retention_keeps_the_running_month()
+    {
+        var doc = new EnergyHistoryDocument();
+        foreach (var day in new[] { "2025-05-30", "2025-06-01", "2025-06-15", "2025-06-27" })
+            EnergyHistoryStore.Observe(doc, DayEntry(day, At(day + "T00:00:00"), At(day + "T01:00:00"), 5.0), At(day + "T01:00:00"));
+
+        Assert.Equal(1, EnergyHistoryStore.Prune(doc, At("2025-06-28T12:00:00"), 7));
+        Assert.Equal(new[] { "2025-06-01", "2025-06-15", "2025-06-27" }, EnergyHistoryStore.Select(doc, EnergyPeriod.Day).Select(e => e.Key));
+    }
+
+    [Fact]
+    public void The_file_holds_no_calculated_values()
+    {
+        var doc = new EnergyHistoryDocument { Entries = { DayEntry("2025-06-01", At("2025-06-01T00:00:00"), At("2025-06-01T01:00:00"), 5.0) } };
+        EnergyHistoryStore.Save(doc, Path0);
+        var json = File.ReadAllText(Path0);
+        Assert.DoesNotContain("PriceSegments", json);
+        Assert.DoesNotContain("\"Cost", json);
+        Assert.Equal(5.0, EnergyHistoryStore.Load(Path0).Entries.Single().EnergyWh);
     }
 
     [Fact]

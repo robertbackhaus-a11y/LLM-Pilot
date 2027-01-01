@@ -45,7 +45,7 @@ public sealed partial class OllamaClient : Backends.IModelServerClient
     /// <summary>Normalised endpoint, no trailing slash.</summary>
     public string Endpoint => _endpoint;
 
-    private static string Normalize(string endpoint)
+    internal static string Normalize(string endpoint)
     {
         var e = (endpoint ?? "").Trim().TrimEnd('/');
         if (e.Length == 0) e = "http://127.0.0.1:11434";
@@ -338,10 +338,13 @@ public sealed partial class OllamaClient : Backends.IModelServerClient
             // ResponseHeadersRead keeps the body unbuffered so chunks are parsed as they arrive.
             using var request = new HttpRequestMessage(HttpMethod.Post, _endpoint + "/api/generate") { Content = content };
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            // The client timeout ends with the headers; from here on it applies to the wait for each part.
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            idle.CancelAfter(_http.Timeout);
             if (!response.IsSuccessStatusCode)
             {
                 sw.Stop();
-                var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var body = await response.Content.ReadAsStringAsync(idle.Token).ConfigureAwait(false);
                 return new OllamaGenerateResult
                 {
                     Success = false,
@@ -355,8 +358,9 @@ public sealed partial class OllamaClient : Backends.IModelServerClient
             await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             string? line;
-            while ((line = await reader.ReadLineAsync(ct).ConfigureAwait(false)) is not null)
+            while ((line = await reader.ReadLineAsync(idle.Token).ConfigureAwait(false)) is not null)
             {
+                idle.CancelAfter(_http.Timeout);
                 if (line.Length == 0) continue;
                 using var doc = JsonDocument.Parse(line);
                 var root = doc.RootElement;
@@ -462,7 +466,7 @@ public sealed partial class OllamaClient : Backends.IModelServerClient
 
     internal static string Describe(Exception ex) => ex switch
     {
-        TaskCanceledException => "Request timed out / cancelled",
+        OperationCanceledException => "Request timed out / cancelled",
         HttpRequestException hre => hre.InnerException is null ? hre.Message : hre.Message + " (" + hre.InnerException.Message + ")",
         _ => ex.Message,
     };

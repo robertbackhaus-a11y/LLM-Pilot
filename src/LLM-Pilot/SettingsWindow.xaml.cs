@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using LLM_Pilot.Core.Config;
+using LLM_Pilot.Core.Formatting;
 using LLM_Pilot.Core.Hardware;
 using LLM_Pilot.Core.Models;
 using LLM_Pilot.Core.Ollama;
@@ -49,7 +50,7 @@ public partial class SettingsWindow : Window
         ConfigStore.MigrateBackends(_working);   // MB03: idempotent migration of the legacy endpoint
         BackendsGrid.ItemsSource = new System.Collections.ObjectModel.ObservableCollection<BackendEndpointConfig>(_working.Backends.Select(b => b.Clone()));
         BasaltFolderBox.Text = _working.BasaltFolder;
-        KeepAliveBox.Text = FormatKeepAlive(_working.DefaultKeepAliveSeconds);
+        KeepAliveBox.Text = KeepAliveText.Format(_working.DefaultKeepAliveSeconds);
         UpdateIntervalBox.Text = _working.UpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         BackgroundIntervalBox.Text = _working.BackgroundUpdateIntervalMs.ToString(CultureInfo.InvariantCulture);
         PriceBox.Text = LLM_Pilot.Core.Formatting.Format.Number(_working.PowerPricePerKwh, "0.####");
@@ -96,10 +97,6 @@ public partial class SettingsWindow : Window
             (TrayDisplayMode.GpuTemperature, Strings.Get("GPU temperature")),
             (TrayDisplayMode.GpuPower, Strings.Get("GPU power")),
             (TrayDisplayMode.OllamaStatus, Strings.Get("Backend status")));
-        Fill(FilterPresetBox, _working.ConnectionFilter,
-            (ConnectionFilterPreset.All, Strings.Get("All connections")),
-            (ConnectionFilterPreset.Recommended, Strings.Get("Recommended (no own or inactive)")),
-            (ConnectionFilterPreset.ExternalEstablishedOnly, Strings.Get("External, established only")));
 
         // A code from the configuration file that is not in the list stays selectable.
         var currencies = new[] { "EUR", "CHF", "USD", "GBP", "SEK", "NOK", "DKK", "PLN", "CZK" };
@@ -268,13 +265,12 @@ public partial class SettingsWindow : Window
 
         CollectBackends();
         _working.BasaltFolder = BasaltFolderBox.Text;
-        _working.DefaultKeepAliveSeconds = ParseKeepAliveSeconds(KeepAliveBox.Text);
+        if (KeepAliveText.TryParse(KeepAliveBox.Text, out var keepAlive)) _working.DefaultKeepAliveSeconds = keepAlive;
         _working.UpdateIntervalMs = int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) ? ui : _working.UpdateIntervalMs;
         _working.BackgroundUpdateIntervalMs = int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) ? bg : _working.BackgroundUpdateIntervalMs;
         _working.ChartWindowMinutes = Selected(ChartWindowBox, _working.ChartWindowMinutes);
         _working.ShowOwnConnections = ShowOwnConnectionsCheck.IsChecked == true;
         _working.ShowNonEstablishedConnections = ShowNonEstablishedCheck.IsChecked == true;
-        _working.ConnectionFilter = Selected(FilterPresetBox, _working.ConnectionFilter);
         _working.Language = Selected(LanguageBox, _working.Language);
         _working.Theme = Selected(ThemeBox, _working.Theme);
         _working.TrayDisplay = Selected(TrayDisplayBox, _working.TrayDisplay);
@@ -336,10 +332,12 @@ public partial class SettingsWindow : Window
         CollectBackends();
         if (_working.Backends.Count == 0 || _working.Backends.All(b => b.Endpoint.Trim().Length == 0))
             errors.Add(Strings.Get("Endpoint required"));
-        if (!int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) || ui < 250 || ui > 60000)
-            errors.Add(Strings.Get("Update interval must be 250-60000 ms"));
-        if (!int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) || bg < 500 || bg > 120000)
-            errors.Add(Strings.Get("Background interval must be 500-120000 ms"));
+        if (!KeepAliveText.TryParse(KeepAliveBox.Text, out _))
+            errors.Add(Strings.Get("Keep-alive must be a time such as 30s, 5m or 1.5h, at most 168h"));
+        if (!int.TryParse(UpdateIntervalBox.Text.Trim(), out var ui) || ui < 250 || ui > ConfigStore.MaxIntervalMs)
+            errors.Add(Strings.Get("Update interval must be 250-10000 ms"));
+        if (!int.TryParse(BackgroundIntervalBox.Text.Trim(), out var bg) || bg < 500 || bg > ConfigStore.MaxIntervalMs)
+            errors.Add(Strings.Get("Background interval must be 500-10000 ms"));
         if (!TryParsePrice(PriceBox.Text, out var price) || price < 0)
             errors.Add(Strings.Get("Price must be a non-negative number"));
         else if (price > LLM_Pilot.Core.Metrics.PriceText.ImplausiblePerKwh && !_highPriceConfirmed)
@@ -375,26 +373,4 @@ public partial class SettingsWindow : Window
     /// <summary>EC05: the parsed price, or <paramref name="fallback"/> when the field holds no valid value.</summary>
     private static double ParsePrice(string? text, double fallback)
         => TryParsePrice(text, out var price) && price >= 0 ? price : fallback;
-
-    private static string FormatKeepAlive(int seconds)
-    {
-        if (seconds <= 0) return "0";
-        if (seconds % 3600 == 0) return (seconds / 3600) + "h";
-        if (seconds % 60 == 0) return (seconds / 60) + "m";
-        return seconds + "s";
-    }
-
-    private static int ParseKeepAliveSeconds(string text)
-    {
-        var value = (text ?? "").Trim().ToLowerInvariant();
-        if (value.Length == 0) return 300;
-        try
-        {
-            if (value.EndsWith("h")) return (int)Math.Clamp(double.Parse(value.TrimEnd('h')) * 3600, 0, 7 * 24 * 3600);
-            if (value.EndsWith("m")) return (int)Math.Clamp(double.Parse(value.TrimEnd('m')) * 60, 0, 7 * 24 * 3600);
-            if (value.EndsWith("s")) return (int)Math.Clamp(double.Parse(value.TrimEnd('s')), 0, 7 * 24 * 3600);
-            return (int)Math.Clamp(double.Parse(value), 0, 7 * 24 * 3600);
-        }
-        catch { return 300; }
-    }
 }

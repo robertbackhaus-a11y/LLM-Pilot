@@ -35,7 +35,7 @@ public sealed class EnergyMonitor
     public event Action<EnergyStep>? Integrated;
 
     /// <summary>
-    /// Configured sampling interval. A slow background interval (up to 120 s) must not be mistaken for a
+    /// Configured sampling interval. A slow background interval must not be mistaken for a
     /// monitoring gap, so the accepted gap grows with it.
     /// </summary>
     public double SamplingIntervalSeconds { get; set; } = 1;
