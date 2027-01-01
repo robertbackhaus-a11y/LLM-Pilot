@@ -268,6 +268,7 @@ public partial class MainWindow : Window
         if (_view == DashboardView.Analytics) RenderInference();
         if (_view != DashboardView.Overview) return;
         RenderHardware(_hardware.Latest);
+        RenderTokens();
         RenderDetails();
         RenderConnections();
         if (ReferenceEquals(_hardware.Latest, _chartSnapshot)) return; // no new samples since the last drawing
@@ -388,6 +389,7 @@ public partial class MainWindow : Window
     private void RecordSample(LLM_Pilot.Core.Metrics.InferenceResult result)
     {
         if (result is null) return;
+        CountOwnTokens(result);
         try
         {
             LLM_Pilot.Core.Metrics.InferenceSampleStore.Append(_samples, LLM_Pilot.Core.Metrics.InferenceSampleStore.ToSample(result));

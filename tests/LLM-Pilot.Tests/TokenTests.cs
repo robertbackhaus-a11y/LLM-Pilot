@@ -1,0 +1,135 @@
+using System.IO;
+using LLM_Pilot.Core.Metrics;
+using LLM_Pilot.Core.Ollama;
+using Xunit;
+
+namespace LLM_Pilot.Tests;
+
+public sealed class TokenTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(DateTime.Today.AddHours(12), TimeZoneInfo.Local.GetUtcOffset(DateTime.Today.AddHours(12)));
+    private readonly string _root = Directory.CreateTempSubdirectory("llm-pilot-tokens").FullName;
+    private string Claude => Path.Combine(_root, "claude");
+    private string Codex => Path.Combine(_root, "codex");
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private CloudTokenReader Reader() => new(new[] { Claude }, new[] { Codex });
+
+    private static void Append(string folder, string name, string text)
+    {
+        Directory.CreateDirectory(folder);
+        File.AppendAllText(Path.Combine(folder, name), text);
+        File.SetLastWriteTimeUtc(Path.Combine(folder, name), Now.UtcDateTime);
+    }
+
+    private static string Time(DateTimeOffset? at = null) => (at ?? Now).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+
+    private static string Answer(string id, int output, DateTimeOffset? at = null, string model = "claude-opus") =>
+        $$$$"""{"type":"assistant","timestamp":"{{{{Time(at)}}}}","requestId":"r-{{{{id}}}}","message":{"id":"{{{{id}}}}","model":"{{{{model}}}}","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":1000,"output_tokens":{{{{output}}}}}}}""" + "\n";
+
+    private static string Usage(int input, int cached, int output) => $$$$"""{"input_tokens":{{{{input}}}},"cached_input_tokens":{{{{cached}}}},"output_tokens":{{{{output}}}}}""";
+
+    private static string Count(string? last, string? total, DateTimeOffset? at = null) =>
+        $$$$"""{"timestamp":"{{{{Time(at)}}}}","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{{{{last ?? "null"}}}},"total_token_usage":{{{{total ?? "null"}}}}}}}""" + "\n";
+
+    [Fact]
+    public void Missing_folders_are_unknown_and_empty_ones_are_zero()
+    {
+        Assert.Equal(new CloudTokens(null, null), Reader().Scan(Now));
+        Directory.CreateDirectory(Claude);
+        Assert.Equal(new CloudTokens(new TokenUsage(0, 0), null), Reader().Scan(Now));
+    }
+
+    [Fact]
+    public void Claude_answers_count_once_with_their_final_value()
+    {
+        Append(Path.Combine(Claude, "a"), "one.jsonl", """{"type":"user","message":{"content":"\"usage\""}}""" + "\n" + "{damaged \"usage\"\n"
+            + Answer("m1", 3) + Answer("m1", 80) + Answer("old", 500, Now.AddDays(-1)) + Answer("local", 500, model: "qwen3:8b"));
+        Append(Path.Combine(Claude, "a", "one", "subagents"), "agent.jsonl", Answer("m1", 80) + Answer("m2", 20));
+        Assert.Equal(new TokenUsage(30, 100, 2000), Reader().Scan(Now).ClaudeCode);
+    }
+
+    [Fact]
+    public void Only_complete_appended_lines_are_read()
+    {
+        var reader = Reader();
+        var line = Answer("m1", 7);
+        Append(Claude, "one.jsonl", line[..40]);
+        Assert.Equal(new TokenUsage(0, 0), reader.Scan(Now).ClaudeCode);
+        Append(Claude, "one.jsonl", line[40..]);
+        Assert.Equal(7, reader.Scan(Now).ClaudeCode!.Value.Output);
+        Append(Claude, "one.jsonl", new string('x', 200_000) + "\n" + Answer("m2", 5)); // longer than the read buffer
+        Assert.Equal(12, reader.Scan(Now).ClaudeCode!.Value.Output);
+        Assert.Equal(12, reader.Scan(Now).ClaudeCode!.Value.Output);
+        Assert.Equal(0, reader.Scan(Now.AddDays(1)).ClaudeCode!.Value.Output); // a new day starts at 0
+    }
+
+    [Fact]
+    public void Codex_counts_every_step_once_without_the_cached_input()
+    {
+        Append(Path.Combine(Codex, "2026"), "rollout-a.jsonl",
+            Count(Usage(100, 0, 10), Usage(100, 0, 10), Now.AddDays(-1))
+            + Count(Usage(200, 150, 20), Usage(300, 150, 30)) + Count(Usage(200, 150, 20), Usage(300, 150, 30)) // repeated
+            + Count(null, null)
+            + Count(null, Usage(360, 190, 35))); // only the running total
+        Assert.Equal(new TokenUsage(70, 25, 190), Reader().Scan(Now).Codex);
+    }
+
+    [Fact]
+    public void Codex_skips_the_copied_start_of_a_fork_and_local_models()
+    {
+        static string Meta(string id, string more) => $$$$"""{"type":"session_meta","payload":{"id":"{{{{id}}}}"{{{{more}}}}}}""" + "\n";
+        static string Turn(string id) => $$$$"""{"type":"turn_context","payload":{"turn_id":"{{{{id}}}}"}}""" + "\n";
+        Append(Codex, "rollout-fork.jsonl", Meta("0199-5", ",\"forked_from_id\":\"0199-1\"") + Meta("0199-1", "") + Turn("0199-2")
+            + Count(Usage(900, 0, 90), Usage(900, 0, 90)) + Turn("0199-6") + Count(Usage(50, 40, 5), Usage(950, 40, 95)));
+        Append(Codex, "rollout-local.jsonl", Meta("0199-7", ",\"model_provider\":\"ollama\"") + Count(Usage(70, 0, 7), Usage(70, 0, 7)));
+        Assert.Equal(new TokenUsage(10, 5, 40), Reader().Scan(Now).Codex);
+    }
+
+    [Fact]
+    public void A_session_moved_to_the_archive_is_not_counted_twice()
+    {
+        var reader = new CloudTokenReader(Array.Empty<string>(), new[] { Path.Combine(Codex, "sessions"), Path.Combine(Codex, "archive") });
+        Append(Path.Combine(Codex, "sessions"), "rollout-a.jsonl", Count(Usage(10, 0, 1), null));
+        Assert.Equal(11, reader.Scan(Now).Codex!.Value.Total);
+        Directory.Move(Path.Combine(Codex, "sessions"), Path.Combine(Codex, "archive"));
+        Assert.Equal(11, reader.Scan(Now).Codex!.Value.Total);
+    }
+
+    [Fact]
+    public void Runner_observations_add_only_what_is_new()
+    {
+        var tracker = new RunnerActivityTracker();
+        (long, long) See(int second, RunnerSlot slot)
+        {
+            var activity = tracker.Observe(new[] { (1, (IReadOnlyList<RunnerSlot>)new[] { slot }) }, Now.AddSeconds(second));
+            return (activity.NewPromptTokens, activity.NewGeneratedTokens);
+        }
+        Assert.Equal((0, 0), See(0, new RunnerSlot(0, false, 5, 900, 80))); // finished before the start
+        Assert.Equal((900, 10), See(2, new RunnerSlot(0, true, 6, 900, 10)));
+        Assert.Equal((0, 100), See(4, new RunnerSlot(0, true, 6, 900, 110)));
+        Assert.Equal((0, 40), See(6, new RunnerSlot(0, false, 6, 900, 150)));
+        Assert.Equal((0, 0), See(8, new RunnerSlot(0, false, 6, 900, 150)));
+        Assert.Equal((300, 30), See(10, new RunnerSlot(0, false, 9, 300, 30))); // ran between two observations
+        Assert.Equal((0, 0), See(12, new RunnerSlot(0, false, null, null, null)));
+    }
+
+    [Fact]
+    public void Local_tokens_survive_a_restart_and_expire()
+    {
+        var path = Path.Combine(_root, "token-history.json");
+        var log = new LocalTokenLog();
+        Assert.Null(log.Day(Now));
+        log.Add(1, 1, Now.AddDays(-10));
+        log.Add(100, 20, Now);
+        log.Save(5, Now, path);
+        var loaded = LocalTokenLog.Load(path);
+        loaded.Add(1, 2, Now);
+        Assert.Equal(new TokenUsage(101, 22), loaded.Day(Now));
+        Assert.Null(loaded.Day(Now.AddDays(-10)));
+        File.WriteAllText(path, "{broken");
+        Assert.Null(LocalTokenLog.Load(path).Day(Now));
+        Assert.True(File.Exists(path + ".defekt"));
+    }
+}
