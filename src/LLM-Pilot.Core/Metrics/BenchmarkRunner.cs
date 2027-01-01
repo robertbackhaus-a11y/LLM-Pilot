@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LLM_Pilot.Core.Config;
 using System.Threading;
 using System.Threading.Tasks;
 using LLM_Pilot.Core.Ollama;
@@ -270,16 +271,12 @@ public static class BenchmarkStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "benchmarks.json");
+    public static string DefaultPath => JsonFile.InAppData("benchmarks.json");
 
     public static BenchmarkDocument Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new BenchmarkDocument();
-        try
+        return JsonFile.Read<BenchmarkDocument>(path ?? DefaultPath, Options, doc =>
         {
-            var doc = JsonSerializer.Deserialize<BenchmarkDocument>(File.ReadAllText(path), Options) ?? new BenchmarkDocument();
             doc.Runs ??= new List<BenchmarkRun>();
             doc.Runs.RemoveAll(r => r is null);
             doc.Runs.Sort((a, b) => a.Start.CompareTo(b.Start));
@@ -289,17 +286,7 @@ public static class BenchmarkStore
                 foreach (var sample in run.Models.SelectMany(m => m.Samples)) sample.TokensPerSecond = null;
                 run.Version = Version;
             }
-            return doc;
-        }
-        catch (JsonException)
-        {
-            try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
-            return new BenchmarkDocument();
-        }
-        catch (IOException)
-        {
-            return new BenchmarkDocument();
-        }
+        }) ?? new BenchmarkDocument();
     }
 
     public static void Save(BenchmarkDocument document, string? path = null)
@@ -307,10 +294,7 @@ public static class BenchmarkStore
         path ??= DefaultPath;
         document.Runs ??= new List<BenchmarkRun>();
         document.Version = Version;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(document, Options));
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.Write(path, document, Options);
     }
 
     /// <summary>Records a finished run and bounds the file to the newest <paramref name="maxRuns"/> runs.</summary>
@@ -344,7 +328,7 @@ public static class BenchmarkCsvExporter
     public static char CharFor(CsvSeparator separator) => EnergyCsvExporter.CharFor(separator);
 
     public static string FormatHeader(CsvSeparator separator = CsvSeparator.Semicolon)
-        => string.Join(CharFor(separator), Headers.Select(h => Quote(h, separator)));
+        => EnergyCsvExporter.Line(Headers, separator);
 
     /// <summary>Renders one sample as a CSV line; warmup samples are written with warmup=true.</summary>
     public static string FormatSample(BenchmarkRun run, BenchmarkModelResult model, BenchmarkSample sample,
@@ -377,7 +361,7 @@ public static class BenchmarkCsvExporter
             Num(sample.EnergyWh),
             Num(sample.NetEnergyWh),
         };
-        return string.Join(CharFor(separator), fields.Select(f => Quote(f, separator)));
+        return EnergyCsvExporter.Line(fields, separator);
     }
 
     /// <summary>Builds the full CSV text: header plus one line per sample of every persisted run.</summary>
@@ -394,21 +378,11 @@ public static class BenchmarkCsvExporter
 
     public static void Write(string path, BenchmarkDocument? document, CsvSeparator separator = CsvSeparator.Semicolon)
     {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        File.WriteAllText(path, Build(document, separator), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        EnergyCsvExporter.WriteText(path, Build(document, separator));
     }
 
     private static string Num(double? value) =>
         value is double d ? d.ToString("0.######", CultureInfo.InvariantCulture) : "n/a";
-
-    private static string Quote(string field, CsvSeparator separator)
-    {
-        var sep = CharFor(separator);
-        if (field.IndexOf(sep) < 0 && field.IndexOf('"') < 0 && field.IndexOf('\n') < 0 && field.IndexOf('\r') < 0)
-            return field;
-        return "\"" + field.Replace("\"", "\"\"") + "\"";
-    }
 }
 
 /// <summary>
@@ -456,6 +430,8 @@ public sealed class BenchmarkRunner
     /// <summary>Measures the GPU energy of one request; null when it was too short or not sampled.</summary>
     public delegate RequestEnergy? RequestEnergyFunc(DateTimeOffset start, DateTimeOffset end);
 
+    public const string AbortedCaveat = "Abgebrochen - nicht alle Anfragen wurden gemessen.";
+
     public BenchmarkParameters Parameters { get; set; } = new();
     public string Endpoint { get; set; } = "http://127.0.0.1:11434";
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(120);
@@ -480,7 +456,8 @@ public sealed class BenchmarkRunner
 
     /// <summary>
     /// Runs the benchmark over <paramref name="models"/>. Never called automatically - the caller decides when a
-    /// run starts. Cancellation stops the run and returns the samples collected so far.
+    /// run starts. Cancellation stops the run and returns the samples collected so far; a model that was interrupted
+    /// is marked as not comparable.
     /// </summary>
     public async Task<BenchmarkRun> RunAsync(IReadOnlyList<string> models, CancellationToken ct = default)
     {
@@ -496,8 +473,9 @@ public sealed class BenchmarkRunner
         int rotation = 0;
         foreach (var model in models ?? Array.Empty<string>())
         {
-            ct.ThrowIfCancellationRequested();
-            run.Models.Add(await RunModelAsync(model, rotation, ct).ConfigureAwait(false));
+            if (ct.IsCancellationRequested) break;
+            var result = await RunModelAsync(model, rotation, ct).ConfigureAwait(false);
+            if (result.Samples.Count > 0) run.Models.Add(result);
             rotation++;
         }
 
@@ -517,6 +495,17 @@ public sealed class BenchmarkRunner
         };
         using var client = ClientFactory(Endpoint, Timeout);
 
+        try { await MeasureAsync(client, result, rotation, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { result.Caveats.Add(AbortedCaveat); }
+
+        result.End = DateTimeOffset.Now;
+        ApplyEnergy(result);
+        return result;
+    }
+
+    private async Task MeasureAsync(Backends.IModelServerClient client, BenchmarkModelResult result, int rotation, CancellationToken ct)
+    {
+        var model = result.Model;
         foreach (var prompt in BenchmarkPromptSet.Rotated(rotation))
         {
             for (int i = 0; i < Parameters.WarmupPerPrompt; i++)
@@ -531,10 +520,6 @@ public sealed class BenchmarkRunner
                 result.Samples.Add(await IssueAsync(client, model, prompt, i + 1, false, ct).ConfigureAwait(false));
             }
         }
-
-        result.End = DateTimeOffset.Now;
-        ApplyEnergy(result);
-        return result;
     }
 
     private async Task<BenchmarkSample> IssueAsync(Backends.IModelServerClient client, string model, BenchmarkPrompt prompt,
@@ -551,13 +536,10 @@ public sealed class BenchmarkRunner
                 ? await Request(model, prompt.Text, prompt.MaxTokens, ct).ConfigureAwait(false)
                 : await client.GenerateStreamAsync(model, prompt.Text, prompt.MaxTokens, ct, Parameters).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        // A timeout raises the same exception as the abort button, but only fails this one request.
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            r = new OllamaGenerateResult { Success = false, Error = ex.Message };
+            r = new OllamaGenerateResult { Success = false, Error = OllamaClient.Describe(ex) };
         }
 
         var energy = r.Success ? RequestEnergy?.Invoke(start, DateTimeOffset.Now) : null;
@@ -618,7 +600,7 @@ public sealed class BenchmarkRunner
             if (model.MedianFreeVramGiB() is not double vram)
                 reasons.Add("Freier VRAM nicht messbar - tokens/s pro GiB ist n/a.");
 
-            model.Comparable = reasons.Count == 0;
+            model.Comparable = reasons.Count == 0 && !model.Caveats.Contains(AbortedCaveat);
             foreach (var reason in reasons)
                 if (!model.Caveats.Contains(reason)) model.Caveats.Add(reason);
         }

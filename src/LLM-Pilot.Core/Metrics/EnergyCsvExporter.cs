@@ -75,12 +75,12 @@ public static class EnergyCsvExporter
             priceText,
             Math.Max(0, entry.Segments.Count).ToString(CultureInfo.InvariantCulture),
         };
-        return string.Join(CharFor(separator), fields.Select(FIELD => Quote(FIELD, separator)));
+        return Line(fields, separator);
     }
 
     /// <summary>Renders the header line (units included).</summary>
     public static string FormatHeader(CsvSeparator separator = CsvSeparator.Semicolon)
-        => string.Join(CharFor(separator), Headers.Select(h => Quote(h, separator)));
+        => Line(Headers, separator);
 
     /// <summary>
     /// Builds the complete CSV text: header line plus one line per entry of the requested period, oldest
@@ -100,11 +100,19 @@ public static class EnergyCsvExporter
     /// through a SaveFileDialog; this method only writes what it is given.
     /// </summary>
     public static void Write(string path, EnergyHistoryDocument? document, EnergyPeriod period, CsvSeparator separator = CsvSeparator.Semicolon)
+        => WriteText(path, Build(document, period, separator));
+
+    /// <summary>Writes a CSV text as UTF-8 with BOM, so that Excel recognises the encoding.</summary>
+    internal static void WriteText(string path, string csv)
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        File.WriteAllText(path, Build(document, period, separator), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        File.WriteAllText(path, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
     }
+
+    /// <summary>One CSV line (without line terminator) with quoted fields where necessary.</summary>
+    internal static string Line(IEnumerable<string> fields, CsvSeparator separator)
+        => string.Join(CharFor(separator), fields.Select(f => Quote(f, separator)));
 
     /// <summary>Quotes a CSV field when it contains the separator, a quote or a line break.</summary>
     private static string Quote(string field, CsvSeparator separator)

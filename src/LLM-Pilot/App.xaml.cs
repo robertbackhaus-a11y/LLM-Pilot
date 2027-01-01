@@ -113,6 +113,9 @@ public partial class App : Application
         }
         catch { /* autostart is optional */ }
 
+        if (JsonFile.Protected.Count > 0)
+            _tray.ShowWarning(Strings.Get("Not readable at the start, so nothing is saved there until LLM-PILOT is restarted: {0}", string.Join(", ", JsonFile.Protected)));
+
         if (!(_config.StartMinimized || e.Args.Contains("--minimized")))
             _window.Show();
         else

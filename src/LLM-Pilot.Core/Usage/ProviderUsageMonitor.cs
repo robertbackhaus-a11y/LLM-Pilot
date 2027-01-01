@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LLM_Pilot.Core.Config;
 
 namespace LLM_Pilot.Core.Usage;
 
@@ -24,14 +25,12 @@ public sealed class ProviderUsageMonitor : IDisposable
     {
         _client = client;
         _path = path ?? CachePath(provider);
-        try { _latest = File.Exists(_path) ? JsonSerializer.Deserialize<ProviderUsage>(File.ReadAllText(_path)) : null; }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException) { /* only a cache */ }
+        _latest = JsonFile.Read<ProviderUsage>(_path);
         if (_latest is { Rows: null }) _latest = null;
         _triedAt = _latest?.FetchedAt ?? default;
     }
 
-    public static string CachePath(UsageProvider provider) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", $"usage-{provider.ToString().ToLowerInvariant()}.json");
+    public static string CachePath(UsageProvider provider) => JsonFile.InAppData($"usage-{provider.ToString().ToLowerInvariant()}.json");
 
     /// <summary>Figures of a removed or exchanged key must not stay behind.</summary>
     public static void Forget(UsageProvider provider)
@@ -68,9 +67,7 @@ public sealed class ProviderUsageMonitor : IDisposable
         var first = read.Since!.Value;
         var rows = (known?.Rows ?? Array.Empty<UsageRow>()).Where(r => r.Day < first || r.Day >= end).Concat(read.Rows).OrderBy(r => r.Day).ToList();
         _latest = new ProviderUsage(_client.Named(rows), read.FetchedAt, read.DataUntil ?? known?.DataUntil, known?.Since < first ? known.Since : first);
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        File.WriteAllText(_path + ".tmp", JsonSerializer.Serialize(_latest));
-        File.Move(_path + ".tmp", _path, overwrite: true);
+        JsonFile.Write(_path, _latest);
     }
 
     /// <summary>Reads the missing older months, newest first. What a failure leaves out follows with a later attempt.</summary>

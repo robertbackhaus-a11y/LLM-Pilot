@@ -74,7 +74,6 @@ public partial class MainWindow
         var updated = ConfigStore.Clone(_config);
         foreach (var backend in updated.Backends) backend.Active = SameBackend(backend.Endpoint, endpoint);
         ConfigStore.MigrateBackends(updated);
-        OnSettingsApplied(updated);
-        FooterText.Text = Strings.Get("Active backend: {0}", BackendName);
+        if (OnSettingsApplied(updated)) FooterText.Text = Strings.Get("Active backend: {0}", BackendName);
     }
 }

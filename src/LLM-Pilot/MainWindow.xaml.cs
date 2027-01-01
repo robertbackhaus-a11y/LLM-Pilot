@@ -149,11 +149,9 @@ public partial class MainWindow : Window
         InferenceGrid.ItemsSource = _inferenceRows;
         DiagnosticsGrid.ItemsSource = _diagnosticRows;
         // IA05: load the persisted sample file once; a missing or unreadable file simply starts with n=0.
-        try { _samples = LLM_Pilot.Core.Metrics.InferenceSampleStore.Load(); }
-        catch { _samples = new LLM_Pilot.Core.Metrics.InferenceSampleDocument(); }
+        _samples = LLM_Pilot.Core.Metrics.InferenceSampleStore.Load();
         // Without this the first new run would overwrite all earlier ones.
-        try { _benchmarks = LLM_Pilot.Core.Metrics.BenchmarkStore.Load(); }
-        catch { _benchmarks = new LLM_Pilot.Core.Metrics.BenchmarkDocument(); }
+        _benchmarks = LLM_Pilot.Core.Metrics.BenchmarkStore.Load();
         RenderSampleStats();
 
         _uiTimer.Tick += (_, _) => Render();
@@ -643,8 +641,11 @@ public partial class MainWindow : Window
         {
             using var fast = _hardware.BoostSampling();
             var run = await runner.RunAsync(models, ct).ConfigureAwait(true);
-            LLM_Pilot.Core.Metrics.BenchmarkStore.Append(_benchmarks, run);
-            LLM_Pilot.Core.Metrics.BenchmarkStore.Save(_benchmarks);
+            if (run.Models.Count > 0)
+            {
+                LLM_Pilot.Core.Metrics.BenchmarkStore.Append(_benchmarks, run);
+                LLM_Pilot.Core.Metrics.BenchmarkStore.Save(_benchmarks);
+            }
             RenderBenchmark(run);
             FooterText.Text = ct.IsCancellationRequested
                 ? Strings.Get("Benchmark aborted after {0} measured requests.", run.Models.Sum(m => m.MeasuredCount))
@@ -1168,7 +1169,7 @@ public partial class MainWindow : Window
         // The tray menu stays usable while the dialog is open; a second one would save outdated values.
         if (_settingsWindow is not null) { _settingsWindow.Activate(); return; }
         _settingsWindow = new SettingsWindow(ConfigStore.Clone(_config)) { Owner = this };
-        _settingsWindow.Applied += OnSettingsApplied;
+        _settingsWindow.Applied += updated => OnSettingsApplied(updated);
         try { _settingsWindow.ShowDialog(); }
         finally { _settingsWindow = null; }
     }
@@ -1177,9 +1178,10 @@ public partial class MainWindow : Window
     /// Adopts the configuration written by the settings window. Intervals, the chart window, the
     /// endpoint and the filters are applied immediately; language, theme, tray display, autostart and
     /// the start behaviour are persisted and documented as restart-required where the running process
-    /// cannot change them (autostart registry, minimized start).
+    /// cannot change them (autostart registry, minimized start). Returns false, with the reason in the footer, when
+    /// the settings apply but could not be written.
     /// </summary>
-    private void OnSettingsApplied(AppConfig updated)
+    private bool OnSettingsApplied(AppConfig updated)
     {
         var previousEndpoint = _config.OllamaEndpoint;
         var previousBackends = BackendKey(_config);
@@ -1187,7 +1189,9 @@ public partial class MainWindow : Window
         var updateCheckBefore = _config.UpdateCheckEnabled;
         // Every setting, not a hand-kept list: forgotten ones used to be overwritten with their old value here.
         ConfigStore.CopyInto(updated, _config);
-        ConfigStore.Save(_config, ConfigStore.DefaultPath);
+        string? saveError = null;
+        try { ConfigStore.Save(_config, ConfigStore.DefaultPath); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { saveError = ex.Message; }
 
         Strings.Parse(_config.Language);
         WindowTheme.Apply(this, _config.Theme);
@@ -1236,8 +1240,9 @@ public partial class MainWindow : Window
             _ollama.RefreshAsync();
         }
         if (_net is not null) _net.RefreshAsync();
-        FooterText.Text = Strings.Get("Settings saved");
+        FooterText.Text = saveError is null ? Strings.Get("Settings saved") : Strings.Get("Settings could not be saved: {0}", Strings.Message(saveError));
         SetView(_view); // re-applies the active-tab emphasis and draws everything again
+        return saveError is null;
     }
 
     private static string BackendKey(AppConfig config)

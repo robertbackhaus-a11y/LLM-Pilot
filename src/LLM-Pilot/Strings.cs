@@ -322,6 +322,9 @@ public static class Strings
         ["server.RestartedByOther"] = new() { [UiLanguage.German] = new("Ollama läuft noch oder wurde von einem anderen Programm neu gestartet, z. B. von einem Windows-Dienst."), [UiLanguage.English] = "Ollama is still running or was restarted by another program, e.g. a Windows service." },
         ["server.Failed"] = new() { [UiLanguage.German] = new("Serveraktion fehlgeschlagen: {0}"), [UiLanguage.English] = "Server action failed: {0}" },
         ["Settings saved"] = new() { [UiLanguage.German] = new("Einstellungen gespeichert"), [UiLanguage.English] = "Settings saved" },
+        ["Settings could not be saved: {0}"] = new() { [UiLanguage.German] = "Einstellungen konnten nicht gespeichert werden: {0}", [UiLanguage.English] = "Settings could not be saved: {0}" },
+        [LLM_Pilot.Core.Config.JsonFile.NotReadMessage] = new() { [UiLanguage.German] = "Die Datei war beim Start nicht lesbar und wird nicht überschrieben. Bitte LLM-PILOT neu starten.", [UiLanguage.English] = LLM_Pilot.Core.Config.JsonFile.NotReadMessage },
+        ["Not readable at the start, so nothing is saved there until LLM-PILOT is restarted: {0}"] = new() { [UiLanguage.German] = "Beim Start nicht lesbar, deshalb wird dort bis zum Neustart von LLM-PILOT nichts gespeichert: {0}", [UiLanguage.English] = "Not readable at the start, so nothing is saved there until LLM-PILOT is restarted: {0}" },
         ["Endpoint required"] = new() { [UiLanguage.German] = new("Endpunkt erforderlich"), [UiLanguage.English] = "Endpoint required" },
         ["Price must be a non-negative number"] = new() { [UiLanguage.German] = new("Preis muss eine nicht-negative Zahl sein"), [UiLanguage.English] = "Price must be a non-negative number" },
         ["Update interval must be 250-60000 ms"] = new() { [UiLanguage.German] = new("Aktualisierungsintervall muss 250-60000 ms sein"), [UiLanguage.English] = "Update interval must be 250-60000 ms" },
@@ -656,6 +659,7 @@ public static class Strings
         // The caveats of a benchmark are stored in German.
         ["Parameter-Weichendurchgang: nicht unter gleichen Bedingungen (anderer Parameter-Fingerprint)."] = new() { [UiLanguage.German] = "Parameter-Weichendurchgang: nicht unter gleichen Bedingungen (anderer Parameter-Fingerprint).", [UiLanguage.English] = "Not run under the same conditions (different parameters)." },
         ["Fremde GPU-Last beobachtet - Werte nicht unter gleichen Bedingungen."] = new() { [UiLanguage.German] = "Fremde GPU-Last beobachtet - Werte nicht unter gleichen Bedingungen.", [UiLanguage.English] = "Other programs used the GPU, so the conditions were not the same." },
+        [LLM_Pilot.Core.Metrics.BenchmarkRunner.AbortedCaveat] = new() { [UiLanguage.German] = LLM_Pilot.Core.Metrics.BenchmarkRunner.AbortedCaveat, [UiLanguage.English] = "Aborted - not all requests were measured." },
         ["Keine gemessene Stichprobe (n=0)."] = new() { [UiLanguage.German] = "Keine gemessene Stichprobe (n=0).", [UiLanguage.English] = "No measured request (n=0)." },
         ["Freier VRAM nicht messbar - tokens/s pro GiB ist n/a."] = new() { [UiLanguage.German] = "Freier VRAM nicht messbar - tokens/s pro GiB ist n/a.", [UiLanguage.English] = "Free VRAM not measurable, so tokens/s per GiB is n/a." },
     };

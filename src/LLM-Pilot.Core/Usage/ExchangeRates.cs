@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using LLM_Pilot.Core.Config;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -44,14 +45,12 @@ public sealed class ExchangeRateMonitor
     private DateTimeOffset _triedAt;
     private int _reading;
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "exchange-rates.json");
+    public static string DefaultPath => JsonFile.InAppData("exchange-rates.json");
 
     public ExchangeRateMonitor(string? path = null, HttpMessageHandler? handler = null)
     {
         (_path, _handler) = (path ?? DefaultPath, handler);
-        try { _latest = File.Exists(_path) ? JsonSerializer.Deserialize<ExchangeRates>(File.ReadAllText(_path)) : null; }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException) { /* only a cache */ }
+        _latest = JsonFile.Read<ExchangeRates>(_path);
         if (_latest is { PerEuro: null }) _latest = null;
     }
 
@@ -71,9 +70,7 @@ public sealed class ExchangeRateMonitor
             http.DefaultRequestHeaders.UserAgent.ParseAdd("LLM-Pilot");
             if (ExchangeRates.Parse(await http.GetStringAsync(ExchangeRates.Address).ConfigureAwait(false), now) is not { } rates) return;
             _latest = rates;
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path + ".tmp", JsonSerializer.Serialize(rates));
-            File.Move(_path + ".tmp", _path, overwrite: true);
+            JsonFile.Write(_path, rates);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { /* offline, or only the cache failed */ }
         finally { Volatile.Write(ref _reading, 0); }

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LLM_Pilot.Core.Config;
 using LLM_Pilot.Core.Metrics;
 using LLM_Pilot.Core.Models;
 
@@ -90,8 +91,7 @@ public static class DiagnosticHistoryStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LLM-Pilot", "diagnostic-history.json");
+    public static string DefaultPath => JsonFile.InAppData("diagnostic-history.json");
 
     /// <summary>
     /// Loads the transitions. A missing file yields an empty document; a file that cannot be parsed is kept as
@@ -99,26 +99,12 @@ public static class DiagnosticHistoryStore
     /// </summary>
     public static DiagnosticHistoryDocument Load(string? path = null)
     {
-        path ??= DefaultPath;
-        if (!File.Exists(path)) return new DiagnosticHistoryDocument();
-        try
+        return JsonFile.Read<DiagnosticHistoryDocument>(path ?? DefaultPath, Options, doc =>
         {
-            var doc = JsonSerializer.Deserialize<DiagnosticHistoryDocument>(File.ReadAllText(path), Options);
-            doc ??= new DiagnosticHistoryDocument();
             doc.Transitions ??= new List<DiagnosticTransition>();
             doc.Transitions.RemoveAll(t => t is null);
             doc.Transitions.Sort((a, b) => a.StartedAt.CompareTo(b.StartedAt));
-            return doc;
-        }
-        catch (JsonException)
-        {
-            try { File.Copy(path, path + ".defekt", overwrite: true); } catch { }
-            return new DiagnosticHistoryDocument();
-        }
-        catch (IOException)
-        {
-            return new DiagnosticHistoryDocument();
-        }
+        }) ?? new DiagnosticHistoryDocument();
     }
 
     /// <summary>Writes the document atomically; the previous file is replaced only after the tmp write succeeded.</summary>
@@ -127,11 +113,7 @@ public static class DiagnosticHistoryStore
         path ??= DefaultPath;
         document.Transitions ??= new List<DiagnosticTransition>();
         document.Version = Version;
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(document, Options));
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.Write(path, document, Options);
     }
 
     /// <summary>

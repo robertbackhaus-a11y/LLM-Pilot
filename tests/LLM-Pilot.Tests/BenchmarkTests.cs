@@ -190,16 +190,43 @@ public class BenchmarkTests
     public async Task Runner_Cancellation_StopsTheRunAndKeepsCollectedSamples()
     {
         using var cts = new CancellationTokenSource();
+        int inSecond = 0;
         var runner = new BenchmarkRunner
         {
+            FreeVram = () => 8,
             Request = (model, prompt, maxTokens, ct) =>
             {
-                cts.Cancel();
+                if (model == "b" && ++inSecond == 4) cts.Cancel();
+                ct.ThrowIfCancellationRequested();
                 return Task.FromResult(new OllamaGenerateResult { Success = true, DoneReason = "stop", EvalCount = 1, TotalDurationNs = 1_000_000_000 });
             },
         };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(new[] { "a", "b" }, cts.Token));
+        var run = await runner.RunAsync(new[] { "a", "b", "c" }, cts.Token);
+
+        Assert.Equal(new[] { "a", "b" }, run.Models.Select(m => m.Model));
+        Assert.True(run.Models[0].Comparable);
+        Assert.Equal(3, run.Models[1].Samples.Count);
+        Assert.False(run.Models[1].Comparable);
+        Assert.Contains(BenchmarkRunner.AbortedCaveat, run.Models[1].Caveats);
+    }
+
+    /// <summary>HttpClient reports a timeout with the same exception as the abort button.</summary>
+    [Fact]
+    public async Task Runner_Timeout_FailsOneRequestAndNotTheRun()
+    {
+        int calls = 0;
+        var runner = new BenchmarkRunner
+        {
+            Request = (model, prompt, maxTokens, ct) => ++calls == 2
+                ? throw new TaskCanceledException()
+                : Task.FromResult(new OllamaGenerateResult { Success = true, DoneReason = "stop", EvalCount = 1, TotalDurationNs = 1_000_000_000 }),
+        };
+
+        var run = await runner.RunAsync(new[] { "a", "b" });
+
+        Assert.Equal(2, run.Models.Count);
+        Assert.Single(run.Models.SelectMany(m => m.Samples), s => s.Error is not null);
     }
 
     // ---- CSV export matches the persisted store -------------------------------------------
