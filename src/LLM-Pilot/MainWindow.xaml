@@ -568,9 +568,20 @@
                                 <DataGridTextColumn Header="Input" Binding="{Binding Input}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
                                 <DataGridTextColumn Header="Output" Binding="{Binding Output}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
                                 <DataGridTextColumn Header="From cache" Binding="{Binding Cache}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
-                                <DataGridTextColumn Header="Costs" Binding="{Binding Cost}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                <DataGridTextColumn Header="Costs" Binding="{Binding Cost}" Width="110" ElementStyle="{StaticResource UsageNumber}"/>
+                                <DataGridTextColumn Header="Costs" Binding="{Binding Converted}" Width="110" ElementStyle="{StaticResource UsageNumber}"/>
                             </DataGrid.Columns>
                         </DataGrid>
+                        <StackPanel x:Name="BalancePanel">
+                            <TextBlock x:Name="BalanceText" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                            <WrapPanel Margin="0,4,0,0">
+                                <TextBlock Text="Credit at the provider now (USD)" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                                <TextBox x:Name="BalanceBox" Width="90" Margin="0,0,8,0" Padding="4,3" VerticalAlignment="Center"/>
+                                <Button x:Name="SetBalanceButton" Content="Apply credit" Click="SetBalance_Click"
+                                        ToolTip="The providers do not report the credit to other programs. Enter it as shown on their billing page, and again after a top-up. An empty field removes it."/>
+                                <Button x:Name="BillingPageButton" Content="Open billing page" Click="BillingPage_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
                         <StackPanel x:Name="LogUsageSection">
                             <TextBlock x:Name="LogUsageTitle" Style="{DynamicResource SectionTitleStyle}" Margin="0,14,0,0"/>
                             <TextBlock x:Name="LogUsageText" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
@@ -581,7 +592,8 @@
                                     <DataGridTextColumn Header="Input" Binding="{Binding Input}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
                                     <DataGridTextColumn Header="Output" Binding="{Binding Output}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
                                     <DataGridTextColumn Header="From cache" Binding="{Binding Cache}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
-                                    <DataGridTextColumn Header="Costs" Binding="{Binding Cost}" Width="130" ElementStyle="{StaticResource UsageNumber}"/>
+                                    <DataGridTextColumn Header="Costs" Binding="{Binding Cost}" Width="110" ElementStyle="{StaticResource UsageNumber}"/>
+                                    <DataGridTextColumn Header="Costs" Binding="{Binding Converted}" Width="110" ElementStyle="{StaticResource UsageNumber}"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </StackPanel>

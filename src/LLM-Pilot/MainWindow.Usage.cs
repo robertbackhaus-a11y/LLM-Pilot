@@ -14,7 +14,7 @@ using Format = LLM_Pilot.Core.Formatting.Format;
 namespace LLM_Pilot;
 
 /// <summary>One line of a usage table as shown. Records compare by value, so an unchanged table is not redrawn.</summary>
-public sealed record UsageTableRow(string Group, bool IsDetail, bool IsTotal, string Name, string Input, string Output, string Cache, string Cost);
+public sealed record UsageTableRow(string Group, bool IsDetail, bool IsTotal, string Name, string Input, string Output, string Cache, string Cost, string Converted);
 
 /// <summary>
 /// Tokens and costs by source: the tiles of the overview and the tabs "Local", "Anthropic" and "OpenAI" below
@@ -34,6 +34,7 @@ public partial class MainWindow
     private bool _cloudTokensReading;
 
     private readonly Dictionary<UsageProvider, (string Key, ProviderUsageMonitor? Monitor)> _usageMonitors = new();
+    private readonly ExchangeRateMonitor _rates = new();
     private UsageTab _usageTab = UsageTab.Energy;
     private UsageRange _usageRange = UsageRange.Today;
     private UsageGrouping _usageGrouping = UsageGrouping.Program;
@@ -96,6 +97,7 @@ public partial class MainWindow
         if (_config.CloudTokensEnabled && (now - _cloudTokensAt >= CloudTokenInterval || now.Date != _cloudTokensAt.Date)) ReadCloudTokens();
         foreach (var provider in _usageMonitors.Values)
             if (provider.Monitor is { } monitor) _ = monitor.RefreshAsync(now, force);
+        if (_config.ConvertApiCosts && _usageMonitors.Values.Any(m => m.Monitor is not null)) _ = _rates.RefreshAsync(now);
     }
 
     private async void ReadCloudTokens()
@@ -157,7 +159,7 @@ public partial class MainWindow
                 var tokens = UsageTable.Sum(rows);
                 var costs = UsageTable.Costs(rows);
                 total = tokens;
-                lines.Add($"API {Fmt.Count(tokens.Total)}" + (costs.Count > 0 ? " · " + Amounts(costs) : "") + FromCache(tokens));
+                lines.Add($"API {Fmt.Count(tokens.Total)}" + (costs.Count > 0 ? " · " + Amounts(costs) + (Converted(costs) is { } own ? $" ≈ {own}" : "") : "") + FromCache(tokens));
             }
             else lines.Add("API: " + ProviderProblem(provider));
         }
@@ -194,6 +196,76 @@ public partial class MainWindow
     private static string Amounts(IReadOnlyDictionary<string, double> costs)
         => string.Join(" + ", costs.OrderBy(c => c.Key, StringComparer.Ordinal)
             .Select(c => $"{Format.Number(c.Value, c.Value is > 0 and < 0.01 ? "0.0000" : "0.00")} {c.Key}"));
+
+    /// <summary>The costs in the currency of the electricity price; null when that is off, not possible or not needed.</summary>
+    private string? Converted(IReadOnlyDictionary<string, double> costs)
+    {
+        if (!_config.ConvertApiCosts || _rates.Latest is not { } rates || costs.Count == 0 || costs.Keys.All(c => c == _config.Currency)) return null;
+        var sum = 0.0;
+        foreach (var (currency, amount) in costs)
+        {
+            if (rates.Rate(currency, _config.Currency) is not { } rate) return null;
+            sum += amount / rate;
+        }
+        return Amounts(new Dictionary<string, double> { [_config.Currency] = sum });
+    }
+
+    // ---- credit -----------------------------------------------------------------------
+
+    private UsageProvider ShownProvider => _usageTab == UsageTab.Anthropic ? UsageProvider.Anthropic : UsageProvider.OpenAi;
+
+    private void SetBalance_Click(object sender, RoutedEventArgs e)
+    {
+        var text = BalanceBox.Text.Trim();
+        ApiBalance? balance = null;
+        if (text.Length > 0)
+        {
+            if (!PriceText.TryParse(text, out var amount) || amount < 0) { BalanceText.Text = Strings.Get("Enter the credit as a number, for example 25.50"); return; }
+            balance = ApiBalance.Set(amount, DateTimeOffset.Now, _usageMonitors[ShownProvider].Monitor?.Latest?.Rows ?? Array.Empty<UsageRow>());
+        }
+        if (ShownProvider == UsageProvider.Anthropic) _config.AnthropicBalance = balance;
+        else _config.OpenAiBalance = balance;
+        BalanceBox.Clear();
+        try { LLM_Pilot.Core.Config.ConfigStore.Save(_config, LLM_Pilot.Core.Config.ConfigStore.DefaultPath); }
+        catch { /* stays until the next save */ }
+        RenderUsage();
+    }
+
+    private void BillingPage_Click(object sender, RoutedEventArgs e)
+    {
+        var page = ShownProvider == UsageProvider.Anthropic ? "https://platform.claude.com/spending/billing" : "https://platform.openai.com/settings/organization/billing/overview";
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page) { UseShellExecute = true })?.Dispose(); }
+        catch { /* no browser */ }
+    }
+
+    private void RenderBalance(UsageProvider provider, ProviderUsage? usage)
+    {
+        BalancePanel.Visibility = HasKey(provider) ? Visibility.Visible : Visibility.Collapsed;
+        if ((provider == UsageProvider.Anthropic ? _config.AnthropicBalance : _config.OpenAiBalance) is not { } balance)
+        {
+            BalanceText.Text = Strings.Get("Remaining credit: not entered yet");
+            return;
+        }
+        var left = new Dictionary<string, double> { [ApiBalance.Currency] = balance.Remaining(usage?.Rows ?? Array.Empty<UsageRow>()) };
+        BalanceText.Text = $"{Strings.Get("Remaining credit (estimated)")}: {Amounts(left)}" + (Converted(left) is { } own ? $" ≈ {own}" : "")
+            + $" · {Strings.Get("entered")} {Time(balance.SetAt)}: {Amounts(new Dictionary<string, double> { [ApiBalance.Currency] = balance.Amount })}";
+    }
+
+    /// <summary>Limits and credits of the plan behind Codex, one line; empty when its logs do not contain them.</summary>
+    private string CodexPlan()
+    {
+        if (_cloudTokens?.Limits is not { } plan) return "";
+        var parts = plan.Limits.Select(limit =>
+        {
+            var hours = limit.Window.TotalHours;
+            var name = hours <= 0 ? Strings.Get("limit") : hours < 24 ? $"{Format.Number(hours, "0.#")} {Strings.Get("hours")}" : $"{Format.Number(hours / 24, "0.#")} {Strings.Get("days")}";
+            return limit.ResetsAt <= DateTimeOffset.Now ? $"{name}: {Strings.Get("reset since then")}"
+                : $"{name}: {Format.Number(Math.Max(0, 100 - limit.UsedPercent), "0")} % {Strings.Get("left")}" + (limit.ResetsAt is { } at ? $" ({Strings.Get("renewed")} {Time(at)})" : "");
+        }).ToList();
+        if (plan.Credits is { Length: > 0 } credits)
+            parts.Add($"{Strings.Get("Credits")}: " + (double.TryParse(credits, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? Format.Number(number, "0.##") : credits));
+        return Environment.NewLine + $"{Strings.Get("ChatGPT plan at")} {Time(plan.At)} · " + string.Join(" · ", parts);
+    }
 
     // ---- tabs -------------------------------------------------------------------------
 
@@ -246,6 +318,7 @@ public partial class MainWindow
         UsageByDayButton.Content = Strings.Get(_usageRange == UsageRange.All ? "Month" : "Day");
         UsageByProgramButton.Content = Strings.Get(_usageTab == UsageTab.Local ? "Backend" : "Program");
         LogUsageSection.Visibility = _usageTab == UsageTab.Local || !_config.CloudTokensEnabled ? Visibility.Collapsed : Visibility.Visible;
+        BalancePanel.Visibility = Visibility.Collapsed;
         if (_usageTab == UsageTab.Local) RenderLocalUsage();
         else RenderProviderUsage(_usageTab == UsageTab.Anthropic ? UsageProvider.Anthropic : UsageProvider.OpenAi);
     }
@@ -291,13 +364,16 @@ public partial class MainWindow
             if (_usageRange == UsageRange.All && usage?.Since is { } since)
                 status.Add(Since(since) + (_usageMonitors[provider].Monitor!.HistoryComplete(DateTimeOffset.Now) ? "" : $" · {Strings.Get("older months are still missing")}"));
         }
+        if (usage is not null && Converted(UsageTable.Costs(usage.Rows)) is not null && _rates.Latest is { } rates && rates.Rate("USD", _config.Currency) is { } rate)
+            status.Add($"1 {_config.Currency} = {Format.Number(rate, "0.0000")} USD ({Strings.Get("rate of the ECB of")} {rates.Day.ToString("d", Format.Culture)}) · {Strings.Get("costs without tax")}");
         UsageStatusText.Text = string.Join(Environment.NewLine, status);
+        RenderBalance(provider, usage);
         Show(UsageGrid, usage is null ? null : InRange(usage.Rows, utc: true), "Program (API key)", "without an API key", "other", showCost: true);
 
         if (!_config.CloudTokensEnabled) return;
         var logs = LogRows(provider);
         LogUsageTitle.Text = $"{LogProgram(provider)} · {Strings.Get("from the logs on this computer")}";
-        LogUsageText.Text = logs is null ? LogProblem() : Strings.Get(LogsAreInApi(provider) ? "usage.logs.api" : "usage.logs.plan") + Since(logs);
+        LogUsageText.Text = logs is null ? LogProblem() : Strings.Get(LogsAreInApi(provider) ? "usage.logs.api" : "usage.logs.plan") + Since(logs) + (provider == UsageProvider.OpenAi ? CodexPlan() : "");
         Show(LogUsageGrid, logs is null ? null : InRange(logs, utc: false), "Project folder", "unknown folder", "unknown model", showCost: false);
     }
 
@@ -314,6 +390,8 @@ public partial class MainWindow
         grid.Columns[0].Header = Strings.Get(_usageGrouping switch { UsageGrouping.Program => programHeader, UsageGrouping.Model => "Model", UsageGrouping.Month => "Month", _ => "Day" });
         grid.Columns[3].Visibility = _usageTab == UsageTab.Local ? Visibility.Collapsed : Visibility.Visible;
         grid.Columns[4].Visibility = showCost ? Visibility.Visible : Visibility.Collapsed;
+        grid.Columns[5].Visibility = showCost && Converted(UsageTable.Costs(rows)) is not null ? Visibility.Visible : Visibility.Collapsed;
+        grid.Columns[5].Header = $"{Strings.Get("Costs")} ({_config.Currency})";
 
         var shown = new List<UsageTableRow>();
         foreach (var line in UsageTable.Build(rows, _usageGrouping))
@@ -338,8 +416,8 @@ public partial class MainWindow
         if (selected < shown.Count) grid.SelectedIndex = selected;
     }
 
-    private static UsageTableRow Row(string group, bool isDetail, bool isTotal, string name, TokenUsage tokens, IReadOnlyDictionary<string, double> costs)
-        => new(group, isDetail, isTotal, name, Fmt.Count(tokens.Input), Fmt.Count(tokens.Output), Fmt.Count(tokens.CacheRead), costs.Count == 0 ? "–" : Amounts(costs));
+    private UsageTableRow Row(string group, bool isDetail, bool isTotal, string name, TokenUsage tokens, IReadOnlyDictionary<string, double> costs)
+        => new(group, isDetail, isTotal, name, Fmt.Count(tokens.Input), Fmt.Count(tokens.Output), Fmt.Count(tokens.CacheRead), costs.Count == 0 ? "–" : Amounts(costs), Converted(costs) ?? "–");
 
     /// <summary>A click on a group opens or closes its details.</summary>
     private void UsageGrid_Click(object sender, MouseButtonEventArgs e)

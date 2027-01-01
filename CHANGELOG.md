@@ -15,6 +15,9 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - **All recorded months** in one table. Anthropic and OpenAI are asked once for up to a year back, and the logs of Claude Code
   and Codex are read in full once. The sums per day then stay on this computer, even when a provider or Claude Code deletes
   its own.
+- API costs also in the currency of the electricity price, at the daily rate of the European Central Bank.
+- Remaining API credit, estimated from an entered amount and the costs since then, and the limits and credits of the ChatGPT
+  plan as reported by Codex.
 
 ### Changed
 - The overview shows one tile each for the local models, Anthropic and OpenAI. Plan and API usage are added up there; a

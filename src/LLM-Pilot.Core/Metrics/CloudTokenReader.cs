@@ -16,7 +16,13 @@ public readonly record struct TokenUsage(long Input, long Output, long CacheRead
 /// Rows per day, project folder and model and tool; null when the tool has no log folder on this computer. Days are
 /// local days, and <see cref="UsageRow.Program"/> holds the project folder.
 /// </summary>
-public sealed record CloudTokens(IReadOnlyList<UsageRow>? ClaudeCode, IReadOnlyList<UsageRow>? Codex);
+public sealed record CloudTokens(IReadOnlyList<UsageRow>? ClaudeCode, IReadOnlyList<UsageRow>? Codex, CodexLimits? Limits = null);
+
+/// <summary>Used share of one limit of a plan. <see cref="ResetsAt"/> is null when it is not known.</summary>
+public sealed record PlanLimit(double UsedPercent, TimeSpan Window, DateTimeOffset? ResetsAt);
+
+/// <summary>Limits and credits of the ChatGPT plan at the last answer Codex got. <see cref="Credits"/> is null when not reported.</summary>
+public sealed record CodexLimits(DateTimeOffset At, IReadOnlyList<PlanLimit> Limits, string? Credits);
 
 /// <summary>
 /// Reads the tokens of Claude Code and Codex from the session logs both tools write on this computer. Claude Code deletes
@@ -38,6 +44,7 @@ public sealed class CloudTokenReader
     /// <summary>Claude Code repeats an answer on several lines and copies it into resumed sessions; its id counts once.</summary>
     private readonly Dictionary<string, UsageRow> _claudeAnswers = new(StringComparer.Ordinal);
     private DateOnly _first;
+    private CodexLimits? _limits;
     private readonly string? _historyPath;
     private History? _history;
 
@@ -86,7 +93,7 @@ public sealed class CloudTokenReader
         foreach (var old in _claudeAnswers.Where(a => a.Value.Day < first).Select(a => a.Key).ToList()) _claudeAnswers.Remove(old);
         var tokens = new CloudTokens(
             WithHistory(claude ? Merge(_claudeAnswers.Values, first, today) : null, _history?.ClaudeCode, today),
-            WithHistory(codex ? Merge(_codexFiles.Values.SelectMany(f => f.Usage.Select(u => new UsageRow(u.Key.Day, f.Project, u.Key.Model, u.Value))), first, today) : null, _history?.Codex, today));
+            WithHistory(codex ? Merge(_codexFiles.Values.SelectMany(f => f.Usage.Select(u => new UsageRow(u.Key.Day, f.Project, u.Key.Model, u.Value))), first, today) : null, _history?.Codex, today), _limits);
         if (_historyPath is not null && _history?.SavedOn != today) Save(new History(today, tokens.ClaudeCode, tokens.Codex));
         return tokens;
     }
@@ -249,6 +256,7 @@ public sealed class CloudTokenReader
                 if (file.Inherited && Text(payload, "turn_id") is string turn && string.CompareOrdinal(turn, file.SessionId) >= 0) file.Inherited = false;
                 return;
             case "event_msg" when Text(payload, "type") == "token_count":
+                if (!file.Local) ReadLimits(root, Object(payload, "rate_limits"));
                 var info = Object(payload, "info");
                 var total = CodexUsage(Object(info, "total_token_usage"));
                 var last = CodexUsage(Object(info, "last_token_usage"));
@@ -266,6 +274,27 @@ public sealed class CloudTokenReader
 
                 void Add(TokenUsage tokens) => file.Usage[(day, file.Model)] = file.Usage.GetValueOrDefault((day, file.Model)) + tokens;
         }
+    }
+
+    /// <summary>Keeps the newest limits of the plan. Single models can have limits of their own, which are left out.</summary>
+    private void ReadLimits(JsonElement root, JsonElement limits)
+    {
+        if (limits.ValueKind != JsonValueKind.Object || Text(limits, "limit_id") is not (null or "codex")) return;
+        if (!root.TryGetProperty("timestamp", out var value) || value.ValueKind != JsonValueKind.String || !value.TryGetDateTimeOffset(out var at) || at < _limits?.At) return;
+        var windows = new List<PlanLimit>();
+        foreach (var name in new[] { "primary", "secondary" })
+        {
+            var window = Object(limits, name);
+            if (window.ValueKind != JsonValueKind.Object || !window.TryGetProperty("used_percent", out var used) || used.ValueKind != JsonValueKind.Number) continue;
+            var reset = Number(window, "resets_at");
+            windows.Add(new PlanLimit(used.GetDouble(), TimeSpan.FromMinutes(Math.Min(Number(window, "window_minutes"), 60 * 24 * 366)),
+                reset is > 0 and < 253402300800 ? DateTimeOffset.FromUnixTimeSeconds(reset) : null));
+        }
+        var credits = Object(limits, "credits");
+        string? balance = null;
+        if (credits.ValueKind == JsonValueKind.Object && credits.TryGetProperty("balance", out var left) && left.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+            balance = left.ToString();
+        if (windows.Count > 0 || balance is not null) _limits = new CodexLimits(at, windows, balance);
     }
 
     /// <summary>OpenAI counts cached tokens as part of the input and reasoning as part of the output.</summary>

@@ -173,6 +173,11 @@ public sealed class AppConfig
     /// <summary>The program is billed through an API key instead of a plan, so the provider's figures already contain it.</summary>
     public bool ClaudeCodeUsesApiKey { get; set; }
     public bool CodexUsesApiKey { get; set; }
+    /// <summary>Also show API costs in <see cref="Currency"/>, at the daily rate of the European Central Bank.</summary>
+    public bool ConvertApiCosts { get; set; } = true;
+    /// <summary>Prepaid API credit as last entered; null = not shown.</summary>
+    public LLM_Pilot.Core.Usage.ApiBalance? AnthropicBalance { get; set; }
+    public LLM_Pilot.Core.Usage.ApiBalance? OpenAiBalance { get; set; }
 
     // ---- Windows notifications; the limits are the diagnostic thresholds below ----
     public bool AlertTemperature { get; set; } = true;

@@ -158,6 +158,18 @@ public sealed class TokenTests : IDisposable
     }
 
     [Fact]
+    public void Codex_limits_are_those_of_the_newest_answer()
+    {
+        static string Limits(string limits, DateTimeOffset at) => $$$"""{"timestamp":"{{{Time(at)}}}","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{{{limits}}}}}""" + "\n";
+        Append(Codex, "rollout-b.jsonl", Limits("""{"limit_id":"codex","primary":{"used_percent":37.5,"window_minutes":300,"resets_at":1800000000},"secondary":{"used_percent":60,"window_minutes":10080,"resets_at":null},"credits":{"has_credits":true,"unlimited":false,"balance":"120.5"}}""", Now)
+            + Limits("""{"limit_id":"other_model","primary":{"used_percent":1,"window_minutes":300}}""", Now.AddMinutes(1)) + Limits("null", Now.AddMinutes(2)));
+        Append(Codex, "rollout-c.jsonl", Limits("""{"primary":{"used_percent":99,"window_minutes":300}}""", Now.AddHours(-1)));
+        var limits = Reader().Scan(Now).Limits!;
+        Assert.Equal("120.5", limits.Credits);
+        Assert.Equal(new[] { new PlanLimit(37.5, TimeSpan.FromHours(5), DateTimeOffset.FromUnixTimeSeconds(1800000000)), new PlanLimit(60, TimeSpan.FromDays(7), null) }, limits.Limits);
+    }
+
+    [Fact]
     public void Runner_observations_add_only_what_is_new()
     {
         var tracker = new RunnerActivityTracker();

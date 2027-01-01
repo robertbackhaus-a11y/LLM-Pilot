@@ -200,6 +200,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,6" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                    Text="Optional. An admin key reads the usage of your organization per API key and model. It can do more than that, so give it an expiry date. It is stored encrypted for your Windows user and is only sent to its provider."/>
@@ -218,6 +219,8 @@
                         <TextBlock x:Name="ProviderTestText" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                         <CheckBox x:Name="ClaudeCodeApiCheck" Grid.Row="4" Grid.ColumnSpan="2" Content="Claude Code uses an API key instead of a plan"
                                   ToolTip="The figures of the provider then already contain the program, so its logs are not added to the sum."/>
+                        <CheckBox x:Name="ConvertCostsCheck" Grid.Row="6" Grid.ColumnSpan="2" Margin="0,6,0,0" Content="Also show API costs in the currency of the electricity price"
+                                  ToolTip="Uses the daily reference rate of the European Central Bank. Only the rate is requested, nothing else is sent."/>
                         <CheckBox x:Name="CodexApiCheck" Grid.Row="5" Grid.ColumnSpan="2" Margin="0,6,0,0" Content="Codex uses an API key instead of a plan"
                                   ToolTip="The figures of the provider then already contain the program, so its logs are not added to the sum."/>
                     </Grid>

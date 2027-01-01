@@ -75,6 +75,7 @@ public partial class SettingsWindow : Window
         CloudTokensCheck.IsChecked = _working.CloudTokensEnabled;
         ClaudeCodeApiCheck.IsChecked = _working.ClaudeCodeUsesApiKey;
         CodexApiCheck.IsChecked = _working.CodexUsesApiKey;
+        ConvertCostsCheck.IsChecked = _working.ConvertApiCosts;
         RemoveAnthropicButton.IsEnabled = _working.AnthropicAdminKeyProtected.Length > 0;
         RemoveOpenAiButton.IsEnabled = _working.OpenAiAdminKeyProtected.Length > 0;
         MinimizeToTrayCheck.IsChecked = _working.MinimizeToTray;
@@ -307,6 +308,7 @@ public partial class SettingsWindow : Window
         if (OpenAiKeyBox.Password.Trim().Length > 0) _working.OpenAiAdminKeyProtected = TokenProtector.Protect(OpenAiKeyBox.Password);
         _working.ClaudeCodeUsesApiKey = ClaudeCodeApiCheck.IsChecked == true;
         _working.CodexUsesApiKey = CodexApiCheck.IsChecked == true;
+        _working.ConvertApiCosts = ConvertCostsCheck.IsChecked == true;
         _working.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
         if (_autostartAvailable) _working.AutoStartEnabled = AutoStartCheck.IsChecked == true;
 

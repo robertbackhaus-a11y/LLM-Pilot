@@ -115,7 +115,23 @@ The screenshots were taken from v1.5.0 with example data; GPU, models, costs and
 
 ![Energy and costs](docs/images/energy.png)
 
+**Tokens and costs by source**
+
+Anthropic: programs with an API key, and Claude Code from the plan
+
 ![Tokens and costs of programs with an Anthropic API key, and of Claude Code](docs/images/usage-anthropic.png)
+
+All recorded months
+
+![Tokens and costs of all recorded months](docs/images/usage-months.png)
+
+OpenAI: programs with an API key, and Codex from the plan
+
+![Tokens and costs of programs with an OpenAI API key, and of Codex](docs/images/usage-openai.png)
+
+Local models
+
+![Tokens of the local models](docs/images/usage-local.png)
 
 **Models and backend with Ollama**
 
@@ -209,6 +225,10 @@ The overview shows the tokens of today for the local models, Anthropic and OpenA
 - **Local models:** tokens per backend and model, for all programs, while LLM-PILOT is running. The backends do not report which program asked.
 - **Claude Code and Codex:** read from the session logs these programs keep on this computer (`.claude\projects` and `.codex\sessions` in the user folder), per project folder and model. Only the counters are read and nothing is sent. This can be switched off in the settings.
 - **Programs with an API key:** tokens and costs per API key and model as billed by the provider. This needs an admin key in the settings; for Anthropic it requires an organization in the Console. Give every program its own API key to see it as its own line. Days are UTC days, and the figures of Anthropic usually arrive within a few hours.
+
+- **Other currencies:** the providers bill in US dollars. The costs are also shown in the currency of the electricity price, at the daily reference rate of the European Central Bank and without tax. The rate is requested from `www.ecb.europa.eu` only when an admin key is stored, and this can be switched off in the settings.
+- **Remaining API credit:** the providers do not report it to other programs. Enter it once as shown on their billing page; LLM-PILOT then subtracts the costs reported since. Enter it again after a top-up or when credit expires.
+- **ChatGPT plan:** the remaining limits and, if Codex writes them, the remaining credits at its last answer. Claude Code does not write such figures to its logs.
 
 An admin key can do more than read the usage, so give it an expiry date. LLM-PILOT stores it encrypted for the current Windows user (DPAPI), sends only read requests and sends the key only to its provider. Programs running under the same Windows user could still read it. Claude and ChatGPT in the browser and in the apps are not included.
 

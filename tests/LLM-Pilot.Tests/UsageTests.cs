@@ -261,6 +261,35 @@ public sealed class UsageTests : IDisposable
     }
 
     [Fact]
+    public async Task Exchange_rates_are_read_rarely_and_kept()
+    {
+        const string xml = """<?xml version="1.0"?><gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref"><Cube><Cube time='2026-12-31'><Cube currency='USD' rate='1.25'/><Cube currency='GBP' rate='0.5'/></Cube></Cube></gesmes:Envelope>""";
+        var path = Path.Combine(_root, "rates.json");
+        var server = new Server(("/stats/eurofxref/eurofxref-daily.xml", xml));
+        var monitor = new ExchangeRateMonitor(path, server);
+        await monitor.RefreshAsync(Now);
+        await monitor.RefreshAsync(Now.AddHours(2));
+        Assert.Single(server.Requests);
+        var rates = new ExchangeRateMonitor(path, server).Latest!;
+        Assert.Equal(new DateOnly(2026, 12, 31), rates.Day);
+        Assert.Equal(1.25, rates.Rate("USD", "EUR"));
+        Assert.Equal(2.5, rates.Rate("USD", "GBP"));
+        Assert.Null(rates.Rate("USD", "XXX"));
+        Assert.Null(ExchangeRates.Parse("<html>", Now));
+        Assert.Null(ExchangeRates.Parse("<a/>", Now));
+    }
+
+    [Fact]
+    public void The_credit_shrinks_by_the_costs_since_it_was_entered()
+    {
+        static UsageRow Cost(int day, double cost, string currency = "USD") => new(new DateOnly(2027, 1, day), "A", "x", default, cost, currency);
+        var balance = ApiBalance.Set(50, Now, new[] { Cost(19, 9), Cost(20, 2) });
+        Assert.Equal(50, balance.Remaining(new[] { Cost(19, 9), Cost(20, 2) }));
+        Assert.Equal(45.5, balance.Remaining(new[] { Cost(19, 9), Cost(20, 3), Cost(21, 3.5), Cost(21, 8, "EUR") }));
+        Assert.Equal(50, balance.Remaining(Array.Empty<UsageRow>()));
+    }
+
+    [Fact]
     public void Months_are_ranges_and_groups()
     {
         var today = new DateOnly(2027, 1, 1);

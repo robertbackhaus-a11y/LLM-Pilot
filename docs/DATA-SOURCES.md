@@ -871,6 +871,11 @@ steht in `basalt_config.json`; `num_ctx` des Benchmarks wird nicht gesendet.
   (Projektordner, Modell, Zähler, kein Text). Je Tag gilt die Seite mit der größeren Summe.
 - OpenAI lehnt `group_by=api_key_id` bei `/costs` für manche Organisationen mit HTTP 400 ab. Dann werden die Kosten je Projekt
   gelesen und einem Schlüssel nur zugeordnet, wenn an dem Tag im Projekt nur er das Modell genutzt hat.
+- Wechselkurs: `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml`, höchstens alle 12 Stunden und nur mit
+  hinterlegtem Admin-Schlüssel. Alle Zeiträume werden zum letzten Kurs umgerechnet, nicht zum Kurs des jeweiligen Tages.
+- Restguthaben der API: Eingabe minus gemeldete Kosten seit der Eingabe. Kosten, die der Anbieter verspätet für die Zeit
+  davor meldet, werden mit abgezogen; verfallene Guthaben sind nicht erkennbar.
+- ChatGPT-Abo: `rate_limits` des neuesten `token_count`-Ereignisses von Codex (`limit_id` leer oder `codex`).
 - OpenAI: Nur die Tokens der Textmodelle (`completions`) sind enthalten. Kosten anderer Dienste erscheinen ohne Tokens.
 
 ## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen
