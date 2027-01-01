@@ -123,6 +123,14 @@ public sealed class TokenTests : IDisposable
         Assert.Equal(new[] { ("/c", "gpt-a", 1L), ("/c", "gpt-b", 2L) }, tokens.Codex!.Select(r => (r.Program, r.Model, r.Tokens.Output)).Order());
     }
 
+    [Theory]
+    [InlineData(@"C:\src\App\.claude\worktrees\calm-river-1a2b3c", @"C:\src\App")]
+    [InlineData("/src/App/.claude/worktrees/calm-river/sub", "/src/App")]
+    [InlineData(@"C:\src\App", @"C:\src\App")]
+    [InlineData("", "")]
+    public void A_worktree_counts_for_its_project(string folder, string project)
+        => Assert.Equal(project, CloudTokenReader.ProjectFolder(folder));
+
     [Fact]
     public void Runner_observations_add_only_what_is_new()
     {

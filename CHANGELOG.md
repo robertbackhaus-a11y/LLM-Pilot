@@ -11,6 +11,7 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - **Usage billed by Anthropic and OpenAI** per API key and model, with costs in USD. It is off until an admin key is entered
   in the settings. The key is stored encrypted for the Windows user and is only sent to its provider.
 - The tokens of Claude Code and Codex are split by project folder and model, those of the local models by backend and model.
+  Worktrees of Claude Code count for the project they were made from.
 
 ### Changed
 - The overview shows one tile each for the local models, Anthropic and OpenAI. Plan and API usage are added up there; a

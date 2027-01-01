@@ -173,7 +173,7 @@ public sealed class CloudTokenReader
         var next = new TokenUsage(Number(usage, "input_tokens") + Number(usage, "cache_creation_input_tokens"),
             Number(usage, "output_tokens"), Number(usage, "cache_read_input_tokens"));
         // The folder can change within a session; the one it was started in names the project.
-        if (file.Project.Length == 0) file.Project = Text(root, "cwd") ?? "";
+        if (file.Project.Length == 0) file.Project = ProjectFolder(Text(root, "cwd") ?? "");
         if (!_claudeAnswers.TryGetValue(id, out var known)) { _claudeAnswers[id] = new UsageRow(day, file.Project, model, next); return; }
         // Earlier lines of one answer can carry a counter that is not final yet.
         var old = known.Tokens;
@@ -193,7 +193,7 @@ public sealed class CloudTokenReader
             // Only the first one describes this file; a forked session repeats the one of its origin.
             case "session_meta" when file.SessionId is null:
                 file.SessionId = Text(payload, "id") ?? "";
-                file.Project = Text(payload, "cwd") ?? "";
+                file.Project = ProjectFolder(Text(payload, "cwd") ?? "");
                 file.Inherited = Text(payload, "forked_from_id") is not null;
                 file.Local = Text(payload, "model_provider") is string provider
                     && (provider.Contains("ollama", StringComparison.OrdinalIgnoreCase) || provider.Contains("lmstudio", StringComparison.OrdinalIgnoreCase)
@@ -259,4 +259,11 @@ public sealed class CloudTokenReader
 
     private static long Number(JsonElement element, string name)
         => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? Math.Max(0, number) : 0;
+
+    /// <summary>A worktree of Claude Code (project\.claude\worktrees\name) belongs to the project it was made from.</summary>
+    internal static string ProjectFolder(string folder)
+    {
+        var at = folder.Replace('\\', '/').IndexOf("/.claude/worktrees/", StringComparison.OrdinalIgnoreCase);
+        return at > 0 ? folder[..at] : folder;
+    }
 }

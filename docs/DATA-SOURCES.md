@@ -854,7 +854,7 @@ steht in `basalt_config.json`; `num_ctx` des Benchmarks wird nicht gesendet.
 | Quelle | Abruf | Aufteilung | Tage |
 |---|---|---|---|
 | Lokale Modelle | `GET /slots` der Runner; Modellname über das Manifest zum Blob des Runners, sonst das einzige geladene Modell | Backend, Modell | lokal |
-| Claude Code, Codex | Sitzungsprotokolle auf diesem PC (`*.jsonl`), nur Zähler | Projektordner, Modell | lokal |
+| Claude Code, Codex | Sitzungsprotokolle auf diesem PC (`*.jsonl`), nur Zähler | Projektordner (Worktrees unter `.claude\worktrees` zählen zum Projekt), Modell | lokal |
 | Anthropic | `GET /v1/organizations/analytics/usage` und `/cost` (Beta `analytics-usage-cost-2026-08-24`), Namen aus `/v1/organizations/api_keys` | API-Schlüssel, Modell | UTC |
 | OpenAI | `GET /v1/organization/usage/completions` und `/costs`, Namen aus `/v1/organization/projects/{id}/api_keys` | API-Schlüssel, Modell | UTC |
 
