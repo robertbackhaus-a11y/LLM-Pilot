@@ -8,7 +8,7 @@ Designed for local AI workstations, it provides visibility into resource usage a
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Basalt](https://img.shields.io/badge/backend-Basalt-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
-**Version:** v1.6.0 - Tokens and costs by program, model and month for the local models, Anthropic and OpenAI, also in your own currency. All versions are described in the [changelog](CHANGELOG.md).
+**Version:** v1.7.0 - Fixes for data safety, warnings, energy history and the connection list, and a simpler connection filter. All versions are described in the [changelog](CHANGELOG.md).
 
 ![LLM-PILOT overview](docs/images/overview.png)
 
@@ -264,13 +264,13 @@ LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-
 
 Check the [GitHub Releases](https://github.com/robertbackhaus-a11y/LLM-Pilot/releases) page for published Windows installation packages and version-specific instructions.
 
-The v1.6.0 installer is built using Inno Setup 6:
+The v1.7.0 installer is built using Inno Setup 6:
 
-`LLM-PILOT-1.6.0-setup.exe`
+`LLM-PILOT-1.7.0-setup.exe`
 
 The installer supports German and English, per-user installation without administrator privileges, and optional Windows autostart. The framework-dependent application requires the .NET 10 Windows Desktop Runtime; install it if missing. An upgrade over an existing installation keeps `%APPDATA%\LLM-Pilot\config.json` unchanged (verified byte-identical over three real setup runs, see `docs/ANALYSIS.md` section 22 point 7).
 
-`build.cmd` additionally produces a portable package `LLM-PILOT-1.6.0-portable-win-x64.zip` containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
+`build.cmd` additionally produces a portable package `LLM-PILOT-1.7.0-portable-win-x64.zip` containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
 
 ### Portable package
 
@@ -315,7 +315,7 @@ LLM-Pilot.exe --selftest
 dotnet test tests\LLM-Pilot.Tests
 ```
 
-The self-test prints dashboard telemetry. The v1.6.0 test suite records 470 passing tests on a Windows runner (`dotnet test`), covering telemetry backends, missing NVML handling, bounded history and polling cadence, energy integration and cost calculation, configuration migration/downgrade, single-instance config guard, installer script pins and the formatting/navigation consolidation.
+The self-test prints dashboard telemetry. The v1.7.0 test suite records 482 passing tests on a Windows runner (`dotnet test`), covering telemetry backends, missing NVML handling, bounded history and polling cadence, energy integration and cost calculation, configuration migration/downgrade, single-instance config guard, installer script pins and the formatting/navigation consolidation.
 
 ### Source layout
 
