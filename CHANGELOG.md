@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
-## [Unreleased]
+## [1.7.0] - 2027-01-01
 
 ### Fixed
 - A data file that is locked while LLM-PILOT starts is no longer replaced by an empty one. It is left alone and a notification
@@ -540,7 +540,7 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - Connection detection: `ConnectionMonitor.CollectNative` decoded native TCP-table ports with a byte
   swap that truncated them to 0; ports are now decoded by `ToHostPort(uint)` and kept unsigned.
 
-## [Unreleased]
+## [1.7.0] - 2027-01-01
 
 ### Accepted
 - **Task closed by manual client acceptance (final).** The client (Auftraggeber) reviewed and
