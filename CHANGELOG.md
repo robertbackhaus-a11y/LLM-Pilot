@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows https://keepachangelog.com/en/1.1.0/.
 
-## [Unreleased]
+## [1.6.0] - 2027-01-01
 
 ### Added
 - **Tokens and costs by source**: "Energy & Costs" has the tabs Energy, Local, Anthropic and OpenAI. The last three split the
@@ -22,7 +22,6 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 ### Changed
 - The overview shows one tile each for the local models, Anthropic and OpenAI. Plan and API usage are added up there; a
   program that uses an API key can be marked in the settings so that it is not counted twice.
-
 - The tokens of the local models are kept permanently instead of for 90 days.
 
 ### Known limits

@@ -2,9 +2,9 @@
 
 **Positioning:** Local AI Monitoring, Performance Analytics & Resource Management for Windows.
 
-**Current released state: v1.5.0 "Tokens of Today & Plain Diagnostics", tagged `v1.5.0` and
+**Current released state: v1.6.0 "Tokens & Costs by Source", tagged `v1.6.0` and
 published as a GitHub release** (portable ZIP and Inno Setup installer in `artifacts\`:
-`LLM-PILOT-1.5.0-portable-win-x64.zip`, `LLM-PILOT-1.5.0-setup.exe`).
+`LLM-PILOT-1.6.0-portable-win-x64.zip`, `LLM-PILOT-1.6.0-setup.exe`).
 **v0.8.0 "Multi-Backend Support" completed** (backend abstraction `IBackendClient`, configurable backend
 endpoint list with per-backend status, per-value backend source labelling, backend-aware analytics;
 MB01–MB04 closed, see the status note below the v0.8.0 table).
