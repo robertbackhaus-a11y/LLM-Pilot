@@ -109,7 +109,8 @@ try {
     $isRow = New-Object Windows.Automation.PropertyCondition $automation::ControlTypeProperty, ([Windows.Automation.ControlType]::DataItem)
     $row = (Find 'UsageGrid').FindFirst('Descendants', $isRow)
     $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $row.SetFocus()
+    # Only the cells of a row take the keyboard focus.
+    $row.FindAll('Children', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.IsKeyboardFocusable } | Select-Object -First 1 | ForEach-Object { $_.SetFocus() }
     Add-Type -AssemblyName System.Windows.Forms
     [Windows.Forms.SendKeys]::SendWait(' ')
     Start-Sleep -Seconds 2
