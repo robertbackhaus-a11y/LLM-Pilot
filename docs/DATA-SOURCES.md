@@ -849,6 +849,22 @@ Am 28.12.2026 gegen einen laufenden Server 0.11.0 unter Windows geprueft (Feldna
 Hintergrundabfragen senden keine Chat-Anfrage, denn die wuerde ein entladenes Modell wieder laden. Das Kontextfenster
 steht in `basalt_config.json`; `num_ctx` des Benchmarks wird nicht gesendet.
 
+## 15. Tokens und Kosten nach Quelle
+
+| Quelle | Abruf | Aufteilung | Tage |
+|---|---|---|---|
+| Lokale Modelle | `GET /slots` der Runner; Modellname über das Manifest zum Blob des Runners, sonst das einzige geladene Modell | Backend, Modell | lokal |
+| Claude Code, Codex | Sitzungsprotokolle auf diesem PC (`*.jsonl`), nur Zähler | Projektordner, Modell | lokal |
+| Anthropic | `GET /v1/organizations/analytics/usage` und `/cost` (Beta `analytics-usage-cost-2026-08-24`), Namen aus `/v1/organizations/api_keys` | API-Schlüssel, Modell | UTC |
+| OpenAI | `GET /v1/organization/usage/completions` und `/costs`, Namen aus `/v1/organization/projects/{id}/api_keys` | API-Schlüssel, Modell | UTC |
+
+- Eingabe enthält nie die aus dem Cache gelesenen Tokens. OpenAI meldet sie als Teil der Eingabe, sie werden abgezogen.
+- Anthropic meldet Kosten in Cent, OpenAI in Dollar.
+- Abgefragt wird höchstens alle 15 Minuten, auf Klick auf „Aktualisieren“ höchstens jede Minute, und nur, solange die
+  Übersicht oder „Energie & Kosten“ sichtbar ist. Der letzte Stand liegt ohne Schlüssel in
+  `%APPDATA%\LLM-Pilot\usage-anthropic.json` und `usage-openai.json`.
+- OpenAI: Nur die Tokens der Textmodelle (`completions`) sind enthalten. Kosten anderer Dienste erscheinen ohne Tokens.
+
 ## 20. ST03 – Windows-Integration: Grenzen der belegten Aussagen
 
 Die folgenden Aussagen sind **nicht** durch einen Lauf in dieser Umgebung belegt und bleiben als offen gefuehrt:
