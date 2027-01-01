@@ -25,9 +25,10 @@ public class AnalyticsNavigationStringsTests
 
     [Theory]
     [InlineData("Diagnostics", "Diagnostics", "Diagnose")]
-    [InlineData("diag.state.confirmed", "confirmed", "bestätigt")]
-    [InlineData("diag.state.suspected", "suspected cause", "vermutete Ursache")]
-    [InlineData("diag.state.n", "not determineable (N)", "nicht ermittelbar (N)")]
+    [InlineData("diag.state.confirmed", "issue found", "auffällig")]
+    [InlineData("diag.state.suspected", "suspected issue", "Verdacht")]
+    [InlineData("diag.state.n", "cannot be checked", "nicht prüfbar")]
+    [InlineData("diag.state.notmet", "no issue", "unauffällig")]
     public void Diagnostics_labels_are_translated(string key, string english, string german)
     {
         Assert.Equal(english, Translate(key, UiLanguage.English));

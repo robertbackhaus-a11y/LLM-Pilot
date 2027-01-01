@@ -11,6 +11,15 @@ The format follows https://keepachangelog.com/en/1.1.0/.
 - The tokens of Claude Code and Codex come from the session logs of both programs on this computer. No API key is needed and
   nothing is sent. The two tiles can be switched off in the settings.
 
+### Changed
+- **Diagnostics in plain words**: each check has a name instead of a rule number (now in the tooltip), shows the measured
+  value next to its limit, and says "no issue" instead of "not met". Backends are shown with their name.
+- Findings of a backend that is offline and not the active one are hidden; the line above the table names it. An outage
+  of the active backend is still reported.
+
+### Fixed
+- The diagnostics no longer mention Ollama for a Basalt server.
+
 ### Known limits
 - Claude and ChatGPT in the browser, in the apps, on other computers (also in WSL) or through an API key in other
   programs are not included.
