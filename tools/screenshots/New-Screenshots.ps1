@@ -13,7 +13,7 @@ if ($LASTEXITCODE) { throw 'nvml.c does not compile' }
 $node = (Get-Command node).Source
 foreach ($name in 'ollama', 'basalt', 'llama-server', 'python') { Copy-Item $node "$work\$name.exe" -Force }
 $data = Join-Path $PSScriptRoot 'example-data.js'
-& $node $data seed (Join-Path $env:APPDATA 'LLM-Pilot')
+& $node $data seed (Join-Path $env:APPDATA 'LLM-Pilot') $work
 if ($LASTEXITCODE) { throw 'No example history' }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
@@ -68,6 +68,8 @@ function Save($name, $percent = 0) {
     "$name.png: $($size.Width) x $($size.Height)"
 }
 
+$env:CLAUDE_CONFIG_DIR = "$work\claude"
+$env:CODEX_HOME = "$work\codex"
 $started = @()
 try {
     $started += Start-Process "$work\ollama.exe" -ArgumentList "`"$data`"", 'server' -PassThru
