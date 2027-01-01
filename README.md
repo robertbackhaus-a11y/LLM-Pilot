@@ -8,7 +8,7 @@ Designed for local AI workstations, it provides visibility into resource usage a
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4) ![Ollama](https://img.shields.io/badge/backend-Ollama-black) ![Basalt](https://img.shields.io/badge/backend-Basalt-6E40C9) ![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900) ![C%23](https://img.shields.io/badge/C%23-WPF-512BD4) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4)
 
-**Version:** v1.5.0 - Tokens of today for the local models, Claude Code and Codex in the overview, and diagnostics in plain words. All versions are described in the [changelog](CHANGELOG.md).
+**Version:** v1.6.0 - Tokens and costs by program, model and month for the local models, Anthropic and OpenAI, also in your own currency. All versions are described in the [changelog](CHANGELOG.md).
 
 ![LLM-PILOT overview](docs/images/overview.png)
 
@@ -105,7 +105,7 @@ The tiles at the top show every configured backend with its state and the number
 
 Below them, GPU utilization, VRAM, GPU temperature, GPU power, CPU utilization and RAM are shown as prominent tiles. Percentage charts use a fixed 0–100 % range; temperature and power scale dynamically. The dark theme covers tables, buttons, drop-downs, input fields and scrollbars; the light theme remains available.
 
-The screenshots were taken from v1.5.0 with example data; GPU, models, costs and history are invented.
+The screenshots were taken from v1.6.0 with example data; GPU, models, costs and history are invented.
 
 **History over 7 days and client connections**
 
@@ -265,13 +265,13 @@ LLM-PILOT can be used alongside local AI applications such as OpenWebUI, REAPER-
 
 Check the [GitHub Releases](https://github.com/robertbackhaus-a11y/LLM-Pilot/releases) page for published Windows installation packages and version-specific instructions.
 
-The v1.5.0 installer is built using Inno Setup 6:
+The v1.6.0 installer is built using Inno Setup 6:
 
-`LLM-PILOT-1.5.0-setup.exe`
+`LLM-PILOT-1.6.0-setup.exe`
 
 The installer supports German and English, per-user installation without administrator privileges, and optional Windows autostart. The framework-dependent application requires the .NET 10 Windows Desktop Runtime; install it if missing. An upgrade over an existing installation keeps `%APPDATA%\LLM-Pilot\config.json` unchanged (verified byte-identical over three real setup runs, see `docs/ANALYSIS.md` section 22 point 7).
 
-`build.cmd` additionally produces a portable package `LLM-PILOT-1.5.0-portable-win-x64.zip` containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
+`build.cmd` additionally produces a portable package `LLM-PILOT-1.6.0-portable-win-x64.zip` containing the framework-dependent `publish` output plus `LICENSE`, `NOTICE` and a short runtime note. It needs the Microsoft .NET 10 Desktop Runtime (win-x64) and starts by double-clicking `publish\LLM-Pilot.exe`.
 
 ### Portable package
 
@@ -316,7 +316,7 @@ LLM-Pilot.exe --selftest
 dotnet test tests\LLM-Pilot.Tests
 ```
 
-The self-test prints dashboard telemetry. The v1.5.0 test suite records 443 passing tests on a Windows runner (`dotnet test`), covering telemetry backends, missing NVML handling, bounded history and polling cadence, energy integration and cost calculation, configuration migration/downgrade, single-instance config guard, installer script pins and the formatting/navigation consolidation.
+The self-test prints dashboard telemetry. The v1.6.0 test suite records 470 passing tests on a Windows runner (`dotnet test`), covering telemetry backends, missing NVML handling, bounded history and polling cadence, energy integration and cost calculation, configuration migration/downgrade, single-instance config guard, installer script pins and the formatting/navigation consolidation.
 
 ### Source layout
 
