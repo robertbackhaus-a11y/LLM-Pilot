@@ -142,6 +142,8 @@
                         <CheckBox x:Name="MinimizeToTrayCheck" Content="Minimize to tray" Margin="0,6,0,0"/>
                         <CheckBox x:Name="UpdateCheckCheck" Content="Check for new versions once a day" Margin="0,6,0,0"
                                   ToolTip="Asks GitHub for the newest version. Nothing is downloaded or installed."/>
+                        <CheckBox x:Name="CloudTokensCheck" Content="Show tokens of Claude Code and Codex" Margin="0,6,0,0"
+                                  ToolTip="Reads the counters in the session logs of both programs on this computer. Nothing is sent."/>
                         <TextBlock x:Name="RestartNote" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                    Text="Start behaviour (start minimized, minimize to tray, autostart) is applied from the next start of LLM-PILOT."/>
                     </StackPanel>

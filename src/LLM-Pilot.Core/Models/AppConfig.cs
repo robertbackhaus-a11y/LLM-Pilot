@@ -164,6 +164,9 @@ public sealed class AppConfig
     /// <summary>How many days of hourly averages are kept (1..730).</summary>
     public int MetricHistoryRetentionDays { get; set; } = 90;
 
+    /// <summary>Show today's tokens of Claude Code and Codex, read from their session logs on this computer.</summary>
+    public bool CloudTokensEnabled { get; set; } = true;
+
     // ---- Windows notifications; the limits are the diagnostic thresholds below ----
     public bool AlertTemperature { get; set; } = true;
     public bool AlertVram { get; set; } = true;
