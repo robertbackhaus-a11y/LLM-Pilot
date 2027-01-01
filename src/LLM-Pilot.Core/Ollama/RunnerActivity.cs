@@ -20,6 +20,9 @@ public sealed record RunnerActivity
     public double? TokensPerSecond { get; init; }
     /// <summary>Requests noticed since the start. A lower bound: requests between two observations can be missed.</summary>
     public long RequestsSeen { get; init; }
+    /// <summary>Tokens noticed with the last observation; lower bounds for the same reason as <see cref="RequestsSeen"/>.</summary>
+    public long NewPromptTokens { get; init; }
+    public long NewGeneratedTokens { get; init; }
     public string? Reason { get; init; }
 
     public static RunnerActivity Unknown(string reason) => new() { Reason = reason };
@@ -73,6 +76,7 @@ public sealed class RunnerActivityTracker
     public RunnerActivity Observe(IReadOnlyList<(int Pid, IReadOnlyList<RunnerSlot> Slots)> runners, DateTimeOffset now)
     {
         double? speed = null;
+        long newPrompt = 0, newGenerated = 0;
         foreach (var (pid, slots) in runners)
         {
             var firstLook = _knownRunners.Add(pid);
@@ -81,8 +85,15 @@ public sealed class RunnerActivityTracker
                 var known = _last.TryGetValue((pid, slot.Id), out var before);
                 var sameTask = known && before.Slot.TaskId == slot.TaskId;
                 // A finished request of an unknown past is not counted, one that is running is.
-                if (slot.Busy ? !known || !sameTask || !before.Slot.Busy
-                              : slot.TaskId is not null && !firstLook && !sameTask) _seen++;
+                var isNew = slot.Busy ? !known || !sameTask || !before.Slot.Busy
+                                      : slot.TaskId is not null && !firstLook && !sameTask;
+                if (isNew) _seen++;
+                // A known request adds what it gained since the last look, a new one everything it has so far.
+                if (sameTask || isNew)
+                {
+                    newPrompt += Math.Max(0, (slot.PromptTokens ?? 0) - (sameTask ? before.Slot.PromptTokens ?? 0 : 0));
+                    newGenerated += Math.Max(0, (slot.GeneratedTokens ?? 0) - (sameTask ? before.Slot.GeneratedTokens ?? 0 : 0));
+                }
 
                 if (sameTask && slot.Busy && slot.GeneratedTokens - before.Slot.GeneratedTokens is long tokens and > 0
                     && (now - before.At).TotalSeconds is double seconds and > 0)
@@ -103,6 +114,8 @@ public sealed class RunnerActivityTracker
             PromptTokens = busy.Any(s => s.PromptTokens is not null) ? busy.Sum(s => s.PromptTokens ?? 0) : null,
             TokensPerSecond = speed,
             RequestsSeen = _seen,
+            NewPromptTokens = newPrompt,
+            NewGeneratedTokens = newGenerated,
         };
     }
 

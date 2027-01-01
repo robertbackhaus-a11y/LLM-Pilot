@@ -71,6 +71,7 @@ public partial class SettingsWindow : Window
         ShowNonEstablishedCheck.IsChecked = _working.ShowNonEstablishedConnections;
         StartMinimizedCheck.IsChecked = _working.StartMinimized;
         UpdateCheckCheck.IsChecked = _working.UpdateCheckEnabled;
+        CloudTokensCheck.IsChecked = _working.CloudTokensEnabled;
         MinimizeToTrayCheck.IsChecked = _working.MinimizeToTray;
         AutoStartCheck.IsChecked = _autostartAvailable && _working.AutoStartEnabled;
         AutoStartCheck.IsEnabled = _autostartAvailable;
@@ -264,6 +265,7 @@ public partial class SettingsWindow : Window
             _working.EnergyHistoryRetentionDays = retention;
         _working.StartMinimized = StartMinimizedCheck.IsChecked == true;
         _working.UpdateCheckEnabled = UpdateCheckCheck.IsChecked == true;
+        _working.CloudTokensEnabled = CloudTokensCheck.IsChecked == true;
         _working.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
         if (_autostartAvailable) _working.AutoStartEnabled = AutoStartCheck.IsChecked == true;
 
