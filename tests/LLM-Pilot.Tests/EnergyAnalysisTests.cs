@@ -320,4 +320,26 @@ public class EnergyAnalysisTests : IDisposable
         // cost column is either n/a or 0.000000 depending on the aggregator; assert it is not a fabricated large value
         Assert.True(fields[5] == "n/a" || double.TryParse(fields[5], out var c) && c >= 0);
     }
+
+    /// <summary>The entry of October starts in German summer time, the one of November in winter time.</summary>
+    [Fact]
+    public void The_end_of_daylight_saving_time_is_no_gap()
+    {
+        EnergyHistoryEntry Entry(EnergyPeriod period, string key, DateTimeOffset start)
+            => new() { Period = period, Key = key, Start = start, End = start.AddHours(1), EnergyWh = 1 };
+        var summer = TimeSpan.FromHours(2);
+        var winter = TimeSpan.FromHours(1);
+        var doc = new EnergyHistoryDocument
+        {
+            Entries =
+            {
+                Entry(EnergyPeriod.Month, "2026-10", new(2026, 10, 15, 12, 0, 0, summer)),
+                Entry(EnergyPeriod.Month, "2026-11", new(2026, 11, 15, 12, 0, 0, winter)),
+                Entry(EnergyPeriod.Year, "2024", new(2024, 7, 1, 12, 0, 0, summer)),
+                Entry(EnergyPeriod.Year, "2026", new(2026, 7, 1, 12, 0, 0, summer)),
+            },
+        };
+        Assert.Equal(0, EnergyAnalysis.GapCount(EnergyAnalysis.Series(doc, EnergyPeriod.Month)));
+        Assert.Equal(1, EnergyAnalysis.Series(doc, EnergyPeriod.Year).Single(p => p.IsGap).MissingBefore); // only 2025
+    }
 }

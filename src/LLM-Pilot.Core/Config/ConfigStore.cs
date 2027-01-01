@@ -23,6 +23,9 @@ public static class ConfigStore
         Converters = { new LenientEnumConverterFactory() },
     };
 
+    /// <summary>Warnings need 30 samples in 5 minutes, so a longer interval would switch them off.</summary>
+    public const int MaxIntervalMs = 10_000;
+
     public static string DefaultPath => JsonFile.InAppData("config.json");
 
     public static AppConfig? Load(string path) => JsonFile.Read<AppConfig>(path, Options, c => Sanitize(c));
@@ -30,8 +33,9 @@ public static class ConfigStore
     /// <summary>Bring a loaded configuration into valid ranges; the file may be edited externally.</summary>
     public static AppConfig Sanitize(AppConfig c)
     {
-        c.UpdateIntervalMs = Math.Clamp(c.UpdateIntervalMs, 250, 60000);
-        c.BackgroundUpdateIntervalMs = Math.Clamp(c.BackgroundUpdateIntervalMs, 500, 120000);
+        c.UpdateIntervalMs = Math.Clamp(c.UpdateIntervalMs, 250, MaxIntervalMs);
+        c.BackgroundUpdateIntervalMs = Math.Clamp(c.BackgroundUpdateIntervalMs, 500, MaxIntervalMs);
+        MigrateConnectionFilter(c);
         c.ChartWindowMinutes = Math.Clamp(c.ChartWindowMinutes, 1, 1440);
         c.DefaultKeepAliveSeconds = Math.Clamp(c.DefaultKeepAliveSeconds, 0, 7 * 24 * 3600);
         c.PowerPricePerKwh = Limit(c.PowerPricePerKwh, 0, 1000, 0.35);
@@ -63,6 +67,17 @@ public static class ConfigStore
     }
 
     /// <summary>
+    /// Up to v1.6.0 a preset could overrule the two switches of the connection list. Its effect moves into the
+    /// switches, and the old member leaves the file.
+    /// </summary>
+    private static void MigrateConnectionFilter(AppConfig c)
+    {
+        if (c.ExtensionData?.Remove("ConnectionFilter", out var preset) != true) return;
+        if (preset.ValueKind != JsonValueKind.String || preset.GetString() is not ("All" or "ExternalEstablishedOnly")) return;
+        c.ShowOwnConnections = c.ShowNonEstablishedConnections = preset.GetString() == "All";
+    }
+
+    /// <summary>
     /// MB03: MB03 migration of the single-endpoint configuration into the backend list. Idempotent: running it
     /// twice on the same configuration yields the same list. A v0.7.0 file (no <c>Backends</c> field, or an empty
     /// one) is filled from <see cref="AppConfig.OllamaEndpoint"/> so nothing is lost; entries with an empty or
@@ -77,9 +92,16 @@ public static class ConfigStore
         foreach (var entry in c.Backends)
         {
             if (entry is null) continue;
-            entry.Endpoint = (entry.Endpoint ?? "").Trim().TrimEnd('/');
-            if (entry.Endpoint.Length == 0) continue;              // nothing usable -> dropped, not invented
-            if (!seen.Add(entry.Endpoint)) continue;                // duplicate endpoint -> dropped
+            if (string.IsNullOrWhiteSpace(entry.Endpoint)) continue; // nothing usable -> dropped, not invented
+            var endpoint = Ollama.OllamaClient.Normalize(entry.Endpoint);
+            // Without "http://" every host got the same id, e.g. "/11434"; such an id is derived again.
+            if (endpoint != entry.Endpoint && entry.Id == BackendIds.FromEndpoint(entry.Endpoint)) entry.Id = "";
+            entry.Endpoint = endpoint;
+            if (!seen.Add(endpoint))                                 // duplicate endpoint -> dropped
+            {
+                if (entry.Active) kept.First(k => string.Equals(k.Endpoint, endpoint, StringComparison.OrdinalIgnoreCase)).Active = true;
+                continue;
+            }
             entry.Id = string.IsNullOrWhiteSpace(entry.Id) ? BackendIds.FromEndpoint(entry.Endpoint) : entry.Id.Trim();
             entry.Name = entry.Name ?? "";
             entry.Kind = entry.Kind ?? "";
@@ -88,7 +110,7 @@ public static class ConfigStore
         if (kept.Count == 0)
         {
             // Migration path from v0.7.0: the legacy endpoint becomes the single active backend.
-            var endpoint = string.IsNullOrWhiteSpace(c.OllamaEndpoint) ? "http://127.0.0.1:11434" : c.OllamaEndpoint.Trim().TrimEnd('/');
+            var endpoint = Ollama.OllamaClient.Normalize(c.OllamaEndpoint);
             kept.Add(new BackendEndpointConfig
             {
                 Id = BackendIds.FromEndpoint(endpoint),

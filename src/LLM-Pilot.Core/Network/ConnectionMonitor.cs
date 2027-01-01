@@ -1,8 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace LLM_Pilot.Core.Network;
@@ -18,7 +18,7 @@ public enum ConnectionScope
     Remote,
 }
 
-/// <summary>One TCP connection towards the monitored Ollama endpoint.</summary>
+/// <summary>One TCP connection of the monitored server.</summary>
 public sealed record OllamaConnectionInfo
 {
     public required string State { get; init; }
@@ -27,6 +27,8 @@ public sealed record OllamaConnectionInfo
     public required int LocalPort { get; init; }
     public required string RemoteAddress { get; init; }
     public required int RemotePort { get; init; }
+    /// <summary>Another computer uses the server on this one; the owning process is then the server itself.</summary>
+    public bool Incoming { get; init; }
     /// <summary>Owning PID from the TCP table, 0 when Windows does not report it.</summary>
     public required int OwningProcessId { get; init; }
     /// <summary>Process name, null when the PID is unknown or no longer exists.</summary>
@@ -84,15 +86,6 @@ public sealed record ConnectionFilterOptions
         ShowOwnConnections = showOwn,
         ShowNonEstablishedConnections = showNonEstablished,
     };
-
-    /// <summary>Preset plus the two explicit switches; "All" ignores both switches.</summary>
-    public static ConnectionFilterOptions FromPreset(LLM_Pilot.Core.Models.ConnectionFilterPreset preset, bool showOwn, bool showNonEstablished) =>
-        preset switch
-        {
-            LLM_Pilot.Core.Models.ConnectionFilterPreset.All => new() { ShowOwnConnections = true, ShowNonEstablishedConnections = true },
-            LLM_Pilot.Core.Models.ConnectionFilterPreset.ExternalEstablishedOnly => new() { ShowOwnConnections = false, ShowNonEstablishedConnections = false },
-            _ => From(showOwn, showNonEstablished),
-        };
 }
 
 /// <summary>Outcome of applying <see cref="ConnectionFilterOptions"/> to a connection table.</summary>
@@ -122,8 +115,8 @@ public sealed record OllamaConnectionSnapshot
 }
 
 /// <summary>
-/// F06: enumerates TCP connections towards the configured Ollama endpoint.
-/// Primary source: <c>GetExtendedTcpTable(TCP_TABLE_OWNER_MODULE_ALL)</c> via iphlpapi.dll,
+/// F06: enumerates the TCP connections of the configured server, also those from other computers.
+/// Primary source: <c>GetExtendedTcpTable(TCP_TABLE_OWNER_PID_ALL)</c> via iphlpapi.dll,
 /// which is the only netstat-free way to get the owning PID; the managed
 /// <see cref="IPGlobalProperties.GetActiveTcpConnections()"/> is the fallback (no PID there).
 /// Polling happens on a background thread; the UI only reads <see cref="Latest"/>.
@@ -216,20 +209,16 @@ public sealed class ConnectionMonitor : IDisposable
     /// <summary>Pure collection routine (also used by tests).</summary>
     public static OllamaConnectionSnapshot Collect(string endpoint)
     {
-        var port = ExtractPort(endpoint);
-        var native = CollectNative(port, out string? error);
-        if (native is not null)
-            return new OllamaConnectionSnapshot { Port = port, Connections = native, Available = true, Error = error };
-
-        // iphlpapi failed (access denied, unexpected layout): managed fallback without PID.
-        var managed = CollectManaged(port);
-        return new OllamaConnectionSnapshot
+        IEnumerable<TcpRow> rows;
+        string? error = null;
+        try { rows = TcpTableNative.ReadConnections(); }
+        catch (Win32Exception ex)
         {
-            Port = port,
-            Connections = managed,
-            Available = true,
-            Error = error is null ? "native TCP table unavailable; managed fallback (no owning PID)" : error,
-        };
+            // iphlpapi failed (access denied, unexpected layout): managed fallback without PID.
+            error = "GetExtendedTcpTable failed, Win32 error " + ex.NativeErrorCode;
+            rows = ReadManaged();
+        }
+        return new OllamaConnectionSnapshot { Port = ExtractPort(endpoint), Connections = Select(rows, endpoint), Available = true, Error = error };
     }
 
     /// <summary>
@@ -270,108 +259,50 @@ public sealed class ConnectionMonitor : IDisposable
         return uri.Port > 0 ? uri.Port : (uri.Scheme == "https" ? 443 : 80);
     }
 
-    private static List<OllamaConnectionInfo>? CollectNative(int port, out string? error)
+    /// <summary>Connections to the server's port, and those from other computers when the server runs on this one.</summary>
+    internal static List<OllamaConnectionInfo> Select(IEnumerable<TcpRow> rows, string endpoint)
     {
-        error = null;
-        int size = 0;
-        int rc = TcpTableNative.GetExtendedTcpTable(IntPtr.Zero, ref size, false, TcpTableNative.AfInet, TcpTableNative.TcpTableOwnerModuleAll, 0);
-        if (rc == 0 && size <= 0) return new List<OllamaConnectionInfo>(); // genuinely empty table
-        if (rc != 122 || size <= 0)
-        {
-            error = "GetExtendedTcpTable failed, Win32 error " + rc;
-            return null;
-        }
+        int port = ExtractPort(endpoint);
+        var host = System.Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "localhost";
+        bool onThisPc = IPAddress.TryParse(host, out var address)
+            ? IPAddress.IsLoopback(address)
+            : host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+              || host.Split('.')[0].Equals(Dns.GetHostName(), StringComparison.OrdinalIgnoreCase);
 
-        IntPtr buffer = Marshal.AllocHGlobal(size);
-        try
-        {
-            rc = TcpTableNative.GetExtendedTcpTable(buffer, ref size, false, TcpTableNative.AfInet, TcpTableNative.TcpTableOwnerModuleAll, 0);
-            if (rc != 0)
-            {
-                error = "GetExtendedTcpTable failed on second call, Win32 error " + rc;
-                return null;
-            }
-
-            var result = new List<OllamaConnectionInfo>();
-            int numEntries = Marshal.ReadInt32(buffer, 0);
-            int rowSize = Marshal.SizeOf<TcpTableNative.MibTcpRowOwnerModule>();
-            for (int i = 0; i < numEntries; i++)
-            {
-                int o = sizeof(int) + i * rowSize;
-                if (o + rowSize > size) break;
-                uint state = (uint)Marshal.ReadInt32(buffer, o);
-                uint localAddr = (uint)Marshal.ReadInt32(buffer, o + 4);
-                uint localPort = (uint)Marshal.ReadInt32(buffer, o + 8);
-                uint remoteAddr = (uint)Marshal.ReadInt32(buffer, o + 12);
-                uint remotePort = (uint)Marshal.ReadInt32(buffer, o + 16);
-                uint pid = (uint)Marshal.ReadInt32(buffer, o + 20);
-                int rp = ToHostPort(remotePort);
-                if (rp != port) continue;
-                int lp = ToHostPort(localPort);
-                result.Add(new OllamaConnectionInfo
-                {
-                    State = TcpTableNative.StateName(state),
-                    Scope = Classify(remoteAddr),
-                    LocalAddress = FormatAddress(localAddr),
-                    LocalPort = lp,
-                    RemoteAddress = FormatAddress(remoteAddr),
-                    RemotePort = rp,
-                    OwningProcessId = (int)pid,
-                    ProcessName = ResolveProcessName((int)pid),
-                });
-            }
-            return result;
-        }
-        finally { Marshal.FreeHGlobal(buffer); }
-    }
-
-    private static List<OllamaConnectionInfo> CollectManaged(int port)
-    {
         var result = new List<OllamaConnectionInfo>();
-        try
+        foreach (var row in rows)
         {
-            foreach (var c in IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections())
+            if (row.State == TcpState.Listen) continue;
+            bool outgoing = row.RemotePort == port;
+            // A connection within this PC is in the table with both ends; its client end is the outgoing row.
+            bool incoming = !outgoing && row.LocalPort == port && (onThisPc || row.Local.Equals(address))
+                && !IPAddress.IsLoopback(row.Remote) && !row.Remote.Equals(row.Local);
+            if (!outgoing && !incoming) continue;
+            result.Add(new OllamaConnectionInfo
             {
-                if (c.RemoteEndPoint.Port != port) continue;
-                var remote = c.RemoteEndPoint.Address;
-                result.Add(new OllamaConnectionInfo
-                {
-                    State = c.State.ToString(),
-                    Scope = ClassifyAddress(remote),
-                    LocalAddress = c.LocalEndPoint.Address.ToString(),
-                    LocalPort = c.LocalEndPoint.Port,
-                    RemoteAddress = remote.ToString(),
-                    RemotePort = port,
-                    OwningProcessId = 0,
-                    ProcessName = null,
-                });
-            }
+                State = row.State.ToString(),
+                Scope = ClassifyAddress(row.Remote),
+                LocalAddress = row.Local.ToString(),
+                LocalPort = row.LocalPort,
+                RemoteAddress = row.Remote.ToString(),
+                RemotePort = row.RemotePort,
+                Incoming = incoming,
+                OwningProcessId = row.Pid,
+                ProcessName = ResolveProcessName(row.Pid),
+            });
         }
-        catch { /* reported as empty */ }
         return result;
     }
 
-    /// <summary>
-    /// Decodes a port DWORD from the native TCP table. Ports are stored in network (big endian)
-    /// byte order, so the port sits in the two low bytes reversed: a connection to port 11434 reads
-    /// back as 0x0000AA2C and one to port 443 as 0x0000BB01. A full 32-bit byte swap - or
-    /// <see cref="IPAddress.NetworkToHostOrder(long)"/>, which swaps all eight bytes - moves the
-    /// value out of the port range and made every row look foreign, so the table always appeared
-    /// empty. Verified against the live table on 2026-12-20.
-    /// </summary>
-    internal static int ToHostPort(uint raw)
+    private static List<TcpRow> ReadManaged()
     {
-        // Keep the port unsigned: values above 32767 would otherwise show up as negative.
-        return (ushort)IPAddress.NetworkToHostOrder((short)(ushort)raw);
-    }
-
-    /// <summary>Classifies a native TCP-table address (stored in network byte order) as local/private/remote.</summary>
-    internal static ConnectionScope Classify(uint addrNetworkOrder)
-    {
-        var bytes = BitConverter.GetBytes(addrNetworkOrder);
-        if (addrNetworkOrder == 0) return ConnectionScope.Local;
-        if (bytes[0] == 127) return ConnectionScope.Local;
-        return IsPrivate(bytes) ? ConnectionScope.PrivateNetwork : ConnectionScope.Remote;
+        try
+        {
+            return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
+                .Select(c => new TcpRow(c.State, c.LocalEndPoint.Address, c.LocalEndPoint.Port, c.RemoteEndPoint.Address, c.RemoteEndPoint.Port, 0))
+                .ToList();
+        }
+        catch (NetworkInformationException) { return new(); /* reported as empty */ }
     }
 
     /// <summary>Classifies a managed address: loopback is local, RFC 1918 is a LAN peer, anything else remote.</summary>
@@ -385,12 +316,6 @@ public sealed class ConnectionMonitor : IDisposable
 
     private static bool IsPrivate(byte[] b) =>
         b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168);
-
-    internal static string FormatAddress(uint addrNetworkOrder)
-    {
-        var bytes = BitConverter.GetBytes(addrNetworkOrder);
-        return new IPAddress(bytes).ToString();
-    }
 
     private static string? ResolveProcessName(int pid)
     {

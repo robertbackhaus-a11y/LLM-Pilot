@@ -130,7 +130,7 @@ public partial class MainWindow
         try
         {
             var days = _config.EnergyHistoryRetentionDays;
-            if (days > 0) EnergyHistoryStore.Prune(_energyHistory.Document, DateTimeOffset.Now.AddDays(-days));
+            if (days > 0) EnergyHistoryStore.Prune(_energyHistory.Document, DateTimeOffset.Now, days);
             EnergyHistoryStore.Save(_energyHistory.Document);
         }
         catch { /* never break monitoring or shutdown over persistence */ }

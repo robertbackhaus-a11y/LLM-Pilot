@@ -147,7 +147,6 @@ public sealed class ConfigMigrationTests : IDisposable
 
         Assert.NotNull(loaded);
         Assert.Equal(TrayDisplayMode.GpuUtilization, loaded!.TrayDisplay);          // default, not an exception
-        Assert.Equal(ConnectionFilterPreset.All, loaded.ConnectionFilter);          // numeric 7 maps to All (0)
         Assert.Equal(2000, loaded.UpdateIntervalMs);                                 // rest of the file still loads
     }
 

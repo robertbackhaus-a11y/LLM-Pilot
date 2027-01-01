@@ -182,9 +182,9 @@ public static class EnergyAnalysis
         }
         if (period == EnergyPeriod.Month)
         {
-            var first = new DateTimeOffset(point.Start.ToLocalTime().Year, point.Start.ToLocalTime().Month, 1,
-                0, 0, 0, point.Start.Offset);
-            var m = first.AddMonths(offset);
+            // A local date, not the offset of the entry: that one changes with daylight saving time.
+            var local = point.Start.ToLocalTime();
+            var m = new DateTime(local.Year, local.Month, 1).AddMonths(offset);
             return new EnergyPeriodPoint
             {
                 Key = EnergyHistoryStore.KeyFor(EnergyPeriod.Month, m),
@@ -204,8 +204,8 @@ public static class EnergyAnalysis
         return new EnergyPeriodPoint
         {
             Key = year.ToString("0000", CultureInfo.InvariantCulture),
-            Start = new DateTimeOffset(year, 1, 1, 0, 0, 0, point.Start.Offset),
-            End = new DateTimeOffset(year, 12, 31, 23, 59, 59, point.Start.Offset),
+            Start = new DateTime(year, 1, 1),
+            End = new DateTime(year, 12, 31, 23, 59, 59),
         };
     }
 

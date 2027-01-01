@@ -152,6 +152,43 @@ public sealed class TtftStreamingTests : IDisposable
             () => client.GenerateStreamAsync("fake", "prompt", 64));
     }
 
+    /// <summary>The time limit applies to the wait for each part, so a long answer may take longer than it.</summary>
+    [Theory]
+    [InlineData("ollama", false)]
+    [InlineData("ollama", true)]
+    [InlineData("basalt", false)]
+    [InlineData("basalt", true)]
+    public async Task A_stalled_answer_ends_and_a_slow_one_does_not(string kind, bool stalls)
+    {
+        using var server = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var part = kind == "ollama" ? "{\"response\":\"x\"}\n" : "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n";
+        using var closed = new CancellationTokenSource();
+        var serving = Task.Run(async () =>
+        {
+            using var connection = await server.AcceptTcpClientAsync();
+            var stream = connection.GetStream();
+            _ = await stream.ReadAsync(new byte[4096]);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + part));
+            if (stalls) { try { await Task.Delay(Timeout.Infinite, closed.Token); } catch (OperationCanceledException) { } return; }
+            for (int i = 0; i < 5; i++)
+            {
+                await Task.Delay(500);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(part));
+            }
+        });
+
+        var tracker = new InferenceTracker { ClientFactory = (endpoint, timeout) => LLM_Pilot.Core.Backends.BackendFactory.CreateClient(kind, endpoint, timeout) };
+        var request = tracker.RunStreamingAsync($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}", "m", "p", 8, TimeSpan.FromSeconds(2));
+        var result = await request.WaitAsync(TimeSpan.FromSeconds(30));
+        closed.Cancel();
+        await serving;
+
+        Assert.Equal(!stalls, result.Success);
+        Assert.Equal(stalls ? "Request timed out / cancelled" : null, result.Error);
+        if (!stalls) Assert.Equal(6, result.ChunkCount);
+    }
+
     [Fact]
     public async Task Failed_streaming_request_reports_no_ttft_rather_than_zero()
     {

@@ -31,7 +31,8 @@ public partial class App : Application
     private volatile bool _configOwned;
     // Cross-instance activation channel: a second start connects to this pipe and asks the
     // running instance to show its dashboard instead of being refused silently.
-    private const string ActivatePipeName = "LLM-Pilot-Activate";
+    // Pipe names are valid for the whole PC, the mutex only for one sign-in, so the name carries the session.
+    private static readonly string ActivatePipeName = "LLM-Pilot-Activate-" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
     private CancellationTokenSource? _ipcCts;
     private System.Windows.Threading.Dispatcher? _mainDispatcher;
 
@@ -270,7 +271,7 @@ public partial class App : Application
         outp.AppendLine($"  host: {host}");
         outp.AppendLine($"config: language={_config.Language} theme={_config.Theme} trayDisplay={_config.TrayDisplay} autostart={_config.AutoStartEnabled} minimizeToTray={_config.MinimizeToTray} startMinimized={_config.StartMinimized}");
         outp.AppendLine($"config: updateMs={_config.UpdateIntervalMs} backgroundMs={_config.BackgroundUpdateIntervalMs} chartWindowMinutes={_config.ChartWindowMinutes} keepAliveSeconds={_config.DefaultKeepAliveSeconds}");
-        outp.AppendLine($"config: price={_config.PowerPricePerKwh} {_config.Currency} connectionsFilter={_config.ConnectionFilter} showOwn={_config.ShowOwnConnections} showNonEstablished={_config.ShowNonEstablishedConnections}");
+        outp.AppendLine($"config: price={_config.PowerPricePerKwh} {_config.Currency} showOwn={_config.ShowOwnConnections} showNonEstablished={_config.ShowNonEstablishedConnections}");
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "llm-pilot-selftest.txt");
         try { System.IO.File.WriteAllText(path, outp.ToString()); } catch { }
         Console.WriteLine(outp.ToString());

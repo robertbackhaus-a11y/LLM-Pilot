@@ -102,14 +102,11 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Show own connections" VerticalAlignment="Center"/>
                         <CheckBox Grid.Row="0" Grid.Column="1" x:Name="ShowOwnConnectionsCheck" Margin="8,4,0,4"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Show non-established connections" VerticalAlignment="Center"/>
                         <CheckBox Grid.Row="1" Grid.Column="1" x:Name="ShowNonEstablishedCheck" Margin="8,4,0,4"/>
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Connection filter preset" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FilterPresetBox" Margin="8,4,0,4" Width="220" HorizontalAlignment="Left"/>
                     </Grid>
                 </GroupBox>
 

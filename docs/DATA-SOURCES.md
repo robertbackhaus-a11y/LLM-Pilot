@@ -119,7 +119,9 @@ Observed on this host: 11 TCP entries to remote port 11434, all loopback, state 
 
 Rules implemented:
 
-1. Count connections whose remote endpoint is the configured Ollama port.
+1. Count connections whose remote endpoint is the configured server port, IPv4 and IPv6. When the server runs on
+   this PC, connections from other computers (server port on the local side) count as well; the process shown for
+   them is the server.
 2. Classify local (loopback / RFC 1918) vs. remote.
 3. Show PID and process name **only** when `OwningProcess != 0` and the PID resolves to a live
    process; otherwise display “unknown (not attributable)”.

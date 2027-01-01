@@ -333,7 +333,7 @@ public partial class MainWindow : Window
             InferenceContextText.Text = RenderContextBasis(completed);
         // The table is capped, so the newest request tells whether it is current, not the number of rows.
         var newest = completed.Count == 0 ? null : completed[^1];
-        if (ReferenceEquals(newest, _newestInferenceRow) && _inferenceRows.Count > 0 == completed.Count > 0) return;
+        if (!LearnContextWindows() && ReferenceEquals(newest, _newestInferenceRow) && _inferenceRows.Count > 0 == completed.Count > 0) return;
         _newestInferenceRow = newest;
         _inferenceRows.Clear();
         for (int i = completed.Count - 1; i >= 0 && _inferenceRows.Count < 50; i--)
@@ -344,11 +344,24 @@ public partial class MainWindow : Window
     /// IA03: configured context window of a model as Ollama reports it in <c>/api/ps</c> (a configuration value).
     /// It is never used as the used-context figure; null keeps the column "n/a".
     /// </summary>
-    private long? ContextWindowFor(string model)
+    private long? ContextWindowFor(string model) => _contextWindows.TryGetValue(model, out var window) ? window : null;
+
+    private readonly System.Collections.Generic.Dictionary<string, long> _contextWindows = new(System.StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Keeps the windows of the models seen so far: a request that loads its model ends before the next poll
+    /// lists it, and the value must not vanish when the model is unloaded. True when something is new.
+    /// </summary>
+    private bool LearnContextWindows()
     {
+        bool learned = false;
         foreach (var m in _ollama.Latest.Loaded)
-            if (string.Equals(m.Name, model, System.StringComparison.OrdinalIgnoreCase)) return m.ContextLength;
-        return null;
+        {
+            if (m.Name is not { } name || m.ContextLength is not > 0 || ContextWindowFor(name) == m.ContextLength) continue;
+            _contextWindows[name] = m.ContextLength.Value;
+            learned = true;
+        }
+        return learned;
     }
 
     /// <summary>
@@ -774,7 +787,7 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(snap, _lastConnectionSnapshot))
         {
             _lastConnectionSnapshot = snap;
-            var options = ConnectionFilterOptions.FromPreset(_config.ConnectionFilter, _config.ShowOwnConnections, _config.ShowNonEstablishedConnections);
+            var options = ConnectionFilterOptions.From(_config.ShowOwnConnections, _config.ShowNonEstablishedConnections);
             var filtered = ConnectionMonitor.ApplyFilter(snap.Connections, options);
             _lastConnectionFilter = filtered;
             ReplaceRows(_connections, filtered.Visible.Select(c => new ConnectionRow(c)));
@@ -1192,6 +1205,7 @@ public partial class MainWindow : Window
             _outage.Reset(DateTimeOffset.Now);
             _ollama.SetEndpoint(_config.OllamaEndpoint, force: true);
             _ollama.Lifecycle.Clear();
+            _contextWindows.Clear();
             _ollama.RefreshAsync();
         }
         if (_net is not null) _net.RefreshAsync();

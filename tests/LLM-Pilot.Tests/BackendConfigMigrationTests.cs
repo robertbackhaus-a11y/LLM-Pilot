@@ -101,6 +101,31 @@ public class BackendConfigMigrationTests
     }
 
     [Fact]
+    public void Addresses_without_http_get_it_and_an_id_of_their_own()
+    {
+        var c = Load("""
+        {
+          "Backends": [
+            { "Id": "/11434", "Kind": "ollama", "Endpoint": "pc1:11434" },
+            { "Id": "mine", "Kind": "ollama", "Endpoint": "pc2:11434" },
+            { "Kind": "ollama", "Endpoint": "http://pc2:11434", "Active": true }
+          ]
+        }
+        """);
+        Assert.Equal(new[] { "http://pc1:11434", "http://pc2:11434" }, c.Backends.Select(b => b.Endpoint));
+        Assert.Equal(new[] { "pc1:11434", "mine" }, c.Backends.Select(b => b.Id));
+        Assert.Equal("http://pc2:11434", c.OllamaEndpoint); // the dropped duplicate was the active one
+        Assert.Equal("http://pc3:11434", ConfigStore.Sanitize(new AppConfig { OllamaEndpoint = "pc3:11434" }).OllamaEndpoint);
+    }
+
+    [Fact]
+    public void A_copied_backend_keeps_the_fields_of_a_newer_version()
+    {
+        var c = Load("""{ "Backends": [ { "Kind": "ollama", "Endpoint": "http://127.0.0.1:11434", "FutureField": 7 } ] }""");
+        Assert.Contains("\"FutureField\":7", JsonSerializer.Serialize(c.Backends[0].Clone()));
+    }
+
+    [Fact]
     public void UnknownBackendKind_ResolvesToUnknown_NeverServedByOllama()
     {
         var c = Load("""

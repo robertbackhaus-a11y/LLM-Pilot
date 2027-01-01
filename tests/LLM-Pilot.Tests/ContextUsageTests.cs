@@ -48,7 +48,7 @@ public class ContextUsageTests
     [Fact]
     public void InferenceRow_renders_n_a_when_the_context_basis_is_missing()
     {
-        var row = new InferenceRow(MakeResult(null, null));
+        var row = new InferenceRow(MakeResult(null), null);
         Assert.Equal("n/a", row.ContextUsedText);
         Assert.Equal("n/a", row.ContextUtilText);
     }
@@ -56,7 +56,7 @@ public class ContextUsageTests
     [Fact]
     public void InferenceRow_shows_measured_tokens_and_marks_unknown_window()
     {
-        var row = new InferenceRow(MakeResult(40, null));
+        var row = new InferenceRow(MakeResult(40), null);
         Assert.Equal("40", row.ContextUsedText);
         Assert.Contains("n/a", row.ContextUtilText);
     }
@@ -64,7 +64,7 @@ public class ContextUsageTests
     [Fact]
     public void InferenceRow_computes_utilisation_only_with_both_bases()
     {
-        var row = new InferenceRow(MakeResult(40, 65536));
+        var row = new InferenceRow(MakeResult(40), 65536);
         // Utilisation is the percentage used/window (40/65536 ~= 0.06 %); it must be a real figure now.
         Assert.DoesNotContain("n/a", row.ContextUtilText);
         Assert.Contains("40", row.ContextUsedText);
@@ -75,15 +75,14 @@ public class ContextUsageTests
     public void InferenceRow_never_shows_the_window_as_used_context()
     {
         // Window known, used unknown: the utilisation figure must stay "n/a", not the window.
-        var row = new InferenceRow(MakeResult(null, 65536));
+        var row = new InferenceRow(MakeResult(null), 65536);
         Assert.Equal("n/a", row.ContextUtilText);
     }
 
-    private static InferenceResult MakeResult(long? contextTokenCount, long? contextWindowTokens) => new()
+    private static InferenceResult MakeResult(long? contextTokenCount) => new()
     {
         Model = "test",
         Success = true,
         ContextTokenCount = contextTokenCount,
-        ContextWindowTokens = contextWindowTokens,
     };
 }

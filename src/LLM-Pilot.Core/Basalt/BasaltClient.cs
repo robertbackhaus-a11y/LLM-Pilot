@@ -205,11 +205,15 @@ public sealed class BasaltClient : IModelServerClient
             using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint + "/v1/chat/completions")
             { Content = Json(ChatRequest(model, prompt, maxTokens, stream: true, benchmark)) };
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) return Finish(await ErrorAsync(response, ct).ConfigureAwait(false));
+            // The client timeout ends with the headers; from here on it applies to the wait for each part.
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            idle.CancelAfter(_http.Timeout);
+            if (!response.IsSuccessStatusCode) return Finish(await ErrorAsync(response, idle.Token).ConfigureAwait(false));
 
             using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), Encoding.UTF8);
-            while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+            while (await reader.ReadLineAsync(idle.Token).ConfigureAwait(false) is { } line)
             {
+                idle.CancelAfter(_http.Timeout);
                 if (!line.StartsWith("data:", StringComparison.Ordinal)) continue; // keep-alive comments and empty lines
                 var data = line[5..].Trim();
                 if (data == "[DONE]") break;
